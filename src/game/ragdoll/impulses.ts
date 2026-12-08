@@ -446,19 +446,19 @@ export function applyLimpEntryImpulses(
     const tanSign = (baseVx * sideX + baseVz * sideZ) >= 0 ? 1 : -1;
     const tanSpd = Math.hypot(baseVx - (baseVx * dx + baseVz * dz) * dx, baseVz - (baseVx * dx + baseVz * dz) * dz);
     const twistSign = tanSpd > 0.6 ? tanSign : asymSign;
-    const upperVert = baseVy > 0.4 ? Math.min(1.4, baseVy * 0.45) : -0.18;
+    const upperVert = baseVy > 0.25 ? Math.min(0.45, baseVy * 0.35) : -0.22;
 
     ctx.bodies[SEG.PELVIS].vel.set(baseVx * 0.65, Math.min(-0.35, baseVy * 0.35 - 0.35), baseVz * 0.65);
     ctx.bodies[SEG.CHEST].vel.set(
-      baseVx * 0.82 + dx * 0.22 + sideX * twistSign * (0.26 + Math.random() * 0.14),
+      baseVx * 0.78 + dx * 0.10 + sideX * twistSign * (0.24 + Math.random() * 0.12),
       upperVert,
-      baseVz * 0.82 + dz * 0.22 + sideZ * twistSign * (0.26 + Math.random() * 0.14)
+      baseVz * 0.78 + dz * 0.10 + sideZ * twistSign * (0.24 + Math.random() * 0.12)
     );
     ctx.bodies[SEG.SPINE].vel.lerpVectors(ctx.bodies[SEG.PELVIS].vel, ctx.bodies[SEG.CHEST].vel, 0.5);
     ctx.bodies[SEG.HEAD].vel.set(
-      baseVx * 0.88 + dx * 0.36 + sideX * twistSign * 0.34,
-      upperVert + 0.12,
-      baseVz * 0.88 + dz * 0.36 + sideZ * twistSign * 0.34
+      baseVx * 0.82 + dx * 0.14 + sideX * twistSign * 0.30,
+      upperVert + 0.06,
+      baseVz * 0.82 + dz * 0.14 + sideZ * twistSign * 0.30
     );
     ctx.bodies[SEG.NECK].vel.lerpVectors(ctx.bodies[SEG.CHEST].vel, ctx.bodies[SEG.HEAD].vel, 0.55);
     ctx.bodies[SEG.L_THIGH].vel.y = Math.min(-0.45, baseVy * 0.35 - 0.45);

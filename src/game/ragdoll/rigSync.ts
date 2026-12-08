@@ -5,7 +5,12 @@ import {
   RagdollInternalContext,
   SEG,
 } from './types';
-import { sampleLocalGround } from './worldContacts';
+import {
+  cacheNearbyColliders,
+  sampleLocalGround,
+  solveStaticSnapshotContacts,
+} from './worldContacts';
+import { solveAllBallJoints } from './xpbdSolver';
 
 export function refreshDynamicOffsetsFromRig(ctx: RagdollInternalContext): void {
   const j = ctx.joints;
@@ -63,9 +68,16 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   snapBoneCenter(SEG.R_SHIN, j.rightKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
   snapBoneCenter(SEG.R_FOOT, j.rightFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
 
-  // Clamp every snapped segment strictly above the local floor so crouch/jump-launch snapshots never cause XPBD slingshots
+  // Clamp every snapped segment above floor & clear any initial wall/box/door overlap BEFORE latching prevPos
+  // so limbs reaching into a wall during gait/jump never produce explosive XPBD depenetration velocities.
   for (let i = 0; i < ctx.bodies.length; i++) {
     const b = ctx.bodies[i];
+    b.vel.set(0, 0, 0);
+    b.preVel.set(0, 0, 0);
+    b.angVel.set(0, 0, 0);
+    b.touchedGround = false;
+    b.touchedCollider = false;
+    b.touchedSweeper = false;
     const segFloor = sampleLocalGround(
       ctx,
       b.pos.x,
@@ -77,8 +89,25 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
     const minCenterY = segFloor + b.radius + 0.004;
     if (b.pos.y < minCenterY) {
       b.pos.y = minCenterY;
-      b.prevPos.y = minCenterY;
     }
+    b.prevPos.copy(b.pos);
+    b.prevQuat.copy(b.quat);
+  }
+
+  cacheNearbyColliders(ctx);
+  for (let pass = 0; pass < 3; pass++) {
+    solveStaticSnapshotContacts(ctx);
+    solveAllBallJoints(ctx);
+  }
+  solveStaticSnapshotContacts(ctx);
+
+  for (let i = 0; i < ctx.bodies.length; i++) {
+    const b = ctx.bodies[i];
+    b.prevPos.copy(b.pos);
+    b.prevQuat.copy(b.quat);
+    b.touchedGround = false;
+    b.touchedCollider = false;
+    b.touchedSweeper = false;
   }
 
   // Switch Three.js rig root/rollPivot to identity world frame so pelvis drives world position directly

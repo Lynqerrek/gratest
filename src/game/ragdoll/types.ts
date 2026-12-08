@@ -48,6 +48,7 @@ export interface RigidSegment {
   halfLen: number;
   touchedGround: boolean;
   touchedCollider: boolean;
+  touchedSweeper: boolean;
 }
 
 export const SEG = {
@@ -359,6 +360,7 @@ export function createRagdollContext(
       halfLen,
       touchedGround: false,
       touchedCollider: false,
+      touchedSweeper: false,
     });
     getUpStartPos.push(new THREE.Vector3());
     getUpStartQuat.push(new THREE.Quaternion());

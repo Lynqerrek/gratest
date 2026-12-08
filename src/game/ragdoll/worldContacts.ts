@@ -501,7 +501,8 @@ function solveProbeWorldContact(
   b: RigidSegment,
   localPt: THREE.Vector3,
   rad: number,
-  recordImpact = true
+  recordImpact = true,
+  allowDynamic = true
 ): void {
   ctx._rA.copy(localPt).applyQuaternion(b.quat);
   const wx = b.pos.x + ctx._rA.x;
@@ -628,7 +629,7 @@ function solveProbeWorldContact(
     }
 
     let swung = false;
-    if (rProj > 0.12 && Math.abs(pushAlongNorm) > 0.2) {
+    if (allowDynamic && rProj > 0.12 && Math.abs(pushAlongNorm) > 0.2) {
       const prevAngle = door.angle;
       const massFactor = THREE.MathUtils.clamp(0.065 / Math.max(0.02, b.invMass), 0.18, 1.0);
       const swingStep = (pushAlongNorm * pen * 0.72 * massFactor) / leverage;
@@ -643,7 +644,7 @@ function solveProbeWorldContact(
       }
     }
 
-    if (doorVelIntoBody > 1.8) {
+    if (allowDynamic && doorVelIntoBody > 1.8) {
       b.vel.x += nx * doorVelIntoBody * 0.55;
       b.vel.z += nz * doorVelIntoBody * 0.55;
       if (ctx.mode === 'GET_UP' && doorVelIntoBody > 2.4 && ctx.getUpBumpCooldown <= 0) {
@@ -723,6 +724,7 @@ export function resolveSweeperGeometryContacts(ctx: RagdollInternalContext): voi
         const minD = segRad + barRad;
         if (dist < minD) {
           b.touchedCollider = true;
+          b.touchedSweeper = true;
           const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
           const tanX = -Math.sin(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
           const tanZ = -Math.cos(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
@@ -818,9 +820,13 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
   }
 }
 
-export function solveAllWorldContacts(ctx: RagdollInternalContext): void {
+function solveAllProbeContacts(
+  ctx: RagdollInternalContext,
+  recordImpact: boolean,
+  allowDynamic: boolean
+): void {
   const probe = (seg: number, pt: THREE.Vector3, r: number) =>
-    solveProbeWorldContact(ctx, ctx.bodies[seg], pt, r, true);
+    solveProbeWorldContact(ctx, ctx.bodies[seg], pt, r, recordImpact, allowDynamic);
 
   probe(SEG.PELVIS, ctx._ptZero, 0.118);
   probe(SEG.PELVIS, ctx._ptPelvisFront, 0.088);
@@ -871,6 +877,13 @@ export function solveAllWorldContacts(ctx: RagdollInternalContext): void {
     probe(ft, ctx._ptFootHeel, 0.042);
     probe(ft, ctx._ptFootToe, 0.042);
   }
+}
 
+export function solveStaticSnapshotContacts(ctx: RagdollInternalContext): void {
+  solveAllProbeContacts(ctx, false, false);
+}
+
+export function solveAllWorldContacts(ctx: RagdollInternalContext): void {
+  solveAllProbeContacts(ctx, true, true);
   resolveSweeperGeometryContacts(ctx);
 }

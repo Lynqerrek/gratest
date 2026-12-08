@@ -128,6 +128,7 @@ export function integratePredict(ctx: RagdollInternalContext, dt: number): void 
     b.prevQuat.copy(b.quat);
     b.touchedGround = false;
     b.touchedCollider = false;
+    b.touchedSweeper = false;
 
     b.pos.addScaledVector(b.vel, dt);
 
@@ -411,7 +412,7 @@ export function solveSelfCollisions(ctx: RagdollInternalContext): void {
   pushApart(SEG.R_THIGH, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.115);
 }
 
-function solveAllBallJoints(ctx: RagdollInternalContext): void {
+export function solveAllBallJoints(ctx: RagdollInternalContext): void {
   solveBallJoint(ctx, SEG.PELVIS, ctx._vecPelvisToLumbar, SEG.SPINE, ctx._vecSpineToLumbar);
   solveBallJoint(ctx, SEG.SPINE, ctx._vecSpineToThorax, SEG.CHEST, ctx._vecChestToThorax);
   solveBallJoint(ctx, SEG.CHEST, ctx._vecChestToLowerNeck, SEG.NECK, ctx._vecNeckToLowerNeck);
@@ -546,12 +547,23 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
         if (b.angVel.lengthSq() < 0.016) b.angVel.set(0, 0, 0);
       }
     } else if (b.touchedCollider) {
-      // Prevent stair risers, steps, or box edges from inventing upward launch velocities
+      // Prevent stair risers, walls, or box edges from inventing launch velocities
       const maxUp = Math.max(b.preVel.y, 0.02);
       if (b.vel.y > maxUp) {
         b.vel.y = maxUp;
       }
-      const colDrag = Math.exp(-3.2 * dt);
+      if (!b.touchedSweeper) {
+        const preSpd = b.preVel.length();
+        const maxPostColliderSpd =
+          ctx.mode === 'LIMP' && ctx.impactWhipStyle === 'WALL_SLAM' && ctx.limpTimer < 0.12
+            ? Math.max(preSpd * 0.85 + 0.35, 1.8)
+            : Math.max(preSpd * 0.94 + 0.55, 2.4);
+        const postSpd = b.vel.length();
+        if (postSpd > maxPostColliderSpd && postSpd > 1e-5) {
+          b.vel.multiplyScalar(maxPostColliderSpd / postSpd);
+        }
+      }
+      const colDrag = Math.exp(-3.4 * dt);
       b.vel.x *= colDrag;
       b.vel.z *= colDrag;
       if (b.vel.lengthSq() < 0.08 && b.angVel.lengthSq() < 0.5) {

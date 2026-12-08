@@ -56,7 +56,7 @@ export class ClimbController {
   ): ClimbOrRagdollEvaluation {
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
-    const probeDist = fromAir ? PLAYER_RADIUS + 0.44 : PLAYER_RADIUS + 0.42;
+    const probeDist = fromAir ? PLAYER_RADIUS + 0.48 : PLAYER_RADIUS + 0.46;
     const probeX = state.pos.x + fwdX * probeDist;
     const probeZ = state.pos.z + fwdZ * probeDist;
 
@@ -86,7 +86,7 @@ export class ClimbController {
         probeZ <= box.maxZ + 0.12
       ) {
         const minRel = fromAir ? 0.14 : 0.22;
-        const maxRel = fromAir ? 1.82 : 2.18;
+        const maxRel = fromAir ? 1.85 : 2.18;
         if (relTop >= minRel && relTop <= maxRel && box.maxY > bestTop) {
           if (
             physics.hasOverheadClearance(probeX, box.maxY, probeZ, STAND_HEIGHT) &&
@@ -155,6 +155,15 @@ export class ClimbController {
     );
 
     if (fromAir) {
+      const isDeliberateJumpClimb =
+        state.jumpedIntoAir &&
+        state.airborneTime < 0.46 &&
+        state.vel.y > -0.8 &&
+        state.hasActiveMoveInput &&
+        !state.movingBackward &&
+        facingDot > 0.62 &&
+        relTop >= 0.42;
+
       // Hard physical disqualifiers where grabbing a ledge is unrealistic or dangerous
       if (state.movingBackward || facingDot < 0.42) {
         return { plan: null, ragdollPreferred: true };
@@ -168,7 +177,12 @@ export class ClimbController {
       if (!state.hasActiveMoveInput && inwardHoriz > 3.1) {
         return { plan: null, ragdollPreferred: true };
       }
-      if (relTop > 1.42 && inwardHoriz > 5.45 && !isThinObstacle) {
+      if (
+        relTop > 1.42 &&
+        inwardHoriz > 5.45 &&
+        !isThinObstacle &&
+        !(isDeliberateJumpClimb && state.vel.y > 0.4 && relTop <= 1.85 && state.exhaustedTimer <= 0)
+      ) {
         return { plan: null, ragdollPreferred: true };
       }
 
@@ -180,10 +194,10 @@ export class ClimbController {
       if (relTop >= 0.50 && relTop <= 1.36) {
         climbScore += 2.1;
       } else if (relTop > 1.36 && relTop <= 1.62) {
-        climbScore += 0.9;
-        ragdollScore += 0.55;
+        climbScore += 1.05;
+        ragdollScore += isDeliberateJumpClimb ? 0.25 : 0.55;
       } else if (relTop > 1.62) {
-        ragdollScore += 1.45;
+        ragdollScore += isDeliberateJumpClimb ? 0.65 : 1.45;
       } else if (relTop < 0.50) {
         ragdollScore += (0.50 - relTop) * 8.5;
       }
@@ -192,14 +206,17 @@ export class ClimbController {
       if (inwardHoriz <= 3.6) {
         climbScore += 1.5;
       } else if (inwardHoriz > 4.4) {
-        ragdollScore += (inwardHoriz - 4.4) * 1.45;
+        const speedPenaltyScale =
+          isDeliberateJumpClimb && relTop >= 0.68 && state.vel.y > 0.2 ? 0.52 : 1.45;
+        ragdollScore += (inwardHoriz - 4.4) * speedPenaltyScale;
       }
 
       // 3. Thin fence/hurdle vs solid block behavior at speed
       if (isThinObstacle) {
-        if (relTop >= 0.62 && relTop <= 1.25 && inwardHoriz <= 5.25 && facingDot > 0.72) {
-          climbScore += 1.25; // clean parkour vault window
-        } else if (relTop < 0.78 && inwardHoriz > 3.9) {
+        const vaultMaxHoriz = isDeliberateJumpClimb ? 7.4 : 5.25;
+        if (relTop >= 0.55 && relTop <= 1.35 && inwardHoriz <= vaultMaxHoriz && facingDot > 0.68) {
+          climbScore += 1.35; // clean parkour vault window
+        } else if (relTop < 0.78 && inwardHoriz > 3.9 && !(isDeliberateJumpClimb && relTop >= 0.52 && state.vel.y > 0.6)) {
           ragdollScore += 1.65; // clipped hurdle at speed -> trip over!
         }
       }
@@ -210,7 +227,9 @@ export class ClimbController {
       } else if (state.vel.y < -2.8) {
         ragdollScore += (-state.vel.y - 2.8) * 1.15;
       }
-      if (state.jumpedIntoAir && state.airborneTime < 0.44) {
+      if (isDeliberateJumpClimb) {
+        climbScore += state.vel.y > 0.5 ? 2.45 : 1.45;
+      } else if (state.jumpedIntoAir && state.airborneTime < 0.44) {
         climbScore += 0.85;
       } else if (state.airborneTime > 0.72) {
         ragdollScore += (state.airborneTime - 0.72) * 2.2;
@@ -224,7 +243,7 @@ export class ClimbController {
 
       // 6. Sprint momentum, stamina, health, and physique
       if (state.sprintMeter > 5.0 && inwardHoriz > 4.6) {
-        ragdollScore += 1.15;
+        ragdollScore += isDeliberateJumpClimb && relTop >= 0.68 && state.vel.y > 0.2 ? 0.35 : 1.15;
       }
       if (state.exhaustedTimer > 0) {
         ragdollScore += 1.95;

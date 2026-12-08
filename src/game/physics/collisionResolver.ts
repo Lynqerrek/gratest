@@ -47,6 +47,7 @@ export class CollisionResolver {
     this.airBangHit.hit = false;
     this.airBangHit.inwardSpeed = 0;
     this.airBangHit.doorBlocked = false;
+    this.airBangHit.isThinObstacle = false;
     this.airBangHit.obstacleRelTop = 1.8;
     this.airBangHit.obstacleRelBot = 0;
   }
@@ -185,8 +186,11 @@ export class CollisionResolver {
                 relBot <= height - 0.01 &&
                 (!this.airBangHit.hit || -dot > this.airBangHit.inwardSpeed)
               ) {
+                const spanAlongApproach =
+                  Math.abs(nx) >= Math.abs(nz) ? box.maxX - box.minX : box.maxZ - box.minZ;
                 this.airBangHit.hit = true;
                 this.airBangHit.kind = 'wall';
+                this.airBangHit.isThinObstacle = spanAlongApproach <= 0.65;
                 this.airBangHit.obstacleRelTop = relTop;
                 this.airBangHit.obstacleRelBot = relBot;
                 this.airBangHit.nx = nx;
@@ -289,8 +293,11 @@ export class CollisionResolver {
                 relBot <= height - 0.01 &&
                 (!this.airBangHit.hit || -dot > this.airBangHit.inwardSpeed)
               ) {
+                const spanAlongApproach =
+                  Math.abs(nx) >= Math.abs(nz) ? box.maxX - box.minX : box.maxZ - box.minZ;
                 this.airBangHit.hit = true;
                 this.airBangHit.kind = 'wall';
+                this.airBangHit.isThinObstacle = spanAlongApproach <= 0.65;
                 this.airBangHit.obstacleRelTop = relTop;
                 this.airBangHit.obstacleRelBot = relBot;
                 this.airBangHit.nx = nx;

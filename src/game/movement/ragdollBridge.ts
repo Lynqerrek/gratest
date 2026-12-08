@@ -209,10 +209,10 @@ export class RagdollBridgeController {
       return;
     }
 
-    // Nudge minimally clear of the wall surface and slump straight down into GTA 5 Euphoria ragdoll
-    state.pos.x += nx * 0.03;
-    state.pos.z += nz * 0.03;
-    const reboundHoriz = THREE.MathUtils.clamp(impactSpeed * 0.14, 0.35, 0.68);
+    // Nudge clear of the wall surface and slump down into GTA 5 Euphoria ragdoll
+    state.pos.x += nx * 0.05;
+    state.pos.z += nz * 0.05;
+    const reboundHoriz = THREE.MathUtils.clamp(impactSpeed * 0.09, 0.20, 0.45);
     const fallVelX = nx * reboundHoriz;
     const fallVelY = -0.35;
     const fallVelZ = nz * reboundHoriz;
@@ -269,7 +269,10 @@ export class RagdollBridgeController {
     const relTop = hit.obstacleRelTop ?? 1.8;
     const relBot = hit.obstacleRelBot ?? 0;
     const isLowObstacleTrip =
-      hit.kind === 'wall' && relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
+      hit.kind === 'wall' &&
+      relBot < 0.75 &&
+      ((hit.isThinObstacle && relTop >= 0.16 && relTop <= 1.28) ||
+        (relTop >= 0.16 && relTop <= 0.72));
     const isOverheadBonk =
       hit.kind === 'ceiling' || (hit.kind === 'wall' && relBot >= 1.0);
     const isOpenDoorDive = hit.kind === 'door' && !hit.doorBlocked;
@@ -352,19 +355,19 @@ export class RagdollBridgeController {
           hit.preVy > 0 ? hit.preVy * 0.62 : Math.max(-5.5, hit.preVy * 0.85);
       }
     } else {
-      // Tall solid wall or jammed door: low rebound + tangential scrape + knee-buckling wall crumple
-      const rebound = THREE.MathUtils.clamp(-vn * 0.14 + 0.16, 0.14, 0.48);
-      fallVelX = nx * rebound + tanX * 0.78;
-      fallVelZ = nz * rebound + tanZ * 0.78;
+      // Tall solid wall or jammed door: minimal rebound + tangential scrape + knee-buckling wall crumple
+      const rebound = THREE.MathUtils.clamp(-vn * 0.08 + 0.10, 0.08, 0.28);
+      fallVelX = nx * rebound + tanX * 0.72;
+      fallVelZ = nz * rebound + tanZ * 0.72;
       fallVelY =
         hit.preVy > 0
-          ? hit.preVy * 0.42
-          : Math.max(-5.8, hit.preVy * 0.85 - 0.20);
+          ? Math.min(0.65, hit.preVy * 0.22)
+          : Math.max(-5.2, hit.preVy * 0.85 - 0.25);
 
       isWallSlamPose = true;
       limpStyle = 'WALL_SLAM';
-      state.pos.x += nx * 0.02;
-      state.pos.z += nz * 0.02;
+      state.pos.x += nx * 0.05;
+      state.pos.z += nz * 0.05;
     }
 
     this.startFallRagdoll(

@@ -304,6 +304,7 @@ export class CharacterBodyStepper {
     const wallHitTriggered =
       wasGrounded &&
       !params.crouching &&
+      !params.jumpLaunchPending &&
       wallHit.hit &&
       ((hitKind === 'UPPER_BONK' && wallHit.inwardSpeed >= 2.05 && wallHit.dirDot < -0.42) ||
         (hitKind === 'LOW_TRIP' && wallHit.inwardSpeed >= 3.35 && wallHit.dirDot < -0.60) ||

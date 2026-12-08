@@ -77,6 +77,7 @@ export interface AirBangHit {
   kind: 'wall' | 'ceiling' | 'door' | 'dummy';
   dummyKind?: 'post' | 'human';
   doorBlocked?: boolean;
+  isThinObstacle?: boolean;
   obstacleRelTop?: number;
   obstacleRelBot?: number;
   nx: number;

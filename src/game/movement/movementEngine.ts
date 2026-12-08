@@ -601,6 +601,8 @@ export class MovementEngine implements MovementRuntimeState {
       this.grounded &&
       !this.crouching &&
       !dir.movingBackward &&
+      !this.jumpQueued &&
+      !this.jumpLaunchPending &&
       ((isWallOverheadBeam && preImpactSpeed >= 2.05) || isTallSolidWall)
     ) {
       this.ragdollBridge.triggerWallSlam(
@@ -709,9 +711,9 @@ export class MovementEngine implements MovementRuntimeState {
 
     // Mid-air jumped ledge catch vs ragdoll impact arbitration
     let climbRejectedForRagdoll = false;
-    if (!this.grounded && this.vel.y > -7.2 && this.vel.y < 6.5) {
+    if (!this.grounded && this.vel.y > -7.2 && this.vel.y < 7.2) {
       const climbEval = this.climb.evaluateAirClimbOrRagdoll(this, this.physics, ctx.settings);
-      if (climbEval.plan && dir.hasMoveInput && climbEval.plan.ledgeTopY - this.pos.y <= 1.75) {
+      if (climbEval.plan && dir.hasMoveInput && climbEval.plan.ledgeTopY - this.pos.y <= 1.85) {
         this.climb.startClimb(this, climbEval.plan, ctx.animRuntime);
         return;
       }
