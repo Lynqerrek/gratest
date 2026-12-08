@@ -470,6 +470,17 @@ export class MovementEngine implements MovementRuntimeState {
         ctx
       )
     ) {
+      if (this.ragdollEngine.playerState.active && !this.wasted) {
+        this.ladder.tryAutoGrabLadderFromRagdoll(
+          this,
+          this.physics,
+          this.ragdollEngine,
+          ctx.playerRagdoll,
+          ctx.settings,
+          ctx.onCameraImpactVel,
+          ctx.resetAnimRuntime
+        );
+      }
       return;
     }
 

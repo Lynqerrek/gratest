@@ -299,17 +299,17 @@ export class DummyAndSweeperPhysics {
 
         const coreMinDist =
           dummy.kind === 'human'
-            ? PHYSICS_CONSTANTS.PLAYER_RADIUS + dummy.radius * 0.74
+            ? minDist * 0.96
             : minDist;
         const jumpHorizBang =
           airBangEligible &&
           dist < coreMinDist &&
-          ((inwardSpeed >= 1.25 && dirDot <= -0.25) || (horizSpeed >= 1.95 && inwardSpeed >= 0.95));
+          ((inwardSpeed >= 1.25 && dirDot <= -0.25) || (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
         const jumpDropOnTop =
           airBangEligible &&
-          dist < minDist * 0.96 &&
-          pos.y >= dummy.baseY + 0.25 &&
-          (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.45, dummy.height * 0.36));
+          dist < minDist * 0.98 &&
+          pos.y >= dummy.baseY + 0.16 &&
+          (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.40, dummy.height * 0.34));
 
         if (jumpHorizBang || jumpDropOnTop) {
           if (dummy.kind === 'human') {
@@ -384,6 +384,11 @@ export class DummyAndSweeperPhysics {
             );
             airBangOut.contactZ = dummy.z + nz * dummy.radius;
           }
+          continue;
+        }
+
+        // Preserve inward velocity on fast airborne approach inside the 4% outer graze margin so next substep hits coreMinDist
+        if (airBangEligible && (inwardSpeed >= 0.85 || preVy < -0.15)) {
           continue;
         }
 

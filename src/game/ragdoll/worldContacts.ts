@@ -339,11 +339,11 @@ export function resolveStandingPlayerPush(
         }
       }
     }
-    if (airborne && effVy < -0.55) {
+    if (airborne && (effVy < -0.35 || (Math.hypot(vel.x, vel.z) >= 3.0 && effVy < 1.8))) {
       return {
         nx: -Math.sin(ctx.currentYaw),
         nz: -Math.cos(ctx.currentYaw),
-        relInto: Math.max(2.8, Math.hypot(vel.x, vel.z) + -effVy * 0.65),
+        relInto: Math.max(2.8, Math.hypot(vel.x, vel.z) + Math.max(0, -effVy) * 0.65),
         preVx: vel.x,
         preVy: effVy,
         preVz: vel.z,
@@ -436,35 +436,33 @@ export function resolveStandingPlayerPush(
         vel.z -= nz * relInto * 0.28;
         ctx.limpSettleTimer = 0;
 
-        if (preMode === 'GET_UP') {
-          if (airborne && relInto >= 2.85) {
-            if (ctx.getUpBumpCooldown <= 0) {
-              ctx.getUpBumpCooldown = 0.25;
-              tryInterruptGetUp(
-                ctx,
-                nx * relInto * 1.45,
-                -0.4,
-                nz * relInto * 1.45,
-                Math.max(2.4, relInto * 1.2)
-              );
-            }
-            if (!airBangContact || relInto > airBangContact.relInto) {
-              airBangContact = {
-                nx: -nx,
-                nz: -nz,
-                relInto,
-                preVx,
-                preVy,
-                preVz,
-                contactX: b.pos.x - nx * b.radius,
-                contactY: b.pos.y,
-                contactZ: b.pos.z - nz * b.radius,
-              };
-            }
-          } else if (relInto > 2.9 && ctx.getUpBumpCooldown <= 0) {
+        if (airborne && relInto >= 2.2) {
+          if (preMode === 'GET_UP' && ctx.getUpBumpCooldown <= 0) {
             ctx.getUpBumpCooldown = 0.25;
-            tryInterruptGetUp(ctx, nx * relInto * 1.4, -0.4, nz * relInto * 1.4, relInto * 1.15);
+            tryInterruptGetUp(
+              ctx,
+              nx * relInto * 1.45,
+              -0.4,
+              nz * relInto * 1.45,
+              Math.max(2.4, relInto * 1.2)
+            );
           }
+          if (!airBangContact || relInto > airBangContact.relInto) {
+            airBangContact = {
+              nx: -nx,
+              nz: -nz,
+              relInto,
+              preVx,
+              preVy,
+              preVz,
+              contactX: b.pos.x - nx * b.radius,
+              contactY: b.pos.y,
+              contactZ: b.pos.z - nz * b.radius,
+            };
+          }
+        } else if (preMode === 'GET_UP' && relInto > 2.9 && ctx.getUpBumpCooldown <= 0) {
+          ctx.getUpBumpCooldown = 0.25;
+          tryInterruptGetUp(ctx, nx * relInto * 1.4, -0.4, nz * relInto * 1.4, relInto * 1.15);
         }
       }
     }

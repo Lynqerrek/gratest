@@ -3,12 +3,30 @@ import { CombatEngine } from '../combat';
 import { normalizeAngle, PHYSICS_CONSTANTS, PhysicsEngine, shortestAngleDiff } from '../physics';
 import { getPhysiqueModifiers } from '../physique';
 import { LadderPoseInfo } from '../playerAnims';
-import { RagdollEngine } from '../ragdoll';
-import { ControllerSettings, LadderVolume } from '../types';
+import { ActiveHumanoidRagdoll, RagdollEngine } from '../ragdoll';
+import { ControllerSettings, HitBodyPartPoints, LadderVolume, MovementState } from '../types';
 import { StaminaSprintController } from './staminaSprint';
 import { LADDER_JUMP_STAMINA_COST, MovementRuntimeState, MovementStepContext } from './types';
 
 const { STEP_UP_MAX_AIR, PLAYER_SPRINT_THRESHOLD } = PHYSICS_CONSTANTS;
+
+const _ragPelvisTmp = new THREE.Vector3();
+const _ragPartsTmp: HitBodyPartPoints = {
+  HEAD: new THREE.Vector3(),
+  CHEST: new THREE.Vector3(),
+  STOMACH: new THREE.Vector3(),
+  L_ARM: new THREE.Vector3(),
+  R_ARM: new THREE.Vector3(),
+  L_LEG: new THREE.Vector3(),
+  R_LEG: new THREE.Vector3(),
+};
+const _ragProbesTmp: THREE.Vector3[] = [
+  _ragPelvisTmp,
+  _ragPartsTmp.CHEST,
+  _ragPartsTmp.HEAD,
+  _ragPartsTmp.L_ARM,
+  _ragPartsTmp.R_ARM,
+];
 
 /**
  * Handles watchtower ladder proximity checks, Space-to-mount (bottom/mid/top deck),
@@ -188,6 +206,103 @@ export class LadderController {
         this.startAirCatchLadder(state, ladder, latSigned, settings, onCameraImpactVel);
         return ladder;
       }
+    }
+    return null;
+  }
+
+  public tryAutoGrabLadderFromRagdoll(
+    state: MovementRuntimeState,
+    physics: PhysicsEngine,
+    ragdollEngine: RagdollEngine,
+    playerRagdoll: ActiveHumanoidRagdoll,
+    settings: ControllerSettings,
+    onCameraImpactVel: (delta: number) => void,
+    resetAnimRuntime: (nextState: MovementState) => void
+  ): LadderVolume | null {
+    if (
+      state.ladderCooldownTimer > 0 ||
+      state.wasted ||
+      !ragdollEngine.playerState.active ||
+      state.climbTimer > 0 ||
+      state.activeLadder ||
+      (playerRagdoll.mode !== 'LIMP' && playerRagdoll.mode !== 'GET_UP')
+    ) {
+      return null;
+    }
+
+    const ladders = physics.world.ladders;
+    if (!ladders || ladders.length === 0) return null;
+
+    playerRagdoll.getPelvisPosition(_ragPelvisTmp);
+    playerRagdoll.getCombatBodyPartPoints(_ragPartsTmp);
+
+    const curFloorY = physics.getFloorHeightUnder(
+      _ragPelvisTmp.x,
+      _ragPelvisTmp.z,
+      _ragPelvisTmp.y + 0.35,
+      STEP_UP_MAX_AIR
+    ).y;
+    const catchFootY = _ragPelvisTmp.y - 0.90;
+    const highInAir = _ragPelvisTmp.y - curFloorY >= 1.35;
+    const airborne = !ragdollEngine.playerState.onGround || highInAir;
+    if (!airborne || catchFootY - curFloorY < 0.22 || state.vel.y < -26.0) {
+      return null;
+    }
+
+    for (const ladder of ladders) {
+      if (
+        catchFootY < ladder.baseY + 0.25 ||
+        catchFootY > ladder.topY + 0.14 ||
+        (catchFootY > ladder.topY - 0.18 && state.vel.y > 1.0)
+      ) {
+        continue;
+      }
+
+      let grabbed = false;
+      for (let i = 0; i < _ragProbesTmp.length; i++) {
+        const pt = _ragProbesTmp[i];
+        if (pt.y < ladder.baseY + 0.40 || pt.y > ladder.topY + 0.95) continue;
+        const pdx = pt.x - ladder.rungX;
+        const pdz = pt.z - ladder.rungZ;
+        const pOut = pdx * ladder.outX + pdz * ladder.outZ;
+        const pLat = Math.abs(pdx * -ladder.outZ + pdz * ladder.outX);
+        if (pOut >= -0.18 && pOut <= 1.05 && pLat <= 0.62) {
+          grabbed = true;
+          break;
+        }
+      }
+      if (!grabbed) continue;
+
+      const dx = _ragPelvisTmp.x - ladder.rungX;
+      const dz = _ragPelvisTmp.z - ladder.rungZ;
+      const pelvisOutDist = dx * ladder.outX + dz * ladder.outZ;
+      const latSigned = dx * -ladder.outZ + dz * ladder.outX;
+      const clampedOutDist = Math.max(0.20, pelvisOutDist);
+      const startX = ladder.rungX + ladder.outX * clampedOutDist - ladder.outZ * latSigned;
+      const startZ = ladder.rungZ + ladder.outZ * clampedOutDist + ladder.outX * latSigned;
+
+      state.currentRotation = normalizeAngle(playerRagdoll.getCurrentYaw());
+      playerRagdoll.restoreProceduralRigFrame(true);
+      playerRagdoll.reset();
+      ragdollEngine.playerState.active = false;
+      ragdollEngine.playerState.onGround = false;
+      ragdollEngine.playerState.airTime = 0;
+      ragdollEngine.playerState.recoverTimer = 0;
+      ragdollEngine.playerState.impactSpeed = 0;
+      ragdollEngine.playerState.damageArmed = false;
+      ragdollEngine.playerState.impactDamageCooldown = 0;
+      ragdollEngine.playerState.impactFxCooldown = 0;
+      ragdollEngine.playerState.airborneSinceImpactTime = 0;
+      ragdollEngine.playerState.peakDownSpeed = 0;
+
+      state.pos.set(startX, catchFootY, startZ);
+      this.startAirCatchLadder(state, ladder, latSigned, settings, onCameraImpactVel);
+      resetAnimRuntime('LADDER_CLIMB');
+      state.jumpQueued = false;
+      state.spaceMountQueued = false;
+      state.manualRagdollQueued = false;
+      state.state = 'LADDER_CLIMB';
+      return ladder;
     }
     return null;
   }
