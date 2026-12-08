@@ -529,7 +529,7 @@ export class RagdollBridgeController {
     ctx: MovementStepContext
   ): boolean {
     if (!state.activeLadder && state.climbTimer <= 0) {
-      const activeH = state.crouching ? CROUCH_HEIGHT : STAND_HEIGHT;
+      const activeH = state.crouching || state.landHardTimer > 0 ? CROUCH_HEIGHT : STAND_HEIGHT;
       const swHit = physics.checkPlayerSweeperHit(state.pos, state.vel, activeH);
       if (swHit) {
         combat.cancel();

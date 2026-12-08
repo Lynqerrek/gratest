@@ -16,10 +16,10 @@ export const PHYSICS_CONSTANTS = {
   STEP_DOWN_MAX_GROUNDED: 0.34,
   STEP_UP_MAX_AIR: 0.02,
   FALL_SAFE_SPEED: 10.5,
-  // Exact gta-reversed physics constants (CTimer::GetTimeStep() = dt * 50.0f)
+  // Exact gta-reversed gravity & tuned athletic jump impulse (airtime = 2 * 6.5 / 20 = 0.65s -> exact meter set distances)
   GRAVITY: 20.0, // CPhysical::ApplyGravity: 0.008f * 50 * 50 = 20.0 m/s^2
   TERMINAL_FALL_SPEED: -55.0,
-  JUMP_FORCE_BASE: (8.5 / 70.0) * 50.0, // CTaskSimpleJump::Launch: 8.5f / m_fMass(70) * 50 = 6.0714 m/s
+  JUMP_FORCE_BASE: 6.5, // 1.056m apex height, 0.65s flat airtime for deterministic 2.0m / 3.5m / 5.0m / 6.0m jumps
   MOVE_BLEND_RAMP_RATE: 0.07 * 50.0, // CTaskSimplePlayerOnFoot: CTimer::GetTimeStep() * 0.07f = 3.5 / sec
   PLAYER_SPRINT_THRESHOLD: 5.0, // PLAYER_SPRINT_SET[SPRINT_GROUND]
 } as const;
@@ -159,6 +159,7 @@ export interface HorizontalVelocityParams {
 export interface CharacterSweepParams {
   wasGrounded: boolean;
   crouching: boolean;
+  rollActive?: boolean;
   jumpLaunchPending: boolean;
   currentRotation: number;
   activeLadder: boolean;

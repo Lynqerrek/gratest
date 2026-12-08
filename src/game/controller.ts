@@ -97,6 +97,7 @@ export class SanAndreasController {
   private camRightOffset = 0.34;
   private camImpactY = 0;
   private camImpactVel = 0;
+  private camRoll = 0;
   private lastMouseMoveTime = 0;
   private isDraggingLook = false;
   private pointerLocked = false;
@@ -512,6 +513,7 @@ export class SanAndreasController {
     this.camSafeBoomDist = this.settings.cameraDistance;
     this.camImpactY = 0;
     this.camImpactVel = 0;
+    this.camRoll = 0;
     this.impactFxTimer = 0;
     if (this.impactGroup) this.impactGroup.visible = false;
     resetPlayerJointsToRest(this.playerRig.joints);
@@ -656,7 +658,7 @@ export class SanAndreasController {
     const targetHeight = this.ragdollEngine.playerState.onGround
       ? 0.70
       : this.movement.state === 'LAND_HARD'
-      ? 1.18
+      ? 1.04
       : this.movement.crouching
       ? 0.98
       : 1.68;
@@ -771,11 +773,31 @@ export class SanAndreasController {
       this.camCurrentPos.z - boomBackZ
     );
     this.camera.lookAt(_camLookTarget);
-    if (Math.abs(this.combat.camPunchRoll) > 1e-4) {
-      this.camera.rotateZ(this.combat.camPunchRoll);
+    const rollProg =
+      this.movement.state === 'LAND_HARD'
+        ? THREE.MathUtils.clamp(
+            1 - this.movement.landHardTimer / Math.max(0.01, this.movement.landHardDuration),
+            0,
+            1
+          )
+        : 0;
+    const rollPulse = this.movement.state === 'LAND_HARD' ? Math.sin(rollProg * Math.PI) : 0;
+    const targetCamRoll =
+      this.movement.state === 'LAND_HARD'
+        ? this.movement.landRollKind === 'COMBAT_LEFT'
+          ? -0.036 * rollPulse
+          : this.movement.landRollKind === 'COMBAT_RIGHT'
+          ? 0.036 * rollPulse
+          : 0.026 * rollPulse
+        : 0;
+    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetCamRoll, 11, dt);
+    const totalCamRoll = this.combat.camPunchRoll + this.camRoll;
+    if (Math.abs(totalCamRoll) > 1e-4) {
+      this.camera.rotateZ(totalCamRoll);
     }
 
     const speed = Math.hypot(this.movement.vel.x, this.movement.vel.z);
+    const rollFovBoost = 3.5 * rollPulse;
     const targetFov =
       (this.combat.attackModeActive && !this.lookBehind
         ? 57
@@ -783,7 +805,9 @@ export class SanAndreasController {
         ? 68
         : speed > 4.0
         ? 65
-        : 62) + this.combat.camFovKick;
+        : 62) +
+      this.combat.camFovKick +
+      rollFovBoost;
     this.camCurrentFov = THREE.MathUtils.damp(this.camCurrentFov, targetFov, 8, dt);
     if (Math.abs(this.camera.fov - this.camCurrentFov) > 0.05) {
       this.camera.fov = this.camCurrentFov;
@@ -903,6 +927,8 @@ export class SanAndreasController {
           altitude: this.movement.pos.y,
           facingDeg: Math.round(deg),
           pointerLocked: this.pointerLocked,
+          landRollKind: spec.state === 'LAND_HARD' ? 'PARKOUR' : null,
+          rollJumpPrimed: false,
           ragdollMode: null,
           ragdollVulnerability: 0,
         });
@@ -971,6 +997,8 @@ export class SanAndreasController {
           landingImpact: this.movement.landingImpact,
           landingImpactSide: this.movement.landingImpactSide,
           landHardDuration: this.movement.landHardDuration,
+          landRollKind: this.movement.landRollKind,
+          rollJumpPrimed: this.movement.rollJumpQueued,
           ragdollDirX: this.ragdollEngine.playerState.dirX,
           ragdollDirZ: this.ragdollEngine.playerState.dirZ,
           ragdollOnGround: this.ragdollEngine.playerState.onGround,
@@ -1067,6 +1095,8 @@ export class SanAndreasController {
           combatComboCount: this.combat.combatComboCount,
           combatComboDamage: this.combat.combatComboDamage,
           combatSlipDir: this.combat.attackModeActive ? this.combat.combatSlipDir : 0,
+          landRollKind: this.movement.landRollKind,
+          rollJumpPrimed: this.movement.rollJumpQueued,
           ragdollMode: ragMode,
           ragdollVulnerability: ragVuln,
         });

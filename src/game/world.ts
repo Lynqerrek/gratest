@@ -38,9 +38,11 @@ export function createSanAndreasWorld(
   const sweepers: WorldSweeper[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const extraTextures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => (geometries.push(g), g);
   const trackMat = <T extends THREE.Material>(m: T): T => (materials.push(m), m);
+  const trackTex = <T extends THREE.Texture>(t: T): T => (extraTextures.push(t), t);
   const mat = (opts: THREE.MeshStandardMaterialParameters) => trackMat(new THREE.MeshStandardMaterial(opts));
   const addMesh = (
     geo: THREE.BufferGeometry,
@@ -153,9 +155,9 @@ export function createSanAndreasWorld(
     [-34, 0.14, -14.2, 2.4, 1.35, 2.4, crateMat, true, 'wood'],
     [-34, 0.14, -17.0, 2.6, 2.1, 2.6, crateMat, true, 'wood'],
     [-34, 0.14, -20.2, 3.2, 3.1, 3.2, concreteMat, true, 'concrete'],
-    [16, 0.02, 5.2, 1.8, 0.78, 1.8, crateMat, true, 'wood'],
-    [18.5, 0.02, 5.5, 1.8, 1.48, 1.8, crateMat, true, 'wood'],
-    [21.4, 0.02, 5.2, 2.0, 2.05, 2.0, crateMat, true, 'wood'],
+    [16.0, 0.02, 5.2, 1.8, 0.78, 1.8, crateMat, true, 'wood'],
+    [19.3, 0.02, 5.2, 1.8, 1.44, 1.8, crateMat, true, 'wood'],
+    [23.2, 0.02, 5.2, 2.0, 2.02, 2.0, crateMat, true, 'wood'],
   ];
   for (const b of staticBoxes) addBoxCollider(...b);
 
@@ -292,11 +294,11 @@ export function createSanAndreasWorld(
 
     addBoxCollider(towerX, deckBaseY, towerZ, 3.9, deckThick, 3.9, woodMat, true, 'wood');
     addBoxCollider(towerX, deckTopY, towerZ - 1.85, 3.9, 1.08, 0.2, steelMat, false, 'concrete');
-    addBoxCollider(towerX - 1.85, deckTopY, towerZ - 1.28, 0.2, 1.08, 1.34, steelMat, false, 'concrete');
-    addBoxCollider(towerX - 1.85, deckTopY, towerZ + 1.28, 0.2, 1.08, 1.34, steelMat, false, 'concrete');
+    addBoxCollider(towerX - 1.85, deckTopY, towerZ - 1.43, 0.2, 1.08, 1.04, steelMat, false, 'concrete');
+    addBoxCollider(towerX - 1.85, deckTopY, towerZ + 1.43, 0.2, 1.08, 1.04, steelMat, false, 'concrete');
     if (eastJumpGap) {
-      addBoxCollider(towerX + 1.85, deckTopY, towerZ - 1.28, 0.2, 1.08, 1.34, steelMat, false, 'concrete');
-      addBoxCollider(towerX + 1.85, deckTopY, towerZ + 1.28, 0.2, 1.08, 1.34, steelMat, false, 'concrete');
+      addBoxCollider(towerX + 1.85, deckTopY, towerZ - 1.43, 0.2, 1.08, 1.04, steelMat, false, 'concrete');
+      addBoxCollider(towerX + 1.85, deckTopY, towerZ + 1.43, 0.2, 1.08, 1.04, steelMat, false, 'concrete');
     } else {
       addBoxCollider(towerX + 1.85, deckTopY, towerZ, 0.2, 1.08, 3.9, steelMat, false, 'concrete');
     }
@@ -326,7 +328,83 @@ export function createSanAndreasWorld(
   };
 
   buildWatchtower(29.5, 2.5, true);
-  buildWatchtower(37.5, 2.5, false);
+  buildWatchtower(37.4, 2.5, false);
+
+  // 8b. Set-Distance Parkour & Roll Course (z = -31.0, exact 2.0m / 3.5m / 5.0m / 6.0m gaps + 1.15m Roll Gate)
+  {
+    const cz = -31.0;
+    const deckH = 0.62;
+    const deckW = 4.0;
+
+    const addDistanceMarker = (x: number, y: number, z: number, title: string, sub: string) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 96;
+      const ctx2d = c.getContext('2d');
+      if (ctx2d) {
+        ctx2d.fillStyle = '#181a1f';
+        ctx2d.fillRect(0, 0, 256, 96);
+        ctx2d.strokeStyle = '#deb13c';
+        ctx2d.lineWidth = 4;
+        ctx2d.strokeRect(4, 4, 248, 88);
+        ctx2d.fillStyle = '#f5f5f4';
+        ctx2d.font = '700 30px "Oswald", sans-serif';
+        ctx2d.textAlign = 'center';
+        ctx2d.fillText(title, 128, 44);
+        ctx2d.fillStyle = '#7ce07d';
+        ctx2d.font = '600 18px "JetBrains Mono", monospace';
+        ctx2d.fillText(sub, 128, 74);
+      }
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const signMat = mat({ map: tex, roughness: 0.6, metalness: 0.05 });
+      addMesh(new THREE.BoxGeometry(0.12, 1.15, 0.12), steelMat, group, x, y + 0.575, z);
+      addMesh(new THREE.BoxGeometry(1.5, 0.56, 0.06), signMat, group, x, y + 1.38, z);
+    };
+
+    // Entry step-up + Approach Runway (x: -26.0 .. -20.0)
+    addBoxCollider(-26.9, 0, cz, 1.8, 0.30, 2.6, woodMat, true, 'wood');
+    addBoxCollider(-23.0, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -20.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
+
+    // Gap 1: 2.00m Walk Jump (-20.0 .. -18.0) -> Platform 2 (-18.0 .. -13.0)
+    addBoxCollider(-15.5, 0, cz, 5.0, deckH, deckW, concreteMat, true, 'concrete');
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, -17.85, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -13.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addDistanceMarker(-19.0, 0, cz - 2.9, '2.0m GAP', 'WALK JUMP');
+
+    // Gap 2: 3.50m Run Jump (-13.0 .. -9.5) -> Platform 3 (-9.5 .. -3.5)
+    addBoxCollider(-6.5, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, -9.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -3.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addDistanceMarker(-11.25, 0, cz - 2.9, '3.5m GAP', 'RUN JUMP');
+
+    // Gap 3: 5.00m Sprint Jump (-3.5 .. +1.5) -> Platform 4 (+1.5 .. +8.5)
+    addBoxCollider(5.0, 0, cz, 7.0, deckH, deckW, concreteMat, true, 'concrete');
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, 1.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, 8.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addDistanceMarker(-1.0, 0, cz - 2.9, '5.0m GAP', 'SPRINT JUMP');
+
+    // 1.15m Roll-Under Gate mounted on Platform 4 (x = 5.0)
+    const gateClear = 1.15;
+    const beamThick = 0.34;
+    addBoxCollider(5.0, deckH, cz - 1.75, 0.32, gateClear + beamThick, 0.32, steelMat, false, 'concrete');
+    addBoxCollider(5.0, deckH, cz + 1.75, 0.32, gateClear + beamThick, 0.32, steelMat, false, 'concrete');
+    addBoxCollider(5.0, deckH + gateClear, cz, 0.38, beamThick, 3.82, ladderRungMat, true, 'concrete');
+    addDistanceMarker(5.0, deckH, cz - 2.75, '1.15m GATE', 'ROLL UNDER (C)');
+
+    // Gap 4: 6.00m Hyper Tap-Sprint / Dive-Roll (+8.5 .. +14.5) -> Platform 5 (+14.5 .. +20.5)
+    addBoxCollider(17.5, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
+    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, 14.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addDistanceMarker(11.5, 0, cz - 2.9, '6.0m GAP', 'TAP-SPRINT / DIVE');
+
+    // Tiered Roll-Drop Ledges east of Platform 5 (1.6m / 2.6m / 3.6m)
+    addBoxCollider(22.0, 0, cz, 1.8, 0.85, 2.8, crateMat, true, 'wood');
+    addBoxCollider(24.5, 0, cz, 2.8, 1.60, 4.0, crateMat, true, 'wood');
+    addBoxCollider(27.6, 0, cz, 2.8, 2.60, 4.0, concreteMat, true, 'concrete');
+    addBoxCollider(30.8, 0, cz, 3.0, 3.60, 4.0, concreteMat, true, 'concrete');
+    addDistanceMarker(27.6, 0, cz - 2.9, 'ROLL DROPS', '1.6 / 2.6 / 3.6m');
+  }
 
   // 9. Multi-Part Los Santos Palm Trees
   for (const [tx, tz, height, leanAngle, rotY] of [
@@ -1360,6 +1438,7 @@ export function createSanAndreasWorld(
       dummies.forEach((d) => d.dispose());
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      extraTextures.forEach((t) => t.dispose());
     },
   };
 }

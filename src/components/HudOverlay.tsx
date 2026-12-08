@@ -131,9 +131,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       ? getDirectionSuffix(telemetry.moveFwd, telemetry.moveLeft)
       : '';
 
+  const rollKindLabel =
+    telemetry.landRollKind === 'COMBAT_FWD'
+      ? 'Combat Roll · Fwd'
+      : telemetry.landRollKind === 'COMBAT_BACK'
+      ? 'Combat Roll · Back'
+      : telemetry.landRollKind === 'COMBAT_LEFT'
+      ? 'Combat Roll · Left'
+      : telemetry.landRollKind === 'COMBAT_RIGHT'
+      ? 'Combat Roll · Right'
+      : 'Parkour Roll';
+
   const stateDisplayLabel =
     telemetry.state === 'RAGDOLL_FALL' && telemetry.ragdollMode === 'GET_UP'
       ? 'Ragdoll · Getting Up'
+      : telemetry.state === 'LAND_HARD'
+      ? rollKindLabel
+      : (telemetry.state === 'JUMP' || telemetry.state === 'FALL') && telemetry.rollJumpPrimed
+      ? 'Roll Jump · Dive'
       : dirSuffix
       ? `${STATE_LABELS[telemetry.state]} · ${dirSuffix}`
       : STATE_LABELS[telemetry.state];
@@ -457,6 +472,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div>
                 <span className="font-mono-tabular text-[#7ce07d]">Q / E (Guard)</span>
                 <span className="text-stone-400"> · Slip Left / Right &amp; Counter</span>
+              </div>
+              <div>
+                <span className="font-mono-tabular text-[#7ce07d]">RMB + {jumpKeyLabel} + WASD</span>
+                <span className="text-stone-400"> · 8-Way Combat Roll (2.5m)</span>
+              </div>
+              <div>
+                <span className="font-mono-tabular text-[#7ce07d]">Air C / Crouch+Move+{jumpKeyLabel}</span>
+                <span className="text-stone-400"> · Parkour Roll-Jump (Sprint+C Roll)</span>
               </div>
               <div>
                 <span className="font-mono-tabular text-[#7ce07d]">G</span>

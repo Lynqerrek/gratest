@@ -10,6 +10,7 @@ import {
   ControllerSettings,
   LadderVolume,
   MovementState,
+  RollKind,
   SurfaceType,
 } from '../types';
 import { ClimbController } from './climbController';
@@ -77,8 +78,12 @@ export class MovementEngine implements MovementRuntimeState {
   public skidTimer = 0;
   public skidTargetYaw = 0;
   public landHardTimer = 0;
-  public landHardDuration = 0.84;
+  public landHardDuration = 0.72;
   public landRollSpeed = 0;
+  public landRollKind: RollKind | null = null;
+  public landRollDirX = -1;
+  public landRollDirZ = 0;
+  public rollJumpQueued = false;
   public landingImpact = 0;
   public landingImpactSide = 0;
   public visualStepOffsetY = 0;
@@ -145,6 +150,7 @@ export class MovementEngine implements MovementRuntimeState {
   public sprintHeld = false;
   public jumpQueued = false;
   public spaceMountQueued = false;
+  public sprintRollQueued = false;
   public manualRagdollQueued = false;
   public lastMoveFwd = 1;
   public lastMoveLeft = 0;
@@ -201,7 +207,12 @@ export class MovementEngine implements MovementRuntimeState {
     this.climbTimer = 0;
     this.skidTimer = 0;
     this.landHardTimer = 0;
+    this.landHardDuration = 0.72;
     this.landRollSpeed = 0;
+    this.landRollKind = null;
+    this.landRollDirX = -1;
+    this.landRollDirZ = 0;
+    this.rollJumpQueued = false;
     this.landingImpact = 0;
     this.landingImpactSide = 0;
     this.visualStepOffsetY = 0;
@@ -224,6 +235,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.ladderDropQueued = false;
     this.ladderSliding = false;
     this.spaceMountQueued = false;
+    this.sprintRollQueued = false;
     this.manualRagdollQueued = false;
     this.idleQuirkTimer = 0;
     this.nextQuirkAt = 10.0;
@@ -344,9 +356,13 @@ export class MovementEngine implements MovementRuntimeState {
     if (code === 'KeyC') {
       if (this.activeLadder) {
         this.ladderDropQueued = true;
+      } else if (!this.grounded && this.climbTimer <= 0 && !this.ragdollEngine.playerState.active) {
+        this.rollJumpQueued = true;
       } else {
         const isActivelySprinting = this.state === 'SPRINT' || this.state === 'TAP_SPRINT';
-        if (this.crouchWanted || !isActivelySprinting) {
+        if (isActivelySprinting && this.landHardTimer <= 0 && !this.crouching) {
+          this.sprintRollQueued = true;
+        } else if (this.crouchWanted || !isActivelySprinting) {
           this.crouchWanted = !this.crouchWanted;
         }
       }
@@ -504,8 +520,8 @@ export class MovementEngine implements MovementRuntimeState {
 
     // 1. Camera-relative directional input & wall-slide contact
     const dir = this.locomotion.resolveDirectionalInput(this, ctx.keys, ctx.camYaw);
-    const rollDirX = Math.sin(this.currentRotation);
-    const rollDirZ = Math.cos(this.currentRotation);
+    const rollDirX = this.landHardTimer > 0 ? this.landRollDirX : Math.sin(this.currentRotation);
+    const rollDirZ = this.landHardTimer > 0 ? this.landRollDirZ : Math.cos(this.currentRotation);
     const wallQueryDir =
       this.landHardTimer > 0
         ? {
@@ -631,6 +647,19 @@ export class MovementEngine implements MovementRuntimeState {
 
     if (this.landHardTimer > 0) {
       this.landHardTimer = Math.max(0, this.landHardTimer - dt);
+      if (this.landHardTimer === 0) {
+        this.landRollKind = null;
+        if (
+          !this.physics.hasOverheadClearance(
+            this.pos.x,
+            this.pos.y,
+            this.pos.z,
+            PHYSICS_CONSTANTS.STAND_HEIGHT
+          )
+        ) {
+          this.crouching = true;
+        }
+      }
     }
     if (this.landingImpact > 0) {
       this.landingImpact = Math.max(0, this.landingImpact - dt * 2.6);
@@ -647,8 +676,33 @@ export class MovementEngine implements MovementRuntimeState {
       dt,
     });
 
-    // 6. Space-to-Mount Ladder / Jump / Climb Trigger
-    if (this.spaceMountQueued && this.landHardTimer <= 0) {
+    if (this.sprintRollQueued) {
+      this.sprintRollQueued = false;
+      if (
+        this.grounded &&
+        this.landHardTimer <= 0 &&
+        !this.crouching &&
+        !this.jumpLaunchPending &&
+        (ctx.settings.infiniteStamina || this.exhaustedTimer <= 0)
+      ) {
+        const curSpd = Math.hypot(this.vel.x, this.vel.z);
+        const rx = dir.hasMoveInput ? desiredDirX : Math.sin(this.currentRotation);
+        const rz = dir.hasMoveInput ? desiredDirZ : Math.cos(this.currentRotation);
+        this.locomotion.triggerParkourRoll(
+          this,
+          rx,
+          rz,
+          Math.max(5.1, curSpd),
+          -7.4,
+          this.pos.y,
+          ctx.settings,
+          ctx
+        );
+      }
+    }
+
+    // 6. Space-to-Mount Ladder / Jump / Climb / Combat Roll Trigger
+    if (this.spaceMountQueued && this.landHardTimer <= 0 && !this.combat.attackModeActive) {
       this.spaceMountQueued = false;
       const mounted = this.ladder.tryMountLadderWithSpace(
         this,
@@ -661,14 +715,27 @@ export class MovementEngine implements MovementRuntimeState {
         this.state = 'LADDER_CLIMB';
         return;
       }
+    } else {
+      this.spaceMountQueued = false;
     }
 
     if (this.jumpQueued) {
       this.jumpQueued = false;
+      const rollProgCur =
+        this.landHardTimer > 0
+          ? 1 - this.landHardTimer / Math.max(0.01, this.landHardDuration)
+          : 1;
+      const canExitRollJump = this.landHardTimer <= 0 || rollProgCur >= 0.80;
 
-      if (this.grounded && this.landHardTimer <= 0) {
-        if (
+      if (this.grounded && canExitRollJump) {
+        const canActionStamina = ctx.settings.infiniteStamina || this.exhaustedTimer <= 0;
+        if (this.combat.attackModeActive && canActionStamina) {
+          this.locomotion.triggerCombatRoll(this, dir, this.combat, ctx.settings, ctx.camYaw, ctx);
+        } else if (
           this.crouching &&
+          dir.hasMoveInput &&
+          !dir.movingBackward &&
+          canActionStamina &&
           this.physics.hasOverheadClearance(
             this.pos.x,
             this.pos.y,
@@ -676,19 +743,40 @@ export class MovementEngine implements MovementRuntimeState {
             PHYSICS_CONSTANTS.STAND_HEIGHT
           )
         ) {
-          this.crouching = false;
-          this.crouchWanted = false;
-        }
-        const canJumpStamina =
-          ctx.settings.infiniteStamina ||
-          this.exhaustedTimer <= 0 ||
-          Boolean(this.climb.tryFindClimbableLedge(this, this.physics, false, ctx.settings));
-        if (!this.crouching && canJumpStamina) {
-          const cycle = ((ctx.animRuntime.gaitPhase / (Math.PI * 2)) % 1 + 1) % 1;
-          ctx.animRuntime.jumpLaunchFoot = (cycle + 0.367) % 1 >= 0.5 ? 1 : 0;
-          this.jumpLaunchPending = true;
-          this.jumpLaunchTimer = 0.095;
-          return;
+          this.locomotion.executeRollJumpLaunch(
+            this,
+            this.physics,
+            desiredDirX,
+            desiredDirZ,
+            ctx.settings
+          );
+        } else {
+          if (this.landHardTimer > 0) {
+            this.landHardTimer = 0;
+            this.landRollKind = null;
+          }
+          if (
+            this.crouching &&
+            this.physics.hasOverheadClearance(
+              this.pos.x,
+              this.pos.y,
+              this.pos.z,
+              PHYSICS_CONSTANTS.STAND_HEIGHT
+            )
+          ) {
+            this.crouching = false;
+            this.crouchWanted = false;
+          }
+          const canJumpStamina =
+            canActionStamina ||
+            Boolean(this.climb.tryFindClimbableLedge(this, this.physics, false, ctx.settings));
+          if (!this.crouching && canJumpStamina) {
+            const cycle = ((ctx.animRuntime.gaitPhase / (Math.PI * 2)) % 1 + 1) % 1;
+            ctx.animRuntime.jumpLaunchFoot = (cycle + 0.367) % 1 >= 0.5 ? 1 : 0;
+            this.jumpLaunchPending = true;
+            this.jumpLaunchTimer = 0.065;
+            return;
+          }
         }
       }
     }
@@ -751,16 +839,18 @@ export class MovementEngine implements MovementRuntimeState {
     const rollProg = rollActive
       ? THREE.MathUtils.clamp(1 - this.landHardTimer / Math.max(0.01, this.landHardDuration), 0, 1)
       : 0;
-    const steerRollExit = rollActive && rollProg >= 0.78 && dir.hasMoveInput && !dir.movingBackward;
+    const isCombatRoll = rollActive && this.landRollKind !== null && this.landRollKind !== 'PARKOUR';
+    const steerRollExit =
+      rollActive && !isCombatRoll && rollProg >= 0.65 && dir.hasMoveInput && !dir.movingBackward;
     const moveDirX = rollActive
       ? steerRollExit
         ? dir.desiredDirX
-        : desiredDirX
+        : this.landRollDirX
       : desiredDirX;
     const moveDirZ = rollActive
       ? steerRollExit
         ? dir.desiredDirZ
-        : desiredDirZ
+        : this.landRollDirZ
       : desiredDirZ;
     this.physics.integrateHorizontalVelocity(
       this.vel,
@@ -787,6 +877,7 @@ export class MovementEngine implements MovementRuntimeState {
       {
         wasGrounded,
         crouching: this.crouching,
+        rollActive,
         jumpLaunchPending: this.jumpLaunchPending,
         currentRotation: this.currentRotation,
         activeLadder: Boolean(this.activeLadder),

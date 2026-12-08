@@ -7,6 +7,7 @@ import {
   ControllerSettings,
   LadderVolume,
   MovementState,
+  RollKind,
   SurfaceType,
   WorldBoxCollider,
 } from '../types';
@@ -14,6 +15,8 @@ import {
 export const MAX_STAMINA = 200.0;
 export const JUMP_STAMINA_COST = 30.0;
 export const LADDER_JUMP_STAMINA_COST = 36.0;
+export const COMBAT_ROLL_STAMINA_COST = 18.0;
+export const ROLL_JUMP_STAMINA_COST = 24.0;
 
 export interface ClimbPlan {
   box: WorldBoxCollider;
@@ -123,6 +126,10 @@ export interface MovementRuntimeState {
   landHardTimer: number;
   landHardDuration: number;
   landRollSpeed: number;
+  landRollKind: RollKind | null;
+  landRollDirX: number;
+  landRollDirZ: number;
+  rollJumpQueued: boolean;
   landingImpact: number;
   landingImpactSide: number;
   visualStepOffsetY: number;

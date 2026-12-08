@@ -173,9 +173,10 @@ export class CharacterBodyStepper {
       vel.y - PHYSICS_CONSTANTS.GRAVITY * dt
     );
 
-    const activeHeight = params.crouching
-      ? PHYSICS_CONSTANTS.CROUCH_HEIGHT
-      : PHYSICS_CONSTANTS.STAND_HEIGHT;
+    const activeHeight =
+      params.crouching || params.rollActive
+        ? PHYSICS_CONSTANTS.CROUCH_HEIGHT
+        : PHYSICS_CONSTANTS.STAND_HEIGHT;
     const stepAllowance = wasGrounded
       ? PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED
       : PHYSICS_CONSTANTS.STEP_UP_MAX_AIR;
@@ -304,6 +305,7 @@ export class CharacterBodyStepper {
     const wallHitTriggered =
       wasGrounded &&
       !params.crouching &&
+      !params.rollActive &&
       !params.jumpLaunchPending &&
       wallHit.hit &&
       ((hitKind === 'UPPER_BONK' && wallHit.inwardSpeed >= 2.05 && wallHit.dirDot < -0.42) ||

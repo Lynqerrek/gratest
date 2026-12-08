@@ -24,6 +24,13 @@ export type MovementState =
 
 export type ClimbMode = 'LOW' | 'TALL' | 'VAULT' | 'VAULT_LOW';
 
+export type RollKind =
+  | 'PARKOUR'
+  | 'COMBAT_FWD'
+  | 'COMBAT_BACK'
+  | 'COMBAT_LEFT'
+  | 'COMBAT_RIGHT';
+
 export type PunchStrikeType =
   | 'JAB'
   | 'RIGHT_CROSS'
@@ -110,6 +117,8 @@ export interface HudTelemetry {
   combatSlipDir?: -1 | 0 | 1;
   ragdollMode?: ActiveRagdollMode | null;
   ragdollVulnerability?: number;
+  landRollKind?: RollKind | null;
+  rollJumpPrimed?: boolean;
 }
 
 export interface WorldBoxCollider {
