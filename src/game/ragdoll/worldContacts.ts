@@ -101,7 +101,8 @@ export function resolveHorizontalStandClearance(
   x: number,
   z: number,
   floorY: number,
-  radius = 0.34
+  radius = 0.34,
+  standHeight = 1.82
 ): [number, number] {
   let rx = THREE.MathUtils.clamp(x, -44, 44);
   let rz = THREE.MathUtils.clamp(z, -44, 44);
@@ -110,7 +111,7 @@ export function resolveHorizontalStandClearance(
     for (let i = 0; i < ctx.nearbyColliders.length; i++) {
       const box = ctx.nearbyColliders[i];
       if (box.isStairStep) continue;
-      if (box.maxY <= floorY + 0.32 || box.minY >= floorY + 1.82) continue;
+      if (box.maxY <= floorY + 0.32 || box.minY >= floorY + standHeight) continue;
       const cx = THREE.MathUtils.clamp(rx, box.minX, box.maxX);
       const cz = THREE.MathUtils.clamp(rz, box.minZ, box.maxZ);
       const dx = rx - cx;
@@ -148,6 +149,33 @@ export function resolveHorizontalStandClearance(
   }
 
   return [THREE.MathUtils.clamp(rx, -44, 44), THREE.MathUtils.clamp(rz, -44, 44)];
+}
+
+export function sampleLocalCeilingHeight(
+  ctx: RagdollInternalContext,
+  x: number,
+  z: number,
+  floorY: number,
+  radius = 0.28
+): number {
+  let minHeadroom = Infinity;
+  const rSq = radius * radius;
+  for (let i = 0; i < ctx.nearbyColliders.length; i++) {
+    const box = ctx.nearbyColliders[i];
+    if (box.isStairStep) continue;
+    if (box.minY < floorY + 0.32) continue;
+    const cx = THREE.MathUtils.clamp(x, box.minX, box.maxX);
+    const cz = THREE.MathUtils.clamp(z, box.minZ, box.maxZ);
+    const dx = x - cx;
+    const dz = z - cz;
+    if (dx * dx + dz * dz <= rSq) {
+      const headroom = box.minY - floorY;
+      if (headroom < minHeadroom) {
+        minHeadroom = headroom;
+      }
+    }
+  }
+  return minHeadroom;
 }
 
 export interface CylinderObstaclePush {

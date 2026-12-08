@@ -1623,43 +1623,43 @@ export function updatePlayerAnimation(
 
     case 'JUMP': {
       if (rollJumpPrimed) {
-        const diveArc = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.28, 0, 1), 0, 1);
-        const apexFactor = THREE.MathUtils.smoothstep(5.5 - verticalSpeed, 0.5, 5.5);
-        const pitchEnv = Math.max(diveArc * 0.72, apexFactor * diveArc);
+        const diveArc = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.18, 0, 1), 0, 1);
+        const apexFactor = THREE.MathUtils.smoothstep(5.5 - verticalSpeed, 0.4, 5.2);
+        const pitchEnv = Math.max(diveArc * 0.86, apexFactor * diveArc);
 
-        TARGET.rollPivotY = THREE.MathUtils.lerp(0.96, 0.88, pitchEnv);
-        TARGET.rollPivotX = THREE.MathUtils.lerp(0.32, 1.08, pitchEnv);
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.95, 0.86, pitchEnv);
+        TARGET.rollPivotX = THREE.MathUtils.lerp(0.42, 1.18, pitchEnv);
         TARGET.rollPivotYRot = 0;
-        TARGET.rollPivotZ = 0;
+        TARGET.rollPivotZ = -anim.turnLean * 0.28;
 
         TARGET.pelvisY = 0.02;
-        TARGET.pelvisPitch = 0.04;
-        TARGET.spinePitch = THREE.MathUtils.lerp(-0.08, 0.04, pitchEnv);
-        TARGET.chestPitch = THREE.MathUtils.lerp(-0.06, 0.02, pitchEnv);
-        TARGET.chestYaw = 0.12 * pitchEnv;
-        TARGET.chestRoll = 0.06 * pitchEnv;
-        TARGET.headPitch = THREE.MathUtils.lerp(-0.28, -0.62, pitchEnv);
-        TARGET.headYaw = 0.08 * pitchEnv;
+        TARGET.pelvisPitch = 0.02;
+        TARGET.spinePitch = THREE.MathUtils.lerp(-0.10, -0.02, pitchEnv);
+        TARGET.chestPitch = THREE.MathUtils.lerp(-0.06, 0.0, pitchEnv);
+        TARGET.chestYaw = 0.10 * pitchEnv;
+        TARGET.chestRoll = 0.05 * pitchEnv;
+        TARGET.headPitch = THREE.MathUtils.lerp(-0.32, -0.68, pitchEnv);
+        TARGET.headYaw = 0.06 * pitchEnv;
 
-        TARGET.lHipX = THREE.MathUtils.lerp(-0.22, 0.24, pitchEnv);
-        TARGET.lHipZ = 0.06;
-        TARGET.lKneeX = THREE.MathUtils.lerp(0.58, 0.42, pitchEnv);
-        TARGET.lFootX = 0.34;
-        TARGET.rHipX = THREE.MathUtils.lerp(-0.42, -0.10, pitchEnv);
-        TARGET.rHipZ = -0.06;
-        TARGET.rKneeX = THREE.MathUtils.lerp(0.84, 0.64, pitchEnv);
-        TARGET.rFootX = 0.28;
+        TARGET.lHipX = THREE.MathUtils.lerp(-0.15, 0.28, pitchEnv);
+        TARGET.lHipZ = 0.05;
+        TARGET.lKneeX = THREE.MathUtils.lerp(0.48, 0.36, pitchEnv);
+        TARGET.lFootX = 0.36;
+        TARGET.rHipX = THREE.MathUtils.lerp(-0.38, -0.04, pitchEnv);
+        TARGET.rHipZ = -0.05;
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.76, 0.56, pitchEnv);
+        TARGET.rFootX = 0.30;
 
-        TARGET.lShoulderX = THREE.MathUtils.lerp(-1.55, -2.08, pitchEnv);
-        TARGET.lShoulderZ = latFlare + 0.20;
-        TARGET.lElbowX = THREE.MathUtils.lerp(-0.48, -0.32, pitchEnv);
-        TARGET.lHandX = -0.22;
-        TARGET.rShoulderX = THREE.MathUtils.lerp(-1.68, -2.22, pitchEnv);
-        TARGET.rShoulderZ = -latFlare - 0.16;
-        TARGET.rElbowX = THREE.MathUtils.lerp(-0.42, -0.26, pitchEnv);
-        TARGET.rHandX = -0.26;
+        TARGET.lShoulderX = THREE.MathUtils.lerp(-1.68, -2.20, pitchEnv);
+        TARGET.lShoulderZ = latFlare + 0.18;
+        TARGET.lElbowX = THREE.MathUtils.lerp(-0.42, -0.26, pitchEnv);
+        TARGET.lHandX = -0.24;
+        TARGET.rShoulderX = THREE.MathUtils.lerp(-1.78, -2.30, pitchEnv);
+        TARGET.rShoulderZ = -latFlare - 0.14;
+        TARGET.rElbowX = THREE.MathUtils.lerp(-0.38, -0.22, pitchEnv);
+        TARGET.rHandX = -0.28;
 
-        blendLambda = 26;
+        blendLambda = 28;
         break;
       }
       const rise = THREE.MathUtils.clamp(verticalSpeed / 6.1, -0.4, 1);
@@ -1683,44 +1683,44 @@ export function updatePlayerAnimation(
 
     case 'FALL': {
       if (rollJumpPrimed) {
-        const fallPrep = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.26, 0, 1), 0, 1);
-        const speedPrep = THREE.MathUtils.smoothstep(-verticalSpeed, 0.4, 5.2);
+        const fallPrep = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.24, 0, 1), 0, 1);
+        const speedPrep = THREE.MathUtils.smoothstep(-verticalSpeed, 0.4, 5.0);
         const prep = Math.max(fallPrep, speedPrep * 0.85);
 
-        TARGET.rollPivotY = THREE.MathUtils.lerp(0.88, 0.78, prep);
-        TARGET.rollPivotX = THREE.MathUtils.lerp(1.08, 1.38, prep);
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.86, 0.76, prep);
+        TARGET.rollPivotX = THREE.MathUtils.lerp(1.18, 1.42, prep);
         TARGET.rollPivotYRot = 0;
-        TARGET.rollPivotZ = 0;
+        TARGET.rollPivotZ = -anim.turnLean * 0.20 * (1 - prep);
 
         TARGET.pelvisY = -0.02;
-        TARGET.pelvisPitch = THREE.MathUtils.lerp(0.04, 0.14, prep);
-        TARGET.spinePitch = THREE.MathUtils.lerp(0.04, 0.22, prep);
+        TARGET.pelvisPitch = THREE.MathUtils.lerp(0.02, 0.14, prep);
+        TARGET.spinePitch = THREE.MathUtils.lerp(-0.02, 0.24, prep);
         TARGET.spineYaw = 0.12 * prep;
-        TARGET.chestPitch = THREE.MathUtils.lerp(0.02, 0.14, prep);
-        TARGET.chestYaw = THREE.MathUtils.lerp(0.12, 0.20, prep);
-        TARGET.chestRoll = THREE.MathUtils.lerp(0.06, 0.16, prep);
-        TARGET.headPitch = THREE.MathUtils.lerp(-0.62, -0.32, prep);
-        TARGET.headYaw = THREE.MathUtils.lerp(0.08, 0.34, prep);
+        TARGET.chestPitch = THREE.MathUtils.lerp(0.0, 0.16, prep);
+        TARGET.chestYaw = THREE.MathUtils.lerp(0.10, 0.20, prep);
+        TARGET.chestRoll = THREE.MathUtils.lerp(0.05, 0.16, prep);
+        TARGET.headPitch = THREE.MathUtils.lerp(-0.68, -0.28, prep);
+        TARGET.headYaw = THREE.MathUtils.lerp(0.06, 0.36, prep);
 
-        TARGET.lHipX = THREE.MathUtils.lerp(0.24, -0.52, prep);
-        TARGET.lHipZ = 0.06;
-        TARGET.lKneeX = THREE.MathUtils.lerp(0.42, 1.12, prep);
-        TARGET.lFootX = THREE.MathUtils.lerp(0.34, 0.18, prep);
-        TARGET.rHipX = THREE.MathUtils.lerp(-0.10, -0.42, prep);
-        TARGET.rHipZ = -0.06;
-        TARGET.rKneeX = THREE.MathUtils.lerp(0.64, 0.98, prep);
-        TARGET.rFootX = THREE.MathUtils.lerp(0.28, 0.16, prep);
+        TARGET.lHipX = THREE.MathUtils.lerp(0.28, -0.58, prep);
+        TARGET.lHipZ = 0.05;
+        TARGET.lKneeX = THREE.MathUtils.lerp(0.36, 1.18, prep);
+        TARGET.lFootX = THREE.MathUtils.lerp(0.36, 0.16, prep);
+        TARGET.rHipX = THREE.MathUtils.lerp(-0.04, -0.46, prep);
+        TARGET.rHipZ = -0.05;
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.56, 1.02, prep);
+        TARGET.rFootX = THREE.MathUtils.lerp(0.30, 0.16, prep);
 
-        TARGET.rShoulderX = THREE.MathUtils.lerp(-2.22, -1.58, prep);
-        TARGET.rShoulderZ = -latFlare - 0.14;
-        TARGET.rElbowX = THREE.MathUtils.lerp(-0.26, -0.44, prep);
-        TARGET.rHandX = -0.32;
-        TARGET.lShoulderX = THREE.MathUtils.lerp(-2.08, -1.24, prep);
-        TARGET.lShoulderZ = latFlare + 0.18;
-        TARGET.lElbowX = THREE.MathUtils.lerp(-0.32, -1.04, prep);
+        TARGET.rShoulderX = THREE.MathUtils.lerp(-2.30, -1.52, prep);
+        TARGET.rShoulderZ = -latFlare - 0.12;
+        TARGET.rElbowX = THREE.MathUtils.lerp(-0.22, -0.42, prep);
+        TARGET.rHandX = -0.30;
+        TARGET.lShoulderX = THREE.MathUtils.lerp(-2.20, -1.16, prep);
+        TARGET.lShoulderZ = latFlare + 0.16;
+        TARGET.lElbowX = THREE.MathUtils.lerp(-0.26, -1.15, prep);
         TARGET.lHandX = -0.18;
 
-        blendLambda = 26;
+        blendLambda = 28;
         break;
       }
       const flail = Math.sin(anim.stateTime * 11.5) * 0.24;
@@ -2164,25 +2164,29 @@ export function updatePlayerAnimation(
       const p = THREE.MathUtils.clamp(anim.stateTime / totalDur, 0, 1);
       const kind: RollKind = landRollKind ?? 'PARKOUR';
 
-      const u = THREE.MathUtils.clamp(p / 0.84, 0, 1);
+      const u = THREE.MathUtils.clamp(p / 0.88, 0, 1);
+      const sU = u * u * (3 - 2 * u);
       const startFrac =
         kind === 'PARKOUR' || kind === 'COMBAT_FWD'
           ? anim.landRollStartPitch / (Math.PI * 2)
           : 0;
-      const baseRollFrac = u + 0.14 * Math.sin(Math.PI * u) - 0.06 * Math.sin(2 * Math.PI * u);
+      const baseRollFrac =
+        kind === 'COMBAT_BACK'
+          ? THREE.MathUtils.clamp(THREE.MathUtils.lerp(Math.pow(u, 1.18), sU, 0.55), 0, 1)
+          : THREE.MathUtils.clamp(THREE.MathUtils.lerp(u, sU, 0.45) + 0.07 * Math.sin(Math.PI * u), 0, 1);
       const rollFrac = THREE.MathUtils.lerp(startFrac, 1.0, baseRollFrac);
-      const tiltEnv = Math.sin(u * Math.PI);
+      const tiltEnv = Math.sin(Math.pow(u, 0.9) * Math.PI);
 
       if (kind === 'COMBAT_LEFT' || kind === 'COMBAT_RIGHT') {
         const sideSign = kind === 'COMBAT_LEFT' ? -1 : 1;
-        _rollTiltEuler.set(0.22 * tiltEnv, -sideSign * 0.14 * tiltEnv, 0, 'YXZ');
+        _rollTiltEuler.set(0.44 * tiltEnv, -sideSign * 0.16 * tiltEnv, 0, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisZ, sideSign * rollFrac * Math.PI * 2);
       } else if (kind === 'COMBAT_BACK') {
-        _rollTiltEuler.set(0, -0.26 * tiltEnv, -0.32 * tiltEnv, 'YXZ');
+        _rollTiltEuler.set(0, -0.22 * tiltEnv, -0.28 * tiltEnv, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisX, -rollFrac * Math.PI * 2);
       } else {
-        const diagRoll = kind === 'PARKOUR' ? 0.38 : 0.34;
-        const diagYaw = kind === 'PARKOUR' ? 0.30 : 0.24;
+        const diagRoll = kind === 'PARKOUR' ? 0.28 : 0.24;
+        const diagYaw = kind === 'PARKOUR' ? 0.18 : 0.14;
         _rollTiltEuler.set(0, diagYaw * tiltEnv, diagRoll * tiltEnv, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisX, rollFrac * Math.PI * 2);
       }
@@ -2197,105 +2201,108 @@ export function updatePlayerAnimation(
       TARGET.rollPivotZ = _rollOutEuler.z;
 
       const tuckHeightEnv =
-        THREE.MathUtils.smoothstep(p, 0.0, 0.16) * (1 - THREE.MathUtils.smoothstep(p, 0.58, 0.90));
+        THREE.MathUtils.smoothstep(p, 0.0, 0.22) * (1 - THREE.MathUtils.smoothstep(p, 0.54, 0.90));
       const preTuck =
         startFrac > 0.02
-          ? Math.min(0.25, startFrac * 1.1) * (1 - THREE.MathUtils.smoothstep(p, 0.0, 0.18))
+          ? Math.min(0.32, startFrac * 1.35) * (1 - THREE.MathUtils.smoothstep(p, 0.0, 0.20))
           : 0;
-      TARGET.rollPivotY = 0.94 - 0.59 * Math.pow(Math.max(tuckHeightEnv, preTuck), 0.85);
-      useDirectRagdollHeight = p < 0.92;
+      TARGET.rollPivotY = 0.94 - 0.48 * Math.pow(Math.max(tuckHeightEnv, preTuck), 0.85);
+      useDirectRagdollHeight = p < 0.94;
 
-      const reach = Math.sin(THREE.MathUtils.clamp(p / 0.22, 0, 1) * Math.PI);
+      const fromDive = THREE.MathUtils.clamp(startFrac / 0.16, 0, 1);
+      const reach = Math.sin(THREE.MathUtils.clamp(p / 0.20, 0, 1) * Math.PI) * (1 - fromDive * 0.65);
       const tuck =
-        THREE.MathUtils.smoothstep(p, 0.03, 0.20) *
-        (1 - THREE.MathUtils.smoothstep(p, 0.56, 0.80));
+        THREE.MathUtils.smoothstep(p, 0.02, 0.20) *
+        (1 - THREE.MathUtils.smoothstep(p, 0.56, 0.82));
       const exitLunge =
-        THREE.MathUtils.smoothstep(p, 0.58, 0.78) *
-        (1 - THREE.MathUtils.smoothstep(p, 0.86, 1.0));
+        THREE.MathUtils.smoothstep(p, 0.60, 0.80) *
+        (1 - THREE.MathUtils.smoothstep(p, 0.88, 1.0));
       const settle = THREE.MathUtils.smoothstep(p, 0.82, 1.0);
 
       if (kind === 'COMBAT_LEFT' || kind === 'COMBAT_RIGHT') {
         const dirSign = kind === 'COMBAT_LEFT' ? 1 : -1;
-        TARGET.spinePitch = 0.58 * tuck + 0.22 * exitLunge + 0.04 * (1 - settle);
-        TARGET.spineYaw = dirSign * 0.24 * tuck;
-        TARGET.chestPitch = 0.44 * tuck + 0.10 * exitLunge;
-        TARGET.chestYaw = dirSign * 0.22 * tuck;
-        TARGET.chestRoll = -dirSign * 0.18 * tuck;
-        TARGET.headPitch = 0.56 * tuck - 0.08 * exitLunge;
-        TARGET.headYaw = -dirSign * 0.36 * tuck;
+        const isLeftLead = kind === 'COMBAT_LEFT';
+        TARGET.spinePitch = 0.72 * tuck + 0.22 * exitLunge + 0.04 * (1 - settle);
+        TARGET.spineYaw = dirSign * 0.22 * tuck;
+        TARGET.chestPitch = 0.54 * tuck + 0.10 * exitLunge;
+        TARGET.chestYaw = dirSign * 0.20 * tuck;
+        TARGET.chestRoll = -dirSign * 0.22 * tuck;
+        TARGET.headPitch = 0.66 * tuck - 0.10 * exitLunge;
+        TARGET.headYaw = -dirSign * 0.42 * tuck;
 
-        TARGET.lShoulderX = -1.06 * tuck - 0.56 * exitLunge;
-        TARGET.lShoulderZ = latFlare + 0.12 * tuck;
-        TARGET.lElbowX = -0.24 - 1.66 * tuck - 0.72 * exitLunge;
-        TARGET.rShoulderX = -1.06 * tuck - 0.56 * exitLunge;
-        TARGET.rShoulderZ = -latFlare - 0.12 * tuck;
-        TARGET.rElbowX = -0.24 - 1.66 * tuck - 0.72 * exitLunge;
+        TARGET.lShoulderX = (isLeftLead ? -1.28 : -0.82) * tuck - 0.54 * exitLunge;
+        TARGET.lShoulderZ = latFlare + (isLeftLead ? -0.06 : 0.18) * tuck;
+        TARGET.lElbowX = -0.24 - (isLeftLead ? 1.48 : 1.76) * tuck - 0.72 * exitLunge;
+        TARGET.rShoulderX = (isLeftLead ? -0.82 : -1.28) * tuck - 0.54 * exitLunge;
+        TARGET.rShoulderZ = -latFlare + (isLeftLead ? -0.18 : 0.06) * tuck;
+        TARGET.rElbowX = -0.24 - (isLeftLead ? 1.76 : 1.48) * tuck - 0.72 * exitLunge;
 
-        TARGET.lHipX = -1.66 * tuck - 0.58 * exitLunge;
+        TARGET.lHipX = -1.62 * tuck - (isLeftLead ? 0.68 : 0.42) * exitLunge;
         TARGET.lHipZ = 0.10 * tuck + 0.05 * exitLunge;
-        TARGET.lKneeX = 0.06 + 2.12 * tuck + 1.04 * exitLunge;
+        TARGET.lKneeX = 0.06 + 2.16 * tuck + (isLeftLead ? 1.12 : 0.88) * exitLunge;
         TARGET.lFootX = 0.24 * tuck - 0.16 * exitLunge;
 
-        TARGET.rHipX = -1.62 * tuck - 0.48 * exitLunge;
+        TARGET.rHipX = -1.62 * tuck - (isLeftLead ? 0.42 : 0.68) * exitLunge;
         TARGET.rHipZ = -0.10 * tuck - 0.05 * exitLunge;
-        TARGET.rKneeX = 0.06 + 2.08 * tuck + 0.94 * exitLunge;
+        TARGET.rKneeX = 0.06 + 2.16 * tuck + (isLeftLead ? 0.88 : 1.12) * exitLunge;
         TARGET.rFootX = 0.24 * tuck + 0.12 * exitLunge;
       } else if (kind === 'COMBAT_BACK') {
-        TARGET.spinePitch = 0.52 * tuck + 0.24 * exitLunge + 0.04 * (1 - settle);
+        const sitDrop = Math.sin(THREE.MathUtils.clamp(p / 0.26, 0, 1) * Math.PI);
+        TARGET.spinePitch = 0.46 * sitDrop + 0.72 * tuck + 0.24 * exitLunge + 0.04 * (1 - settle);
         TARGET.spineYaw = -0.14 * tuck;
-        TARGET.chestPitch = 0.46 * tuck + 0.12 * exitLunge;
+        TARGET.chestPitch = 0.34 * sitDrop + 0.54 * tuck + 0.12 * exitLunge;
         TARGET.chestYaw = -0.12 * tuck;
         TARGET.chestRoll = -0.10 * tuck;
-        TARGET.headPitch = 0.68 * tuck - 0.10 * exitLunge;
-        TARGET.headYaw = -0.34 * tuck;
+        TARGET.headPitch = 0.78 * tuck - 0.12 * exitLunge;
+        TARGET.headYaw = -0.32 * tuck;
 
-        TARGET.lShoulderX = 0.52 * reach * (1 - tuck * 0.6) - 1.02 * tuck - 0.52 * exitLunge;
-        TARGET.lShoulderZ = latFlare + 0.22 * reach + 0.10 * tuck;
-        TARGET.lElbowX = -0.24 - 0.35 * reach - 1.56 * tuck - 0.64 * exitLunge;
+        TARGET.lShoulderX = 0.42 * sitDrop - 1.16 * tuck - 0.52 * exitLunge;
+        TARGET.lShoulderZ = latFlare + 0.24 * sitDrop + 0.12 * tuck;
+        TARGET.lElbowX = -0.26 - 0.52 * sitDrop - 1.64 * tuck - 0.68 * exitLunge;
 
-        TARGET.rShoulderX = -0.45 * reach * (1 - tuck * 0.6) - 1.04 * tuck - 0.52 * exitLunge;
-        TARGET.rShoulderZ = -latFlare - 0.16 * reach - 0.08 * tuck;
-        TARGET.rElbowX = -0.24 - 0.92 * reach - 1.56 * tuck - 0.64 * exitLunge;
+        TARGET.rShoulderX = -0.32 * sitDrop - 1.16 * tuck - 0.52 * exitLunge;
+        TARGET.rShoulderZ = -latFlare - 0.18 * sitDrop - 0.10 * tuck;
+        TARGET.rElbowX = -0.26 - 0.78 * sitDrop - 1.64 * tuck - 0.68 * exitLunge;
 
-        TARGET.lHipX = -0.48 * reach - 1.66 * tuck - 0.72 * exitLunge;
-        TARGET.lKneeX = 0.06 + 0.85 * reach + 2.16 * tuck + 1.18 * exitLunge;
+        TARGET.lHipX = -0.68 * sitDrop - 1.84 * tuck - 0.72 * exitLunge;
+        TARGET.lKneeX = 0.06 + 1.05 * sitDrop + 2.24 * tuck + 1.16 * exitLunge;
         TARGET.lFootX = 0.28 * tuck - 0.18 * exitLunge;
 
-        TARGET.rHipX = -0.52 * reach - 1.58 * tuck - 0.42 * exitLunge;
-        TARGET.rKneeX = 0.06 + 0.92 * reach + 2.08 * tuck + 0.92 * exitLunge;
+        TARGET.rHipX = -0.62 * sitDrop - 1.76 * tuck - 0.44 * exitLunge;
+        TARGET.rKneeX = 0.06 + 0.96 * sitDrop + 2.18 * tuck + 0.92 * exitLunge;
         TARGET.rFootX = 0.28 * tuck + 0.14 * exitLunge;
       } else {
-        TARGET.spinePitch = 0.80 * tuck + 0.34 * exitLunge + 0.04 * (1 - settle);
-        TARGET.spineYaw = 0.20 * tuck - 0.08 * exitLunge;
-        TARGET.chestPitch = 0.58 * tuck + 0.14 * exitLunge;
-        TARGET.chestYaw = 0.18 * tuck;
-        TARGET.chestRoll = 0.14 * tuck;
-        TARGET.headPitch = 0.74 * tuck - 0.14 * exitLunge;
-        TARGET.headYaw = 0.58 * tuck - 0.08 * exitLunge;
+        TARGET.spinePitch = 0.90 * tuck + 0.32 * exitLunge + 0.04 * (1 - settle);
+        TARGET.spineYaw = 0.18 * tuck - 0.08 * exitLunge;
+        TARGET.chestPitch = 0.64 * tuck + 0.14 * exitLunge;
+        TARGET.chestYaw = 0.16 * tuck;
+        TARGET.chestRoll = 0.12 * tuck;
+        TARGET.headPitch = 0.82 * tuck - 0.14 * exitLunge;
+        TARGET.headYaw = 0.52 * tuck - 0.08 * exitLunge;
 
-        // Right arm reaches diagonally down-forward to guide entry, then tucks tight; left arm tucks across chest/shin
-        TARGET.rShoulderX = -1.36 * reach * (1 - tuck * 0.65) - 1.06 * tuck - 0.42 * exitLunge;
-        TARGET.rShoulderZ = -latFlare + 0.18 * reach - 0.08 * tuck - 0.06 * exitLunge;
-        TARGET.rElbowX = -0.22 - 0.26 * reach - 1.60 * tuck - 0.38 * exitLunge;
+        // Right arm cushions/guides entry, then both arms tuck tightly across ribs/shins
+        TARGET.rShoulderX = -1.32 * reach * (1 - tuck * 0.68) - 1.12 * tuck - 0.42 * exitLunge;
+        TARGET.rShoulderZ = -latFlare + 0.16 * reach - 0.08 * tuck - 0.06 * exitLunge;
+        TARGET.rElbowX = -0.22 - 0.28 * reach - 1.68 * tuck - 0.38 * exitLunge;
 
-        TARGET.lShoulderX = -0.84 * reach * (1 - tuck * 0.6) - 1.00 * tuck - 0.54 * exitLunge;
+        TARGET.lShoulderX = -0.82 * reach * (1 - tuck * 0.62) - 1.06 * tuck - 0.54 * exitLunge;
         TARGET.lShoulderZ = latFlare + 0.12 * reach + 0.10 * tuck + 0.06 * exitLunge;
-        TARGET.lElbowX = -0.22 - 1.16 * reach * (1 - tuck * 0.5) - 1.62 * tuck - 0.46 * exitLunge;
+        TARGET.lElbowX = -0.22 - 1.12 * reach * (1 - tuck * 0.5) - 1.68 * tuck - 0.46 * exitLunge;
 
-        // Deep knee tuck into chest, unfurling into staggered left-foot-forward pop-up
-        TARGET.lHipX = -0.84 * reach * (1 - tuck * 0.7) - 1.76 * tuck - 0.96 * exitLunge;
+        // Deep knee tuck into chest, unfurling smoothly into staggered left-foot-forward pop-up
+        TARGET.lHipX = -0.78 * reach * (1 - tuck * 0.7) - 1.84 * tuck - 0.94 * exitLunge;
         TARGET.lHipZ = 0.08 * tuck + 0.04 * exitLunge;
-        TARGET.lKneeX = 0.06 + 1.40 * reach * (1 - tuck * 0.7) + 2.22 * tuck + 1.44 * exitLunge;
-        TARGET.lFootX = 0.28 * tuck - 0.24 * exitLunge;
+        TARGET.lKneeX = 0.06 + 1.32 * reach * (1 - tuck * 0.7) + 2.28 * tuck + 1.42 * exitLunge;
+        TARGET.lFootX = 0.28 * tuck - 0.22 * exitLunge;
 
-        TARGET.rHipX = -0.76 * reach * (1 - tuck * 0.7) - 1.64 * tuck - 0.36 * exitLunge;
+        TARGET.rHipX = -0.72 * reach * (1 - tuck * 0.7) - 1.72 * tuck - 0.36 * exitLunge;
         TARGET.rHipZ = -0.06 * tuck - 0.04 * exitLunge;
-        TARGET.rKneeX = 0.06 + 1.26 * reach * (1 - tuck * 0.7) + 2.14 * tuck + 0.94 * exitLunge;
+        TARGET.rKneeX = 0.06 + 1.20 * reach * (1 - tuck * 0.7) + 2.20 * tuck + 0.92 * exitLunge;
         TARGET.rFootX = 0.28 * tuck + 0.18 * exitLunge;
       }
 
-      blendLambda = 30;
-      footIkMode = p >= 0.78 ? 'STAND' : 'NONE';
+      blendLambda = 32;
+      footIkMode = p >= 0.84 ? 'STAND' : 'NONE';
       break;
     }
 

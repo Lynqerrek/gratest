@@ -725,7 +725,6 @@ export class MovementEngine implements MovementRuntimeState {
         } else if (
           this.crouching &&
           dir.hasMoveInput &&
-          !dir.movingBackward &&
           canActionStamina &&
           this.physics.hasOverheadClearance(
             this.pos.x,
@@ -818,6 +817,8 @@ export class MovementEngine implements MovementRuntimeState {
       hasMoveInput: dir.hasMoveInput,
       blockedAgainstWall,
       movingBackward: dir.movingBackward,
+      desiredDirX,
+      desiredDirZ,
       currentHorizSpeed,
       targetSpeed: targetSpeedBase,
       camYaw: ctx.camYaw,

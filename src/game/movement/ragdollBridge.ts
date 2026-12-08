@@ -460,7 +460,7 @@ export class RagdollBridgeController {
             state.moveBlendRatio = 0;
             if (!physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)) {
               state.crouching = true;
-              state.crouchWanted = true;
+              state.crouchWanted = false;
             }
             const nextState: MovementState = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
             state.state = nextState;

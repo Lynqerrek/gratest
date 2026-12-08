@@ -8,6 +8,7 @@ import {
 import {
   applySweeperImpulses,
   resolveHorizontalStandClearance,
+  sampleLocalCeilingHeight,
   sampleLocalGround,
   solveAllWorldContacts,
 } from './worldContacts';
@@ -58,12 +59,14 @@ export function beginGetUp(ctx: RagdollInternalContext): void {
 
   ctx.currentYaw = extractSettledYaw(ctx, ctx.currentYaw, ctx.getUpSupine);
   const rawFloorY = sampleLocalGround(ctx, pel.pos.x, pel.pos.z, pel.pos.y + 0.35, 0.35, 0.12);
+  const standCheckH = ctx.returnToActiveStand ? 1.82 : 0.90;
   const [safeAnchorX, safeAnchorZ] = resolveHorizontalStandClearance(
     ctx,
     pel.pos.x,
     pel.pos.z,
     rawFloorY,
-    0.34
+    0.34,
+    standCheckH
   );
   ctx.getUpAnchorX = safeAnchorX;
   ctx.getUpAnchorZ = safeAnchorZ;
@@ -269,31 +272,72 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
   }
 
   const lerpK = (idx: number) => THREE.MathUtils.lerp(f0.v[idx], f1.v[idx], localU);
-  const pelPitch = lerpK(0);
+  const pelPitchBase = lerpK(0);
   const pelRoll = lerpK(1);
-  const pelYaw = lerpK(2);
-  const chestPitch = lerpK(3);
-  const chestYaw = lerpK(4);
+  let pelYaw = lerpK(2);
+  let chestPitch = lerpK(3);
+  let chestYaw = lerpK(4);
   const chestRoll = lerpK(5);
-  const headPitch = lerpK(6);
-  const headYaw = lerpK(7);
-  const lShX = lerpK(8);
-  const lShZ = lerpK(9);
-  const lElbX = lerpK(10);
-  const rShX = lerpK(11);
-  const rShZ = lerpK(12);
-  const rElbX = lerpK(13);
-  const lHipX = lerpK(14);
-  const lHipZ = lerpK(15);
-  const lKneeX = lerpK(16);
-  const rHipX = lerpK(17);
-  const rHipZ = lerpK(18);
-  const rKneeX = lerpK(19);
-  const stepFwd = lerpK(20);
+  let headPitch = lerpK(6);
+  let headYaw = lerpK(7);
+  let lShX = lerpK(8);
+  let lShZ = lerpK(9);
+  let lElbX = lerpK(10);
+  let rShX = lerpK(11);
+  let rShZ = lerpK(12);
+  let rElbX = lerpK(13);
+  let lHipX = lerpK(14);
+  let lHipZ = lerpK(15);
+  let lKneeX = lerpK(16);
+  let rHipX = lerpK(17);
+  let rHipZ = lerpK(18);
+  let rKneeX = lerpK(19);
+  let stepFwd = lerpK(20);
 
+  const standCheckH = ctx.returnToActiveStand ? 1.82 : 0.90;
   const rawPelX = THREE.MathUtils.clamp(ctx.getUpAnchorX + Math.sin(ctx.currentYaw) * stepFwd, -44, 44);
   const rawPelZ = THREE.MathUtils.clamp(ctx.getUpAnchorZ + Math.cos(ctx.currentYaw) * stepFwd, -44, 44);
-  const [pelX, pelZ] = resolveHorizontalStandClearance(ctx, rawPelX, rawPelZ, ctx.getUpFloorY, 0.34);
+  const [pelX, pelZ] = resolveHorizontalStandClearance(
+    ctx,
+    rawPelX,
+    rawPelZ,
+    ctx.getUpFloorY,
+    0.34,
+    standCheckH
+  );
+
+  let pelPitch = pelPitchBase;
+  if (!ctx.returnToActiveStand) {
+    const fwdX = THREE.MathUtils.clamp(pelX + Math.sin(ctx.currentYaw) * 0.2, -44, 44);
+    const fwdZ = THREE.MathUtils.clamp(pelZ + Math.cos(ctx.currentYaw) * 0.2, -44, 44);
+    const headroom = Math.min(
+      sampleLocalCeilingHeight(ctx, pelX, pelZ, ctx.getUpFloorY, 0.26),
+      sampleLocalCeilingHeight(ctx, fwdX, fwdZ, ctx.getUpFloorY, 0.24)
+    );
+    if (headroom < 1.80) {
+      const crouchW = THREE.MathUtils.smoothstep(clampedP, 0.34, 0.92);
+      const extraDuck = THREE.MathUtils.clamp((1.16 - headroom) / 0.28, 0, 1);
+      pelPitch = THREE.MathUtils.lerp(pelPitch, 0.04 + extraDuck * 0.14, crouchW);
+      pelYaw = THREE.MathUtils.lerp(pelYaw, -0.24, crouchW);
+      chestPitch = THREE.MathUtils.lerp(chestPitch, 0.80 + extraDuck * 0.26, crouchW);
+      chestYaw = THREE.MathUtils.lerp(chestYaw, 0.24, crouchW);
+      headPitch = THREE.MathUtils.lerp(headPitch, -0.62 - extraDuck * 0.14, crouchW);
+      headYaw = THREE.MathUtils.lerp(headYaw, -0.08, crouchW);
+      lShX = THREE.MathUtils.lerp(lShX, -0.28, crouchW);
+      lShZ = THREE.MathUtils.lerp(lShZ, 0.04, crouchW);
+      lElbX = THREE.MathUtils.lerp(lElbX, -0.92, crouchW);
+      rShX = THREE.MathUtils.lerp(rShX, -0.28, crouchW);
+      rShZ = THREE.MathUtils.lerp(rShZ, -0.04, crouchW);
+      rElbX = THREE.MathUtils.lerp(rElbX, -0.92, crouchW);
+      lHipX = THREE.MathUtils.lerp(lHipX, -1.26 - extraDuck * 0.14, crouchW);
+      lHipZ = THREE.MathUtils.lerp(lHipZ, 0.10, crouchW);
+      lKneeX = THREE.MathUtils.lerp(lKneeX, 2.18 + extraDuck * 0.22, crouchW);
+      rHipX = THREE.MathUtils.lerp(rHipX, -1.08 - extraDuck * 0.14, crouchW);
+      rHipZ = THREE.MathUtils.lerp(rHipZ, -0.10, crouchW);
+      rKneeX = THREE.MathUtils.lerp(rKneeX, 2.02 + extraDuck * 0.22, crouchW);
+      stepFwd = THREE.MathUtils.lerp(stepFwd, Math.min(stepFwd, 0.14), crouchW);
+    }
+  }
 
   const placeChild = (
     parentIdx: number,

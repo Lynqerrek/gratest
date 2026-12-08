@@ -305,10 +305,11 @@ export class LocomotionController {
     const jx = dirLen > 1e-4 ? desiredDirX / dirLen : Math.sin(state.currentRotation);
     const jz = dirLen > 1e-4 ? desiredDirZ / dirLen : Math.cos(state.currentRotation);
     const jumpYaw = Math.atan2(jx, jz);
-    state.currentRotation = jumpYaw;
+    const turnDiff = shortestAngleDiff(state.currentRotation, jumpYaw);
+    state.currentRotation = normalizeAngle(state.currentRotation + turnDiff * 0.45);
     state.aimingRotation = jumpYaw;
 
-    const blocked = physics.isJumpBlockedAhead(state.pos, state.currentRotation);
+    const blocked = physics.isJumpBlockedAhead(state.pos, jumpYaw);
     state.vel.y = 4.65 * statModifier;
     state.grounded = false;
     state.jumpedIntoAir = true;
@@ -646,6 +647,8 @@ export class LocomotionController {
       hasMoveInput: boolean;
       blockedAgainstWall: boolean;
       movingBackward: boolean;
+      desiredDirX: number;
+      desiredDirZ: number;
       currentHorizSpeed: number;
       targetSpeed: number;
       camYaw: number;
@@ -657,6 +660,8 @@ export class LocomotionController {
       hasMoveInput,
       blockedAgainstWall,
       movingBackward,
+      desiredDirX,
+      desiredDirZ,
       currentHorizSpeed,
       camYaw,
       dt,
@@ -696,6 +701,20 @@ export class LocomotionController {
         );
       }
       animRuntime.turnLean = THREE.MathUtils.damp(animRuntime.turnLean, 0, 14, dt);
+    } else if (!state.grounded && state.rollJumpQueued) {
+      const airSpd = Math.hypot(state.vel.x, state.vel.z);
+      const diveYaw =
+        airSpd > 0.35
+          ? Math.atan2(state.vel.x, state.vel.z)
+          : hasMoveInput
+          ? Math.atan2(desiredDirX, desiredDirZ)
+          : state.currentRotation;
+      state.aimingRotation = diveYaw;
+      const angleDiff = shortestAngleDiff(state.currentRotation, diveYaw);
+      state.currentRotation = normalizeAngle(
+        state.currentRotation + angleDiff * Math.min(1, 22.0 * dt)
+      );
+      animRuntime.turnLean = THREE.MathUtils.clamp(angleDiff * 0.45, -0.65, 0.65);
     } else if (hasMoveInput) {
       let desiredYaw = camYaw;
       if (
