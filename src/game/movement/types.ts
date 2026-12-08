@@ -183,6 +183,7 @@ export interface MovementRuntimeState {
   sprintHeld: boolean;
   jumpQueued: boolean;
   spaceMountQueued: boolean;
+  manualRagdollQueued: boolean;
   lastMoveFwd: number;
   lastMoveLeft: number;
   movingBackward: boolean;

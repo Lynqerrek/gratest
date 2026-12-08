@@ -299,21 +299,26 @@ export class CharacterBodyStepper {
     }
 
     const wallHit = this.collisions.wallCollisionHit;
-    if (
+    const hitKind = wallHit.wallSlamKind ?? 'WALL_SLAM';
+    const wallHitTriggered =
       wasGrounded &&
       !params.crouching &&
-      params.preImpactSprintMeter > 5.0 &&
       wallHit.hit &&
-      wallHit.inwardSpeed >= 2.75 &&
-      wallHit.dirDot < -0.68 &&
-      wallHit.maxBoxY >= pos.y + 1.62 &&
-      wallHit.minBoxY <= pos.y + 1.48
-    ) {
+      ((hitKind === 'UPPER_BONK' && wallHit.inwardSpeed >= 2.05 && wallHit.dirDot < -0.42) ||
+        (hitKind === 'LOW_TRIP' && wallHit.inwardSpeed >= 3.35 && wallHit.dirDot < -0.60) ||
+        (hitKind === 'WALL_SLAM' &&
+          params.preImpactSprintMeter > 5.0 &&
+          wallHit.inwardSpeed >= 2.75 &&
+          wallHit.dirDot < -0.68 &&
+          wallHit.maxBoxY >= pos.y + 1.62 &&
+          wallHit.minBoxY <= pos.y + 1.48));
+    if (wallHitTriggered) {
       return {
         wallSlamHit: {
           nx: wallHit.nx,
           nz: wallHit.nz,
           inwardSpeed: wallHit.inwardSpeed,
+          kind: hitKind,
         },
         airBangHit: null,
         doorBargeEvent,

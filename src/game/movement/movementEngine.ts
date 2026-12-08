@@ -145,6 +145,7 @@ export class MovementEngine implements MovementRuntimeState {
   public sprintHeld = false;
   public jumpQueued = false;
   public spaceMountQueued = false;
+  public manualRagdollQueued = false;
   public lastMoveFwd = 1;
   public lastMoveLeft = 0;
   public movingBackward = false;
@@ -223,6 +224,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.ladderDropQueued = false;
     this.ladderSliding = false;
     this.spaceMountQueued = false;
+    this.manualRagdollQueued = false;
     this.idleQuirkTimer = 0;
     this.nextQuirkAt = 10.0;
     this.lastMoveFwd = 1;
@@ -331,11 +333,11 @@ export class MovementEngine implements MovementRuntimeState {
       );
     }
 
-    if (code === 'Space') {
+    if (code === 'Space' && !this.ragdollEngine.playerState.active) {
       this.spaceMountQueued = true;
     }
 
-    if (isJumpControlCode(code, settings)) {
+    if (isJumpControlCode(code, settings) && !this.ragdollEngine.playerState.active) {
       this.jumpQueued = true;
     }
 
@@ -359,30 +361,7 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     if (code === 'KeyG') {
-      if (
-        !this.ragdollEngine.playerState.active &&
-        !this.activeLadder &&
-        this.climbTimer <= 0
-      ) {
-        this.ragdollBridge.triggerManualRagdoll(
-          this,
-          this.ragdollEngine,
-          this.combat,
-          playerRagdoll,
-          playerRig
-        );
-      } else if (
-        this.ragdollEngine.playerState.active &&
-        playerRagdoll.mode === 'GET_UP'
-      ) {
-        playerRagdoll.interruptGetUp(
-          Math.sin(this.currentRotation) * 1.6,
-          -0.6,
-          Math.cos(this.currentRotation) * 1.6,
-          2.6
-        );
-        this.ragdollEngine.playerState.onGround = false;
-      }
+      this.manualRagdollQueued = true;
     }
 
     if (code === 'KeyQ' || code === 'KeyE') {
@@ -447,6 +426,38 @@ export class MovementEngine implements MovementRuntimeState {
 
     this.physics.stepWorld(dt);
     this.ragdollEngine.resolveAllInterRagdollCollisions();
+
+    // 00. Process queued manual ragdoll (KeyG) cleanly on step boundary so Space+G never desyncs or sky-launches
+    if (this.manualRagdollQueued) {
+      this.manualRagdollQueued = false;
+      if (!this.wasted && !this.activeLadder && this.climbTimer <= 0) {
+        this.jumpQueued = false;
+        this.spaceMountQueued = false;
+        this.jumpLaunchPending = false;
+        this.jumpLaunchTimer = 0;
+
+        if (!this.ragdollEngine.playerState.active) {
+          ctx.playerRig.joints.root.position.set(this.pos.x, this.pos.y, this.pos.z);
+          ctx.playerRig.joints.root.rotation.y = this.currentRotation;
+          this.ragdollBridge.triggerManualRagdoll(
+            this,
+            this.ragdollEngine,
+            this.combat,
+            ctx.playerRagdoll,
+            ctx.playerRig
+          );
+          return;
+        } else if (ctx.playerRagdoll.mode === 'GET_UP') {
+          ctx.playerRagdoll.interruptGetUp(
+            Math.sin(this.currentRotation) * 2.4,
+            -0.8,
+            Math.cos(this.currentRotation) * 2.4,
+            4.2
+          );
+          this.ragdollEngine.playerState.onGround = false;
+        }
+      }
+    }
 
     // 0. Wasted check & Heavy GTA-Style 11-Segment Articulated Rigid-Body Ragdoll & Floor Get-Up
     if (
@@ -564,16 +575,22 @@ export class MovementEngine implements MovementRuntimeState {
     // 5. Sprint Meter, Stamina & San Andreas Physique Speed Scaling
     const preImpactSprintMeter = this.sprintMeter;
     const preImpactSpeed = Math.max(this.lastResolvedSpeed, Math.hypot(this.vel.x, this.vel.z));
+    const isWallOverheadBeam =
+      wallBlockMinBoxY >= this.pos.y + 0.92 &&
+      wallBlockMinBoxY <= this.pos.y + 1.79 &&
+      wallBlockMaxBoxY - wallBlockMinBoxY <= 0.75;
+    const isTallSolidWall =
+      preImpactSprintMeter > 5.0 &&
+      preImpactSpeed >= 2.75 &&
+      wallBlockMaxBoxY >= this.pos.y + 1.62 &&
+      wallBlockMinBoxY <= this.pos.y + 1.48;
 
     if (
       blockedAgainstWall &&
       this.grounded &&
       !this.crouching &&
       !dir.movingBackward &&
-      preImpactSprintMeter > 5.0 &&
-      preImpactSpeed >= 2.75 &&
-      wallBlockMaxBoxY >= this.pos.y + 1.62 &&
-      wallBlockMinBoxY <= this.pos.y + 1.48
+      ((isWallOverheadBeam && preImpactSpeed >= 2.05) || isTallSolidWall)
     ) {
       this.ragdollBridge.triggerWallSlam(
         this,
@@ -587,7 +604,10 @@ export class MovementEngine implements MovementRuntimeState {
         ctx.onCameraImpactVel,
         ctx.onSpawnImpactFx,
         ctx.settings,
-        ctx.onWasted
+        ctx.onWasted,
+        isWallOverheadBeam ? 'UPPER_BONK' : 'WALL_SLAM',
+        this.vel.x,
+        this.vel.z
       );
       return;
     }
@@ -784,7 +804,10 @@ export class MovementEngine implements MovementRuntimeState {
         ctx.onCameraImpactVel,
         ctx.onSpawnImpactFx,
         ctx.settings,
-        ctx.onWasted
+        ctx.onWasted,
+        sweep.wallSlamHit.kind ?? 'WALL_SLAM',
+        this.vel.x,
+        this.vel.z
       );
       return;
     }

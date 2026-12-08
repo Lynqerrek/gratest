@@ -67,26 +67,90 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, jd * 0.65, dt);
   } else {
     const stunned = ctx.impactStunTimer > 0;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, stunned ? 3.4 : 5.6, dt);
-    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, stunned ? 3.4 : 5.6, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, stunned ? 2.2 : 3.6, dt);
-    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, stunned ? 2.0 : 3.4, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, stunned ? 1.8 : 3.0, dt);
-    applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, stunned ? 1.6 : 2.8, dt);
-    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, stunned ? 1.2 : 2.2, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, stunned ? 1.8 : 3.0, dt);
-    applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, stunned ? 1.6 : 2.8, dt);
-    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, stunned ? 1.2 : 2.2, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, stunned ? 3.0 : 4.4, dt);
-    applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, stunned ? 1.9 : 3.0, dt);
-    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, stunned ? 1.4 : 2.4, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, stunned ? 3.0 : 4.4, dt);
-    applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, stunned ? 1.9 : 3.0, dt);
-    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, stunned ? 1.4 : 2.4, dt);
+    const dampScale = ctx.impactWhipTimer > 0 ? 0.14 : 1.0;
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, (stunned ? 3.4 : 5.6) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, (stunned ? 3.4 : 5.6) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, (stunned ? 2.2 : 3.6) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, (stunned ? 2.0 : 3.4) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, (stunned ? 1.8 : 3.0) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, (stunned ? 1.6 : 2.8) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, (stunned ? 1.2 : 2.2) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, (stunned ? 1.8 : 3.0) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, (stunned ? 1.6 : 2.8) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, (stunned ? 1.2 : 2.2) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, (stunned ? 3.0 : 4.4) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, (stunned ? 1.9 : 3.0) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, (stunned ? 1.4 : 2.4) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, (stunned ? 3.0 : 4.4) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, (stunned ? 1.9 : 3.0) * dampScale, dt);
+    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, (stunned ? 1.4 : 2.4) * dampScale, dt);
   }
 
   if (ctx.mode === 'LIMP') {
     if (!ctx.allowAutoGetUp) {
+      return;
+    }
+
+    // Brief 0.14s sustained fulcrum/differential-momentum impulse so XPBD ball joints don't average away regional impacts
+    if (ctx.impactWhipTimer > 0) {
+      const dx = ctx.impactWhipDirX;
+      const dz = ctx.impactWhipDirZ;
+      const tipX = dz;
+      const tipZ = -dx;
+      const chest = ctx.bodies[SEG.CHEST];
+      const head = ctx.bodies[SEG.HEAD];
+      const pel = ctx.bodies[SEG.PELVIS];
+      const lSh = ctx.bodies[SEG.L_SHIN];
+      const rSh = ctx.bodies[SEG.R_SHIN];
+
+      if (ctx.impactWhipStyle === 'LOW_TRIP') {
+        chest.vel.x += dx * 9.5 * dt;
+        chest.vel.z += dz * 9.5 * dt;
+        head.vel.x += dx * 11.0 * dt;
+        head.vel.z += dz * 11.0 * dt;
+        pel.vel.y += 4.5 * dt;
+        lSh.vel.x -= dx * 4.5 * dt;
+        lSh.vel.z -= dz * 4.5 * dt;
+        rSh.vel.x -= dx * 4.5 * dt;
+        rSh.vel.z -= dz * 4.5 * dt;
+        chest.angVel.x += tipX * 16.0 * dt;
+        chest.angVel.z += tipZ * 16.0 * dt;
+      } else if (ctx.impactWhipStyle === 'UPPER_BONK') {
+        chest.vel.x -= dx * 8.0 * dt;
+        chest.vel.z -= dz * 8.0 * dt;
+        head.vel.x -= dx * 10.0 * dt;
+        head.vel.z -= dz * 10.0 * dt;
+        pel.vel.x += dx * 8.5 * dt;
+        pel.vel.z += dz * 8.5 * dt;
+        lSh.vel.x += dx * 11.5 * dt;
+        lSh.vel.z += dz * 11.5 * dt;
+        rSh.vel.x += dx * 11.5 * dt;
+        rSh.vel.z += dz * 11.5 * dt;
+        chest.angVel.x -= tipX * 16.0 * dt;
+        chest.angVel.z -= tipZ * 16.0 * dt;
+      } else if (ctx.impactWhipStyle === 'SWEEPER_HIT') {
+        const swX = ctx.impactWhipSweepX;
+        const swZ = ctx.impactWhipSweepZ;
+        if (ctx.impactWhipHitH < 0.94) {
+          chest.vel.x += dx * 8.0 * dt;
+          chest.vel.z += dz * 8.0 * dt;
+          head.vel.x += dx * 9.0 * dt;
+          head.vel.z += dz * 9.0 * dt;
+          lSh.vel.x += swX * 2.2 * dt;
+          lSh.vel.z += swZ * 2.2 * dt;
+          rSh.vel.x += swX * 2.2 * dt;
+          rSh.vel.z += swZ * 2.2 * dt;
+        } else {
+          chest.vel.x += swX * 2.2 * dt;
+          chest.vel.z += swZ * 2.2 * dt;
+          head.vel.x += swX * 2.5 * dt;
+          head.vel.z += swZ * 2.5 * dt;
+          lSh.vel.x += dx * 8.5 * dt;
+          lSh.vel.z += dz * 8.5 * dt;
+          rSh.vel.x += dx * 8.5 * dt;
+          rSh.vel.z += dz * 8.5 * dt;
+        }
+      }
       return;
     }
 

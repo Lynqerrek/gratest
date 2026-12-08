@@ -85,14 +85,15 @@ export class RagdollBridgeController {
     const hSpd = Math.hypot(state.vel.x, state.vel.z);
     const dirX = hSpd > 0.2 ? state.vel.x / hSpd : fwdX;
     const dirZ = hSpd > 0.2 ? state.vel.z / hSpd : fwdZ;
+    const justLaunched = !state.grounded && state.airborneTime < 0.12 && state.vel.y > 0;
     const diveBoost = state.grounded ? (hSpd > 1.0 ? 0.55 : 0.18) : (hSpd > 1.2 ? 0.35 : 0.10);
-    const fallVx = state.vel.x * 0.82 + dirX * diveBoost;
-    const fallVy = state.grounded
+    const fallVx = state.vel.x * 0.85 + dirX * diveBoost;
+    const fallVy = state.grounded || justLaunched
       ? 0.08
       : state.vel.y > 0
-      ? Math.min(state.vel.y * 0.45, 2.1)
+      ? Math.min(state.vel.y * 0.45, 2.0)
       : state.vel.y;
-    const fallVz = state.vel.z * 0.82 + dirZ * diveBoost;
+    const fallVz = state.vel.z * 0.85 + dirZ * diveBoost;
     state.sprintMeter = 0;
     this.startFallRagdoll(
       state,
@@ -120,14 +121,19 @@ export class RagdollBridgeController {
     onCameraImpactVel: (delta: number) => void,
     onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void,
     settings: ControllerSettings,
-    onWasted: () => void
+    onWasted: () => void,
+    wallSlamKind: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP' = 'WALL_SLAM',
+    preVelX = state.vel.x,
+    preVelZ = state.vel.z
   ): void {
     const len = Math.hypot(wallNx, wallNz);
     const nx = len > 1e-4 ? wallNx / len : -Math.sin(state.currentRotation);
     const nz = len > 1e-4 ? wallNz / len : -Math.cos(state.currentRotation);
 
-    state.currentRotation = Math.atan2(-nx, -nz);
-    state.aimingRotation = state.currentRotation;
+    if (wallSlamKind === 'WALL_SLAM') {
+      state.currentRotation = Math.atan2(-nx, -nz);
+      state.aimingRotation = state.currentRotation;
+    }
 
     state.sprintMeter = 0;
     state.moveBlendRatio = 0;
@@ -138,20 +144,70 @@ export class RagdollBridgeController {
     state.spaceMountQueued = false;
     animRuntime.turnLean = 0;
 
-    const hitStrength = THREE.MathUtils.clamp((impactSpeed - 2.6) / 3.8, 0.55, 1.15);
+    const hitStrength = THREE.MathUtils.clamp((impactSpeed - 2.0) / 3.8, 0.50, 1.15);
     const wallTouchX = state.pos.x - nx * (PLAYER_RADIUS * 0.9);
     const wallTouchZ = state.pos.z - nz * (PLAYER_RADIUS * 0.9);
-    onSpawnImpactFx(wallTouchX, state.pos.y + 0.95, wallTouchZ, hitStrength * 0.92);
+    const fxY = wallSlamKind === 'UPPER_BONK' ? state.pos.y + 1.52 : wallSlamKind === 'LOW_TRIP' ? state.pos.y + 0.45 : state.pos.y + 0.95;
+    onSpawnImpactFx(wallTouchX, fxY, wallTouchZ, hitStrength * 0.92);
 
     const prevHealth = state.health;
     this.staminaSprint.applyKineticCollisionDamage(
       state,
-      impactSpeed,
+      wallSlamKind === 'LOW_TRIP' ? impactSpeed * 0.80 : impactSpeed,
       settings,
       state.currentSurface,
       onWasted
     );
     const dealtDamage = state.health < prevHealth;
+
+    state.wallSlamTimer = 0;
+    onCameraImpactVel(-(2.8 + hitStrength * 1.8));
+
+    const preSpd = Math.hypot(preVelX, preVelZ);
+    const fwdX = preSpd > 0.25 ? preVelX / preSpd : -nx;
+    const fwdZ = preSpd > 0.25 ? preVelZ / preSpd : -nz;
+
+    if (wallSlamKind === 'UPPER_BONK') {
+      state.pos.x += nx * 0.04;
+      state.pos.z += nz * 0.04;
+      this.startFallRagdoll(
+        state,
+        ragdollEngine,
+        playerRagdoll,
+        playerRig,
+        fwdX,
+        fwdZ,
+        fwdX * Math.max(impactSpeed, preSpd, 2.8),
+        0.15,
+        fwdZ * Math.max(impactSpeed, preSpd, 2.8),
+        dealtDamage,
+        false,
+        false,
+        'UPPER_BONK',
+        1.55
+      );
+      return;
+    }
+
+    if (wallSlamKind === 'LOW_TRIP') {
+      this.startFallRagdoll(
+        state,
+        ragdollEngine,
+        playerRagdoll,
+        playerRig,
+        fwdX,
+        fwdZ,
+        fwdX * Math.max(impactSpeed, preSpd, 3.6),
+        1.25,
+        fwdZ * Math.max(impactSpeed, preSpd, 3.6),
+        dealtDamage,
+        false,
+        false,
+        'LOW_TRIP',
+        0.65
+      );
+      return;
+    }
 
     // Nudge minimally clear of the wall surface and slump straight down into GTA 5 Euphoria ragdoll
     state.pos.x += nx * 0.03;
@@ -161,8 +217,6 @@ export class RagdollBridgeController {
     const fallVelY = -0.35;
     const fallVelZ = nz * reboundHoriz;
 
-    state.wallSlamTimer = 0;
-    onCameraImpactVel(-(3.2 + hitStrength * 1.8));
     this.startFallRagdoll(
       state,
       ragdollEngine,
@@ -420,19 +474,35 @@ export class RagdollBridgeController {
       }
 
       if (ctx.playerRagdoll.mode === 'GET_UP' && !state.wasted) {
-        const swHit = physics.checkPlayerSweeperHit(state.pos, state.vel, 1.45);
+        const swHit = physics.checkPlayerSweeperHit(state.pos, state.vel, 1.60);
         if (swHit) {
-          const interrupted = ctx.playerRagdoll.tryInterruptGetUp(
-            swHit.velX,
-            swHit.velY,
-            swHit.velZ,
-            Math.max(2.6, swHit.strength * 3.0)
+          ctx.playerRagdoll.interruptGetUp(
+            swHit.sweepVelX,
+            Math.max(0.5, swHit.sweepVelY),
+            swHit.sweepVelZ,
+            Math.max(3.6, swHit.strength * 3.8)
           );
-          if (interrupted) {
-            ragdollEngine.playerState.onGround = false;
-          }
+          ragdollEngine.playerState.onGround = false;
           ctx.onSpawnImpactFx(swHit.contactX, swHit.contactY, swHit.contactZ, swHit.strength);
           ctx.onCameraImpactVel(-(2.8 + swHit.strength * 1.4));
+        } else {
+          // Also let NPC/dummy collisions or high-speed rams interrupt GET_UP
+          for (const dummy of physics.world.dummies) {
+            if (dummy.health <= 0) continue;
+            const dRag = dummy.getActiveRagdoll?.();
+            if (dRag && dRag.mode === 'LIMP') continue;
+            const dx = state.pos.x - dummy.x;
+            const dz = state.pos.z - dummy.z;
+            const dist = Math.hypot(dx, dz);
+            const minD = PLAYER_RADIUS + dummy.radius;
+            if (dist < minD && state.pos.y < dummy.baseY + dummy.height && state.pos.y + 1.5 > dummy.baseY) {
+              const nx = dist > 1e-4 ? dx / dist : 1;
+              const nz = dist > 1e-4 ? dz / dist : 0;
+              ctx.playerRagdoll.interruptGetUp(nx * 2.2, 0.3, nz * 2.2, 3.2);
+              ragdollEngine.playerState.onGround = false;
+              break;
+            }
+          }
         }
       }
 

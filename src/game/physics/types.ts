@@ -69,6 +69,7 @@ export interface WallCollisionHit {
   dirDot: number;
   maxBoxY: number;
   minBoxY: number;
+  wallSlamKind?: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP';
 }
 
 export interface AirBangHit {
@@ -171,7 +172,7 @@ export interface CharacterSweepParams {
 }
 
 export interface CharacterSweepResult {
-  wallSlamHit: { nx: number; nz: number; inwardSpeed: number } | null;
+  wallSlamHit: { nx: number; nz: number; inwardSpeed: number; kind?: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP' } | null;
   airBangHit: AirBangHit | null;
   doorBargeEvent: DoorBargeEvent | null;
   floor: { y: number; surface: SurfaceType };

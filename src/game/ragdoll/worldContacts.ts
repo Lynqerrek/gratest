@@ -523,9 +523,9 @@ function solveProbeWorldContact(
     ctx,
     wx,
     wz,
-    Math.max(curBottomY, prevBottomY),
-    isStandFoot ? 0.30 : 0.05,
-    isStandFoot ? 0.08 : Math.min(rad, 0.055),
+    Math.max(curBottomY, prevBottomY) + 0.04,
+    isStandFoot ? 0.30 : 0.06,
+    isStandFoot ? 0.08 : Math.min(rad * 0.88, 0.11),
     ctx._floorNormalTmp
   );
   const distAboveFloorPlane = wy - floorY;
@@ -541,18 +541,17 @@ function solveProbeWorldContact(
     applyWorldPushToPoint(ctx, b, ctx._rA, 0, 1, 0, pen);
   }
 
-  // 2. Nearby box walls, crates & stair risers (push risers horizontally/bevelled, never upward-launching limbs)
+  // 2. Full 3D AABB contacts against walls, crates, overhead beams, hurdles, & stair risers (zero edge blindspots)
   for (let i = 0; i < ctx.nearbyColliders.length; i++) {
     const box = ctx.nearbyColliders[i];
     if (wy + rad <= box.minY || wy - rad >= box.maxY) continue;
-    if (wy - rad >= box.maxY - 0.045) continue;
-    if (box.isStairStep && box.maxY <= floorY + 0.02) continue;
+    if (box.isStairStep && box.maxY <= floorY + 0.015) continue;
+    if (!box.isStairStep && box.maxY <= floorY + 0.008 && wy - rad >= box.maxY - 0.015) continue;
     if (isStandFoot && box.maxY <= ctx.lastGroundCheckY + 0.32) continue;
 
     const cx = THREE.MathUtils.clamp(wx, box.minX, box.maxX);
     const cz = THREE.MathUtils.clamp(wz, box.minZ, box.maxZ);
-    const bevelTop = wy >= box.maxY - (box.isStairStep ? 0.035 : 0.06);
-    const cy = bevelTop ? THREE.MathUtils.clamp(wy, box.minY, box.maxY) : wy;
+    const cy = THREE.MathUtils.clamp(wy, box.minY, box.maxY);
     const dx = wx - cx;
     const dy = wy - cy;
     const dz = wz - cz;
@@ -571,18 +570,22 @@ function solveProbeWorldContact(
       } else {
         const penL = Math.abs(wx - box.minX);
         const penR = Math.abs(box.maxX - wx);
+        const penB = Math.abs(wy - box.minY);
+        const penT = Math.abs(box.maxY - wy);
         const penF = Math.abs(wz - box.minZ);
-        const penB = Math.abs(box.maxZ - wz);
-        const m = Math.min(penL, penR, penF, penB);
+        const penBk = Math.abs(box.maxZ - wz);
+        const m = Math.min(penL, penR, penB, penT, penF, penBk);
         if (m === penL) nx = -1;
         else if (m === penR) nx = 1;
+        else if (m === penB) ny = -1;
+        else if (m === penT) ny = 1;
         else if (m === penF) nz = -1;
         else nz = 1;
         pen = rad + m;
       }
 
       if (box.isStairStep && ny > 0.25 && curBottomY < box.maxY - 0.04) {
-        // Keep stair riser contacts gentle & non-launching
+        // Keep stair riser contacts horizontal & non-launching while never clipping into steps
         ny = 0;
         const hL = Math.hypot(nx, nz);
         if (hL > 1e-4) {
@@ -597,7 +600,7 @@ function solveProbeWorldContact(
         recordRagdollImpact(ctx, b, inwardSpd, nx, ny, nz);
       }
 
-      applyWorldPushToPoint(ctx, b, ctx._rA, nx, ny, nz, box.isStairStep ? pen * 0.82 : pen);
+      applyWorldPushToPoint(ctx, b, ctx._rA, nx, ny, nz, pen);
     }
   }
 
@@ -765,17 +768,17 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
       }
     }
 
-    if (hitCount > 0 && maxTipSpd > 1.2) {
+    if (hitCount > 0 && maxTipSpd > 0.75) {
       ctx.limpSettleTimer = 0;
       if (ctx.sweeperHitCooldown <= 0) {
-        ctx.sweeperHitCooldown = 0.35;
+        ctx.sweeperHitCooldown = 0.22;
         const ax = avgVelX / hitCount;
         const az = avgVelZ / hitCount;
         if (ctx.mode === 'GET_UP') {
-          tryInterruptGetUp(ctx, ax, 0.55, az, Math.max(2.6, maxTipSpd));
-        } else if (ctx.mode === 'ACTIVE_STAND' && maxTipSpd >= 2.2) {
-          ctx.standBalanceDeficit = Math.min(1.5, ctx.standBalanceDeficit + 0.85);
-          applyStandingImpulse(ctx, ax, 0.4, az, maxTipSpd * 1.45, false, undefined, 'STOMACH');
+          interruptGetUp(ctx, ax, 0.55, az, Math.max(3.6, maxTipSpd * 1.25));
+        } else if (ctx.mode === 'ACTIVE_STAND' && maxTipSpd >= 1.8) {
+          ctx.standBalanceDeficit = Math.min(1.5, ctx.standBalanceDeficit + 1.05);
+          applyStandingImpulse(ctx, ax, 0.4, az, maxTipSpd * 1.6, false, undefined, 'STOMACH');
         }
       }
     }
@@ -786,44 +789,54 @@ export function solveAllWorldContacts(ctx: RagdollInternalContext): void {
   const probe = (seg: number, pt: THREE.Vector3, r: number) =>
     solveProbeWorldContact(ctx, ctx.bodies[seg], pt, r, true);
 
-  probe(SEG.PELVIS, ctx._ptZero, 0.115);
-  probe(SEG.PELVIS, ctx._vecPelvisToLHip, 0.088);
-  probe(SEG.PELVIS, ctx._vecPelvisToRHip, 0.088);
+  probe(SEG.PELVIS, ctx._ptZero, 0.118);
+  probe(SEG.PELVIS, ctx._ptPelvisFront, 0.088);
+  probe(SEG.PELVIS, ctx._ptPelvisBack, 0.088);
+  probe(SEG.PELVIS, ctx._vecPelvisToLHip, 0.092);
+  probe(SEG.PELVIS, ctx._vecPelvisToRHip, 0.092);
 
-  probe(SEG.SPINE, ctx._ptZero, 0.122);
+  probe(SEG.SPINE, ctx._ptZero, 0.125);
+  probe(SEG.SPINE, ctx._ptSpineTop, 0.125);
 
-  probe(SEG.CHEST, ctx._ptZero, 0.135);
-  probe(SEG.CHEST, ctx._ptChestBot, 0.130);
-  probe(SEG.CHEST, ctx._ptChestTop, 0.138);
-  probe(SEG.CHEST, ctx._vecChestToLSh, 0.078);
-  probe(SEG.CHEST, ctx._vecChestToRSh, 0.078);
+  probe(SEG.CHEST, ctx._ptZero, 0.138);
+  probe(SEG.CHEST, ctx._ptChestBot, 0.132);
+  probe(SEG.CHEST, ctx._ptChestTop, 0.140);
+  probe(SEG.CHEST, ctx._ptChestLeft, 0.095);
+  probe(SEG.CHEST, ctx._ptChestRight, 0.095);
+  probe(SEG.CHEST, ctx._vecChestToLSh, 0.084);
+  probe(SEG.CHEST, ctx._vecChestToRSh, 0.084);
 
-  probe(SEG.NECK, ctx._ptZero, 0.056);
+  probe(SEG.NECK, ctx._ptZero, 0.060);
 
-  probe(SEG.HEAD, ctx._ptZero, 0.115);
-  probe(SEG.HEAD, ctx._ptHeadCrown, 0.095);
-  probe(SEG.HEAD, ctx._ptHeadChin, 0.078);
+  probe(SEG.HEAD, ctx._ptZero, 0.118);
+  probe(SEG.HEAD, ctx._ptHeadCrown, 0.100);
+  probe(SEG.HEAD, ctx._ptHeadChin, 0.084);
 
   for (const [ua, fa, hd] of [
     [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, SEG.L_HAND],
     [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, SEG.R_HAND],
   ]) {
-    probe(ua, ctx._ptZero, 0.052);
-    probe(ua, ctx._vecUpperArmBot, 0.048);
-    probe(fa, ctx._ptZero, 0.044);
-    probe(hd, ctx._ptZero, 0.038);
-    probe(hd, ctx._ptHandTip, 0.034);
+    probe(ua, ctx._ptZero, 0.056);
+    probe(ua, ctx._ptUpperArmMid, 0.052);
+    probe(ua, ctx._vecUpperArmBot, 0.052);
+    probe(fa, ctx._ptZero, 0.048);
+    probe(fa, ctx._ptForeArmMid, 0.046);
+    probe(fa, ctx._vecForeArmBot, 0.044);
+    probe(hd, ctx._ptZero, 0.042);
+    probe(hd, ctx._ptHandTip, 0.038);
   }
   for (const [th, sh, ft] of [
     [SEG.L_THIGH, SEG.L_SHIN, SEG.L_FOOT],
     [SEG.R_THIGH, SEG.R_SHIN, SEG.R_FOOT],
   ]) {
-    probe(th, ctx._ptZero, 0.072);
-    probe(th, ctx._vecThighBot, 0.064);
-    probe(sh, ctx._ptZero, 0.058);
-    probe(sh, ctx._vecShinBot, 0.054);
-    probe(ft, ctx._ptFootHeel, 0.038);
-    probe(ft, ctx._ptFootToe, 0.038);
+    probe(th, ctx._ptZero, 0.076);
+    probe(th, ctx._ptThighMid, 0.072);
+    probe(th, ctx._vecThighBot, 0.068);
+    probe(sh, ctx._ptZero, 0.062);
+    probe(sh, ctx._ptShinMid, 0.058);
+    probe(sh, ctx._vecShinBot, 0.056);
+    probe(ft, ctx._ptFootHeel, 0.042);
+    probe(ft, ctx._ptFootToe, 0.042);
   }
 
   resolveSweeperGeometryContacts(ctx);

@@ -531,6 +531,9 @@ export class ActiveHumanoidRagdoll {
     if (ctx.impactStunTimer > 0) {
       ctx.impactStunTimer = Math.max(0, ctx.impactStunTimer - safeDt);
     }
+    if (ctx.impactWhipTimer > 0) {
+      ctx.impactWhipTimer = Math.max(0, ctx.impactWhipTimer - safeDt);
+    }
     if (ctx.stumbleCatchTimer > 0) {
       ctx.stumbleCatchTimer = Math.max(0, ctx.stumbleCatchTimer - safeDt);
     }

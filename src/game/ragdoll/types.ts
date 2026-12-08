@@ -103,7 +103,7 @@ export const BONE_DIM = {
 
 export const GRAVITY = 20.0;
 export const MAX_LIN_SPEED = 55.0;
-export const MAX_ANG_SPEED = 8.5;
+export const MAX_ANG_SPEED = 15.0;
 
 export function normalizeAngleRad(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -207,6 +207,13 @@ export interface RagdollInternalContext {
   pinCollapseCooldown: number;
   getUpBumpCooldown: number;
   sweeperHitCooldown: number;
+  impactWhipTimer: number;
+  impactWhipStyle: LimpEntryStyle;
+  impactWhipDirX: number;
+  impactWhipDirZ: number;
+  impactWhipSweepX: number;
+  impactWhipSweepZ: number;
+  impactWhipHitH: number;
 
   readonly getUpStartPos: THREE.Vector3[];
   readonly getUpStartQuat: THREE.Quaternion[];
@@ -277,9 +284,18 @@ export interface RagdollInternalContext {
   readonly _ptZero: THREE.Vector3;
   readonly _ptChestTop: THREE.Vector3;
   readonly _ptChestBot: THREE.Vector3;
+  readonly _ptChestLeft: THREE.Vector3;
+  readonly _ptChestRight: THREE.Vector3;
+  readonly _ptSpineTop: THREE.Vector3;
+  readonly _ptPelvisBack: THREE.Vector3;
+  readonly _ptPelvisFront: THREE.Vector3;
   readonly _ptHeadCrown: THREE.Vector3;
   readonly _ptHeadChin: THREE.Vector3;
+  readonly _ptUpperArmMid: THREE.Vector3;
+  readonly _ptForeArmMid: THREE.Vector3;
   readonly _ptHandTip: THREE.Vector3;
+  readonly _ptThighMid: THREE.Vector3;
+  readonly _ptShinMid: THREE.Vector3;
   readonly _ptFootHeel: THREE.Vector3;
   readonly _ptFootToe: THREE.Vector3;
   readonly _floorNormalTmp: { ny: number; nz: number };
@@ -411,6 +427,13 @@ export function createRagdollContext(
     pinCollapseCooldown: 0,
     getUpBumpCooldown: 0,
     sweeperHitCooldown: 0,
+    impactWhipTimer: 0,
+    impactWhipStyle: 'STANDARD',
+    impactWhipDirX: 0,
+    impactWhipDirZ: 1,
+    impactWhipSweepX: 0,
+    impactWhipSweepZ: 0,
+    impactWhipHitH: 0.9,
 
     getUpStartPos,
     getUpStartQuat,
@@ -480,9 +503,18 @@ export function createRagdollContext(
     _ptZero: new THREE.Vector3(0, 0, 0),
     _ptChestTop: new THREE.Vector3(0, 0.12, 0),
     _ptChestBot: new THREE.Vector3(0, -0.10, 0),
+    _ptChestLeft: new THREE.Vector3(0.11, 0.04, 0),
+    _ptChestRight: new THREE.Vector3(-0.11, 0.04, 0),
+    _ptSpineTop: new THREE.Vector3(0, 0.08, 0),
+    _ptPelvisBack: new THREE.Vector3(0, 0.02, -0.055),
+    _ptPelvisFront: new THREE.Vector3(0, 0.02, 0.055),
     _ptHeadCrown: new THREE.Vector3(0, 0.08, 0),
     _ptHeadChin: new THREE.Vector3(0, -0.06, 0.045),
+    _ptUpperArmMid: new THREE.Vector3(0, -BONE_DIM.UPPER_ARM * 0.25, 0),
+    _ptForeArmMid: new THREE.Vector3(0, -BONE_DIM.FORE_ARM * 0.25, 0),
     _ptHandTip: new THREE.Vector3(0, -0.042, 0),
+    _ptThighMid: new THREE.Vector3(0, -BONE_DIM.THIGH * 0.25, 0),
+    _ptShinMid: new THREE.Vector3(0, -BONE_DIM.SHIN * 0.25, 0),
     _ptFootHeel: new THREE.Vector3(0, -0.008, -BONE_DIM.FOOT_COM_Z),
     _ptFootToe: new THREE.Vector3(0, -0.008, 0.105),
     _floorNormalTmp: { ny: 1, nz: 0 },

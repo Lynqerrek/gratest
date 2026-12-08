@@ -63,6 +63,24 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   snapBoneCenter(SEG.R_SHIN, j.rightKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
   snapBoneCenter(SEG.R_FOOT, j.rightFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
 
+  // Clamp every snapped segment strictly above the local floor so crouch/jump-launch snapshots never cause XPBD slingshots
+  for (let i = 0; i < ctx.bodies.length; i++) {
+    const b = ctx.bodies[i];
+    const segFloor = sampleLocalGround(
+      ctx,
+      b.pos.x,
+      b.pos.z,
+      b.pos.y + 0.35,
+      0.08,
+      Math.min(b.radius * 0.85, 0.08)
+    );
+    const minCenterY = segFloor + b.radius + 0.004;
+    if (b.pos.y < minCenterY) {
+      b.pos.y = minCenterY;
+      b.prevPos.y = minCenterY;
+    }
+  }
+
   // Switch Three.js rig root/rollPivot to identity world frame so pelvis drives world position directly
   j.root.position.set(0, 0, 0);
   j.root.rotation.set(0, 0, 0);

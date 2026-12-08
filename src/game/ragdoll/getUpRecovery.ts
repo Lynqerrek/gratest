@@ -493,6 +493,7 @@ export function stepGetUpMode(
 
   // Always solve world, door, & sweeper contacts through full recovery so standing up never clips into geometry
   solveAllWorldContacts(ctx);
+  solveAllWorldContacts(ctx);
   applySweeperImpulses(ctx);
 
   if (ctx.mode !== 'GET_UP' || !ctx.allowAutoGetUp) {

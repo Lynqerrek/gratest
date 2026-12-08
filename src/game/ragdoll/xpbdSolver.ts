@@ -465,9 +465,10 @@ export function solveXPBDConstraints(
     solveWorldContacts(ctx);
   }
 
-  // Final world-contact pass followed by a half-relaxed ball-joint pass to stop floor/joint jitter fighting
+  // Final world-contact pass followed by ball-joint pass and two world-contact sweeps for zero clipping
   solveWorldContacts(ctx);
   solveAllBallJoints(ctx);
+  solveWorldContacts(ctx);
   solveWorldContacts(ctx);
 }
 
@@ -514,7 +515,9 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
     if (b.touchedGround) {
       // GTA 5 velocity-dependent ground friction: fast impacts slide & tumble before Coulomb friction settles
       const maxBounce =
-        ctx.mode === 'LIMP' && b.preVel.y < -6.5
+        ctx.mode === 'LIMP' && ctx.limpTimer < 0.06
+          ? Math.max(b.preVel.y, 0.05)
+          : ctx.mode === 'LIMP' && b.preVel.y < -6.5
           ? Math.min(0.22, -b.preVel.y * 0.025)
           : 0.015;
       if (b.vel.y > maxBounce) {

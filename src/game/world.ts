@@ -240,9 +240,9 @@ export function createSanAndreasWorld(
     addBoxCollider(hx, 0.14, -15.5, 0.24, hHeight, 3.4, hMat, true, 'concrete');
   }
   for (const [bx, clearY] of [
-    [-19.0, 1.44],
-    [-14.5, 1.62],
-    [-10.0, 1.80],
+    [-19.0, 1.32],
+    [-14.5, 1.48],
+    [-10.0, 1.64],
   ] as const) {
     const beamH = 0.34;
     const totalColH = clearY + beamH;
