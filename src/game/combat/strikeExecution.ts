@@ -83,11 +83,6 @@ export class StrikeExecutionController {
       state.punchStaminaDelay = 0.60;
     }
 
-    // Consume slip-counter burst once punch fires
-    state.lastSlipCounterWindow = 0;
-    state.combatSlipDir = 0;
-    state.combatSlipTimer = 0;
-
     state.punchType = type;
     state.punchDuration =
       type === 'JAB'

@@ -65,10 +65,6 @@ export class CombatEngine implements CombatRuntimeState {
   public camFovKick = 0;
   public camPunchRoll = 0;
   public camPunchRollVel = 0;
-  public combatSlipDir: -1 | 0 | 1 = 0;
-  public combatSlipTimer = 0;
-  public lastSlipCounterWindow = 0;
-  public lastSlipSide: -1 | 0 | 1 = 0;
   public combatComboCount = 0;
   public combatComboDamage = 0;
   public combatComboResetTimer = 0;
@@ -91,10 +87,6 @@ export class CombatEngine implements CombatRuntimeState {
     this.camFovKick = 0;
     this.camPunchRoll = 0;
     this.camPunchRollVel = 0;
-    this.combatSlipDir = 0;
-    this.combatSlipTimer = 0;
-    this.lastSlipCounterWindow = 0;
-    this.lastSlipSide = 0;
     this.combatComboCount = 0;
     this.combatComboDamage = 0;
     this.combatComboResetTimer = 0;
@@ -125,10 +117,6 @@ export class CombatEngine implements CombatRuntimeState {
     this.punchHitStopTimer = 0;
     this.lockedTargetDummy = null;
     this.combatTargetLower = false;
-    this.combatSlipDir = 0;
-    this.combatSlipTimer = 0;
-    this.lastSlipCounterWindow = 0;
-    this.lastSlipSide = 0;
   }
 
   public handlePrimaryAttackPressed(ctx: CombatContext): void {
@@ -149,10 +137,6 @@ export class CombatEngine implements CombatRuntimeState {
       this.physics,
       ctx
     );
-  }
-
-  public handleSlipKeyPressed(slipDir: -1 | 1, ctx: CombatModeCheckContext): void {
-    this.guardAndSlip.handleSlipKeyPressed(this, slipDir, ctx);
   }
 
   public tickTimers(dt: number): void {
@@ -177,7 +161,6 @@ export class CombatEngine implements CombatRuntimeState {
       this.combatTargetLower = false;
     }
 
-    this.guardAndSlip.stepSlipStance(this, ctx, dt);
     this.strikeExecution.stepActiveStrike(
       this,
       this.targetLock,

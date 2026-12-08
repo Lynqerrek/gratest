@@ -158,7 +158,7 @@ export interface AnimRuntimeState {
   rStandFootOffZ: number;
   lastCombatStrikeId: number;
   lastCombatImpactSeq: number;
-  combatSlipBlend: number;
+  landRollStartPitch: number;
   lastKickStrikeId: number;
   lastKickImpactSeq: number;
   kickHitActive: boolean;
@@ -210,7 +210,6 @@ export interface AnimPoseInput {
   combatImpactDirWorld?: THREE.Vector3 | null;
   combatImpactStrength?: number;
   combatTargetLower?: boolean;
-  combatSlip?: -1 | 0 | 1;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
@@ -846,7 +845,7 @@ export function createAnimRuntime(): AnimRuntimeState {
     rStandFootOffZ: 0,
     lastCombatStrikeId: 0,
     lastCombatImpactSeq: 0,
-    combatSlipBlend: 0,
+    landRollStartPitch: 0,
     lastKickStrikeId: 0,
     lastKickImpactSeq: 0,
     kickHitActive: false,
@@ -902,7 +901,6 @@ export function updatePlayerAnimation(
     combatImpactDirWorld = null,
     combatImpactStrength = 0,
     combatTargetLower = false,
-    combatSlip = 0,
     sampleSurfaceHeight,
     sampleKickObstacle,
     updateDuffelPhysics,
@@ -925,6 +923,14 @@ export function updatePlayerAnimation(
       joints.rollPivot.rotation.y = wrapPi(joints.rollPivot.rotation.y);
       joints.rollPivot.rotation.z = wrapPi(joints.rollPivot.rotation.z);
     }
+    if (state === 'LAND_HARD') {
+      anim.landRollStartPitch =
+        prev === 'JUMP' || prev === 'FALL'
+          ? THREE.MathUtils.clamp(joints.rollPivot.rotation.x, 0, 1.55)
+          : 0;
+    } else {
+      anim.landRollStartPitch = 0;
+    }
     let transDur = 0.24;
     if (
       state === 'JUMP_LAUNCH' ||
@@ -935,6 +941,8 @@ export function updatePlayerAnimation(
       transDur = state === 'WALL_SLAM' ? 0.05 : 0.08;
     } else if (prev === 'LAND_HARD') {
       transDur = 0.16;
+    } else if (prev === 'JUMP' && state === 'FALL') {
+      transDur = 0.12;
     } else if (state === 'CLIMB' || state === 'CLIMB_VAULT') {
       transDur = 0.09;
     } else if ((prev === 'WALK' && state === 'RUN') || (prev === 'RUN' && state === 'WALK')) {
@@ -1615,25 +1623,43 @@ export function updatePlayerAnimation(
 
     case 'JUMP': {
       if (rollJumpPrimed) {
-        const diveP = THREE.MathUtils.clamp(anim.stateTime / 0.36, 0, 1);
-        const diveBend = THREE.MathUtils.smoothstep(diveP, 0, 1);
-        TARGET.pelvisY = THREE.MathUtils.lerp(0.05, -0.06, diveBend);
-        TARGET.pelvisPitch = 0.42 * diveBend;
-        TARGET.spinePitch = THREE.MathUtils.lerp(0.24, 0.56, diveBend);
-        TARGET.chestPitch = 0.32 * diveBend;
-        TARGET.headPitch = THREE.MathUtils.lerp(0.08, 0.44, diveBend);
-        TARGET.headYaw = 0.18 * diveBend;
-        TARGET.lHipX = THREE.MathUtils.lerp(-0.55, -1.24, diveBend);
-        TARGET.lKneeX = THREE.MathUtils.lerp(0.85, 1.68, diveBend);
-        TARGET.rHipX = THREE.MathUtils.lerp(-0.42, -1.08, diveBend);
-        TARGET.rKneeX = THREE.MathUtils.lerp(0.72, 1.54, diveBend);
-        TARGET.lShoulderX = THREE.MathUtils.lerp(-0.85, -1.18, diveBend);
-        TARGET.lShoulderZ = latFlare + 0.14;
-        TARGET.lElbowX = THREE.MathUtils.lerp(-0.62, -1.18, diveBend);
-        TARGET.rShoulderX = THREE.MathUtils.lerp(-0.98, -1.36, diveBend);
-        TARGET.rShoulderZ = -latFlare - 0.12;
-        TARGET.rElbowX = THREE.MathUtils.lerp(-0.48, -0.82, diveBend);
-        blendLambda = 24;
+        const diveArc = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.28, 0, 1), 0, 1);
+        const apexFactor = THREE.MathUtils.smoothstep(5.5 - verticalSpeed, 0.5, 5.5);
+        const pitchEnv = Math.max(diveArc * 0.72, apexFactor * diveArc);
+
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.96, 0.88, pitchEnv);
+        TARGET.rollPivotX = THREE.MathUtils.lerp(0.32, 1.08, pitchEnv);
+        TARGET.rollPivotYRot = 0;
+        TARGET.rollPivotZ = 0;
+
+        TARGET.pelvisY = 0.02;
+        TARGET.pelvisPitch = 0.04;
+        TARGET.spinePitch = THREE.MathUtils.lerp(-0.08, 0.04, pitchEnv);
+        TARGET.chestPitch = THREE.MathUtils.lerp(-0.06, 0.02, pitchEnv);
+        TARGET.chestYaw = 0.12 * pitchEnv;
+        TARGET.chestRoll = 0.06 * pitchEnv;
+        TARGET.headPitch = THREE.MathUtils.lerp(-0.28, -0.62, pitchEnv);
+        TARGET.headYaw = 0.08 * pitchEnv;
+
+        TARGET.lHipX = THREE.MathUtils.lerp(-0.22, 0.24, pitchEnv);
+        TARGET.lHipZ = 0.06;
+        TARGET.lKneeX = THREE.MathUtils.lerp(0.58, 0.42, pitchEnv);
+        TARGET.lFootX = 0.34;
+        TARGET.rHipX = THREE.MathUtils.lerp(-0.42, -0.10, pitchEnv);
+        TARGET.rHipZ = -0.06;
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.84, 0.64, pitchEnv);
+        TARGET.rFootX = 0.28;
+
+        TARGET.lShoulderX = THREE.MathUtils.lerp(-1.55, -2.08, pitchEnv);
+        TARGET.lShoulderZ = latFlare + 0.20;
+        TARGET.lElbowX = THREE.MathUtils.lerp(-0.48, -0.32, pitchEnv);
+        TARGET.lHandX = -0.22;
+        TARGET.rShoulderX = THREE.MathUtils.lerp(-1.68, -2.22, pitchEnv);
+        TARGET.rShoulderZ = -latFlare - 0.16;
+        TARGET.rElbowX = THREE.MathUtils.lerp(-0.42, -0.26, pitchEnv);
+        TARGET.rHandX = -0.26;
+
+        blendLambda = 26;
         break;
       }
       const rise = THREE.MathUtils.clamp(verticalSpeed / 6.1, -0.4, 1);
@@ -1657,23 +1683,44 @@ export function updatePlayerAnimation(
 
     case 'FALL': {
       if (rollJumpPrimed) {
-        TARGET.pelvisY = -0.06;
-        TARGET.pelvisPitch = 0.48;
-        TARGET.spinePitch = 0.62;
-        TARGET.chestPitch = 0.36;
-        TARGET.headPitch = 0.52;
-        TARGET.headYaw = 0.22;
-        TARGET.lHipX = -1.28;
-        TARGET.lKneeX = 1.72;
-        TARGET.rHipX = -1.12;
-        TARGET.rKneeX = 1.58;
-        TARGET.lShoulderX = -1.18;
-        TARGET.lShoulderZ = latFlare + 0.12;
-        TARGET.lElbowX = -1.22;
-        TARGET.rShoulderX = -1.38;
-        TARGET.rShoulderZ = -latFlare - 0.12;
-        TARGET.rElbowX = -0.78;
-        blendLambda = 24;
+        const fallPrep = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(anim.stateTime / 0.26, 0, 1), 0, 1);
+        const speedPrep = THREE.MathUtils.smoothstep(-verticalSpeed, 0.4, 5.2);
+        const prep = Math.max(fallPrep, speedPrep * 0.85);
+
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.88, 0.78, prep);
+        TARGET.rollPivotX = THREE.MathUtils.lerp(1.08, 1.38, prep);
+        TARGET.rollPivotYRot = 0;
+        TARGET.rollPivotZ = 0;
+
+        TARGET.pelvisY = -0.02;
+        TARGET.pelvisPitch = THREE.MathUtils.lerp(0.04, 0.14, prep);
+        TARGET.spinePitch = THREE.MathUtils.lerp(0.04, 0.22, prep);
+        TARGET.spineYaw = 0.12 * prep;
+        TARGET.chestPitch = THREE.MathUtils.lerp(0.02, 0.14, prep);
+        TARGET.chestYaw = THREE.MathUtils.lerp(0.12, 0.20, prep);
+        TARGET.chestRoll = THREE.MathUtils.lerp(0.06, 0.16, prep);
+        TARGET.headPitch = THREE.MathUtils.lerp(-0.62, -0.32, prep);
+        TARGET.headYaw = THREE.MathUtils.lerp(0.08, 0.34, prep);
+
+        TARGET.lHipX = THREE.MathUtils.lerp(0.24, -0.52, prep);
+        TARGET.lHipZ = 0.06;
+        TARGET.lKneeX = THREE.MathUtils.lerp(0.42, 1.12, prep);
+        TARGET.lFootX = THREE.MathUtils.lerp(0.34, 0.18, prep);
+        TARGET.rHipX = THREE.MathUtils.lerp(-0.10, -0.42, prep);
+        TARGET.rHipZ = -0.06;
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.64, 0.98, prep);
+        TARGET.rFootX = THREE.MathUtils.lerp(0.28, 0.16, prep);
+
+        TARGET.rShoulderX = THREE.MathUtils.lerp(-2.22, -1.58, prep);
+        TARGET.rShoulderZ = -latFlare - 0.14;
+        TARGET.rElbowX = THREE.MathUtils.lerp(-0.26, -0.44, prep);
+        TARGET.rHandX = -0.32;
+        TARGET.lShoulderX = THREE.MathUtils.lerp(-2.08, -1.24, prep);
+        TARGET.lShoulderZ = latFlare + 0.18;
+        TARGET.lElbowX = THREE.MathUtils.lerp(-0.32, -1.04, prep);
+        TARGET.lHandX = -0.18;
+
+        blendLambda = 26;
         break;
       }
       const flail = Math.sin(anim.stateTime * 11.5) * 0.24;
@@ -2118,7 +2165,12 @@ export function updatePlayerAnimation(
       const kind: RollKind = landRollKind ?? 'PARKOUR';
 
       const u = THREE.MathUtils.clamp(p / 0.84, 0, 1);
-      const rollFrac = u + 0.14 * Math.sin(Math.PI * u) - 0.06 * Math.sin(2 * Math.PI * u);
+      const startFrac =
+        kind === 'PARKOUR' || kind === 'COMBAT_FWD'
+          ? anim.landRollStartPitch / (Math.PI * 2)
+          : 0;
+      const baseRollFrac = u + 0.14 * Math.sin(Math.PI * u) - 0.06 * Math.sin(2 * Math.PI * u);
+      const rollFrac = THREE.MathUtils.lerp(startFrac, 1.0, baseRollFrac);
       const tiltEnv = Math.sin(u * Math.PI);
 
       if (kind === 'COMBAT_LEFT' || kind === 'COMBAT_RIGHT') {
@@ -2146,7 +2198,11 @@ export function updatePlayerAnimation(
 
       const tuckHeightEnv =
         THREE.MathUtils.smoothstep(p, 0.0, 0.16) * (1 - THREE.MathUtils.smoothstep(p, 0.58, 0.90));
-      TARGET.rollPivotY = 0.94 - 0.59 * Math.pow(tuckHeightEnv, 0.85);
+      const preTuck =
+        startFrac > 0.02
+          ? Math.min(0.25, startFrac * 1.1) * (1 - THREE.MathUtils.smoothstep(p, 0.0, 0.18))
+          : 0;
+      TARGET.rollPivotY = 0.94 - 0.59 * Math.pow(Math.max(tuckHeightEnv, preTuck), 0.85);
       useDirectRagdollHeight = p < 0.92;
 
       const reach = Math.sin(THREE.MathUtils.clamp(p / 0.22, 0, 1) * Math.PI);
@@ -2870,15 +2926,6 @@ export function updatePlayerAnimation(
     const weaveWave = Math.sin(anim.idleTime * 2.8);
     const bounceWave = Math.abs(Math.sin(anim.idleTime * 2.8));
 
-    anim.combatSlipBlend = THREE.MathUtils.damp(
-      anim.combatSlipBlend,
-      hasActiveStrike ? 0 : combatSlip,
-      18.0,
-      dt
-    );
-    const slipVal = anim.combatSlipBlend;
-    const slipMag = Math.abs(slipVal);
-
     // Upright, relaxed athletic orthodox boxing stance: bladed shoulders, chin tucked, NO squat & NO leg split
     let guardPelvisYaw = isMovingCombat ? -0.16 : -0.28 + weaveWave * 0.025;
     let guardChestYaw = isMovingCombat ? -0.10 : -0.20 + weaveWave * 0.032;
@@ -2888,25 +2935,10 @@ export function updatePlayerAnimation(
     let guardHeadPitch = isCrouchCombat ? -0.28 : 0.095;
     let guardHeadYaw = isMovingCombat ? 0.24 : 0.44 - weaveWave * 0.045;
 
-    if (slipMag > 0.005) {
-      // Boxing head movement: slipVal = -1 (Slip Left: lean +X, chestRoll < 0), +1 (Slip Right: lean -X, chestRoll > 0)
-      guardChestRoll += slipVal * 0.25;
-      guardChestYaw += slipVal * 0.24;
-      guardPelvisYaw += slipVal * 0.12;
-      guardSpinePitch += slipMag * 0.13;
-      guardChestPitch += slipMag * 0.05;
-      guardHeadYaw -= slipVal * 0.26;
-      guardHeadPitch -= slipMag * 0.06;
-      if (!isCrouchCombat) {
-        TARGET.pelvisY -= 0.034 * slipMag * guardW;
-      }
-      blendLambda = Math.max(blendLambda, 34);
-    }
-
     if (!isCrouchCombat) {
       // Natural upright boxer poise (~1.1cm unlocked knees, zero crouch)
       TARGET.pelvisY -= (isMovingCombat ? 0.006 : 0.011 + bounceWave * 0.005) * guardW;
-      TARGET.pelvisRoll += (0.012 + weaveWave * 0.008 + slipVal * 0.05) * guardW;
+      TARGET.pelvisRoll += (0.012 + weaveWave * 0.008) * guardW;
     }
 
     if (footIkMode === 'STAND' && !isCrouchCombat) {
@@ -4635,13 +4667,10 @@ export function updatePlayerAnimation(
     const weaveX = Math.sin(anim.idleTime * 2.8) * (isMovingCombat ? 0.008 : 0.014);
     const weaveY = Math.abs(Math.sin(anim.idleTime * 2.8)) * (isMovingCombat ? 0.005 : 0.010);
 
-    const slipValIk = anim.combatSlipBlend;
-    const slipMagIk = Math.abs(slipValIk);
-
     // True Tight Protective High Boxing Guard (fists up at jaw/cheek height, elbows tucked protecting ribs)
-    let lx = 0.092 + weaveX - slipValIk * 0.048;
-    let ly = 0.184 + weaveY - slipMagIk * 0.042;
-    let lz = 0.252 + slipMagIk * 0.015;
+    let lx = 0.092 + weaveX;
+    let ly = 0.184 + weaveY;
+    let lz = 0.252;
     let lHandPitch = 0.02;
     let lHandYaw = -0.45;
     let lHandRoll = 0.08;
@@ -4649,9 +4678,9 @@ export function updatePlayerAnimation(
     let lPoleY = -0.88;
     let lPoleZ = 0.26;
 
-    let rx = -0.094 + weaveX * 0.65 - slipValIk * 0.048;
-    let ry = 0.172 - weaveY * 0.45 - slipMagIk * 0.042;
-    let rz = 0.192 + slipMagIk * 0.015;
+    let rx = -0.094 + weaveX * 0.65;
+    let ry = 0.172 - weaveY * 0.45;
+    let rz = 0.192;
     let rHandPitch = 0.02;
     let rHandYaw = 0.45;
     let rHandRoll = -0.08;

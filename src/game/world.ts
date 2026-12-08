@@ -978,6 +978,60 @@ export function createSanAndreasWorld(
 
         hpTex.needsUpdate = true;
       },
+      applySweeperHit: (dirX, dirZ, sweepVelX, sweepVelY, sweepVelZ, hitHeight) => {
+        if (isDeadRagdoll) {
+          if (deathRagdoll.mode === 'LIMP') return;
+          koFloorTimer = 0;
+          deathRagdoll.allowAutoGetUp = false;
+          deathRagdoll.getCenterOfMassVelocity(_velTmp);
+          deathRagdoll.enterLimpFromLiveRig(
+            _velTmp.x,
+            _velTmp.y,
+            _velTmp.z,
+            dirX,
+            dirZ,
+            deathRagdoll.getCurrentYaw(),
+            false,
+            false,
+            false,
+            'SWEEPER_HIT',
+            hitHeight,
+            { x: sweepVelX, y: sweepVelY, z: sweepVelZ }
+          );
+          deathRagdoll.getPelvisPosition(_pelTmp);
+          dummyObj.x = _pelTmp.x;
+          dummyObj.z = _pelTmp.z;
+          lastDummyMode = deathRagdoll.mode;
+          dummyObj.updateHealthBar();
+          return;
+        }
+        isDeadRagdoll = true;
+        isTrippedRagdoll = dummyObj.health > 0;
+        koFloorTimer = 0;
+        stanceVelY = 0;
+        deathRagdoll.allowAutoGetUp = false;
+        dummyObj.height = 0.36;
+        stance.getStumbleVelocity(_velTmp);
+        deathRagdoll.enterLimpFromLiveRig(
+          _velTmp.x,
+          0,
+          _velTmp.z,
+          dirX,
+          dirZ,
+          stance.getYaw(),
+          false,
+          false,
+          false,
+          'SWEEPER_HIT',
+          hitHeight,
+          { x: sweepVelX, y: sweepVelY, z: sweepVelZ }
+        );
+        deathRagdoll.getPelvisPosition(_pelTmp);
+        dummyObj.x = _pelTmp.x;
+        dummyObj.z = _pelTmp.z;
+        lastDummyMode = deathRagdoll.mode;
+        dummyObj.updateHealthBar();
+      },
       applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart) => {
         if (isDeadRagdoll) {
           if (dummyObj.health <= 0) isTrippedRagdoll = false;
@@ -1009,6 +1063,10 @@ export function createSanAndreasWorld(
           }
           deathRagdoll.step(dt);
           if (deathRagdoll.mode !== lastDummyMode) {
+            if (lastDummyMode === 'GET_UP' && deathRagdoll.mode === 'LIMP') {
+              koFloorTimer = 0;
+              deathRagdoll.allowAutoGetUp = false;
+            }
             lastDummyMode = deathRagdoll.mode;
             meterHudTimer = 0;
             dummyObj.updateHealthBar();
@@ -1189,6 +1247,7 @@ export function createSanAndreasWorld(
     const _headTmp = new THREE.Vector3();
     const _chestTmp = new THREE.Vector3();
     const _pelTmp = new THREE.Vector3();
+    const _velTmp = new THREE.Vector3();
     let knockdowns = 0;
     let lastMode = standingRagdoll.mode;
     let ragMeterHudTimer = 0;
@@ -1286,6 +1345,34 @@ export function createSanAndreasWorld(
         statusCtx.fillText(`FALLS ${knockdowns}`, 270, 64);
 
         statusTex.needsUpdate = true;
+      },
+      applySweeperHit: (dirX, dirZ, sweepVelX, sweepVelY, sweepVelZ, hitHeight) => {
+        if (standingRagdoll.mode === 'LIMP') return;
+        const prevMode = standingRagdoll.mode;
+        standingRagdoll.getCenterOfMassVelocity(_velTmp);
+        standingRagdoll.enterLimpFromLiveRig(
+          _velTmp.x,
+          _velTmp.y,
+          _velTmp.z,
+          dirX,
+          dirZ,
+          standingRagdoll.getCurrentYaw(),
+          true,
+          false,
+          false,
+          'SWEEPER_HIT',
+          hitHeight,
+          { x: sweepVelX, y: sweepVelY, z: sweepVelZ }
+        );
+        if ((prevMode === 'ACTIVE_STAND' || prevMode === 'GET_UP') && (standingRagdoll.mode as string) === 'LIMP') {
+          knockdowns += 1;
+        }
+        standingRagdoll.getPelvisPosition(_pelTmp);
+        ragDummyObj.x = _pelTmp.x;
+        ragDummyObj.z = _pelTmp.z;
+        ragDummyObj.height = 0.55;
+        lastMode = standingRagdoll.mode;
+        ragDummyObj.updateHealthBar();
       },
       applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart) => {
         const prevMode = standingRagdoll.mode;

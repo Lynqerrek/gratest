@@ -295,8 +295,6 @@ export class MovementEngine implements MovementRuntimeState {
       leftFootJoint: deps.playerRig.joints.leftFoot,
       rightFootJoint: deps.playerRig.joints.rightFoot,
       rightKneeJoint: deps.playerRig.joints.rightKnee,
-      qHeld: deps.qHeld,
-      eHeld: deps.eHeld,
       onSpendStamina: (amount: number) => this.spendCombatStamina(amount, deps.infiniteStamina),
       onClearIdleQuirk: () => {
         this.idleQuirkTimer = 0;
@@ -378,11 +376,6 @@ export class MovementEngine implements MovementRuntimeState {
 
     if (code === 'KeyG') {
       this.manualRagdollQueued = true;
-    }
-
-    if (code === 'KeyQ' || code === 'KeyE') {
-      const slipDir: -1 | 1 = code === 'KeyQ' ? -1 : 1;
-      this.combat.handleSlipKeyPressed(slipDir, this.getCombatModeCheckContext());
     }
   }
 
@@ -589,8 +582,6 @@ export class MovementEngine implements MovementRuntimeState {
       muscle: ctx.settings.muscle,
       infiniteStamina: ctx.settings.infiniteStamina,
       playerRig: ctx.playerRig,
-      qHeld: ctx.keys.has('KeyQ'),
-      eHeld: ctx.keys.has('KeyE'),
       onSpawnImpactFx: ctx.onSpawnImpactFx,
       onCameraImpactVel: ctx.onCameraImpactVel,
     });

@@ -42,8 +42,6 @@ export interface CombatBridgeDeps {
   muscle: number;
   infiniteStamina: boolean;
   playerRig: PlayerRig;
-  qHeld?: boolean;
-  eHeld?: boolean;
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
   onCameraImpactVel: (delta: number) => void;
 }

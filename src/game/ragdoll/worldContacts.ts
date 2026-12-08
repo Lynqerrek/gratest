@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { applyLimpEntryImpulses } from './impulses';
 import { SwingingDoor } from '../types';
 import { getGetUpVulnerability } from './getUpRecovery';
-import { applyStandingImpulse, interruptGetUp, tryInterruptGetUp } from './impulses';
+import { interruptGetUp, tryInterruptGetUp } from './impulses';
 import {
   RagdollInternalContext,
   RigidSegment,
@@ -752,12 +753,14 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
     const armDirZ = -Math.sin(sw.angle);
     const armY = sw.baseY + sw.armHeight;
     let hitCount = 0;
+    let contactCount = 0;
     let avgVelX = 0;
     let avgVelZ = 0;
     let maxTipSpd = 0;
 
     for (let i = 0; i < SEG_COUNT; i++) {
       const b = ctx.bodies[i];
+      let segHitThisBar = false;
       for (let pass = 0; pass <= LIMB_SWEEPER_PROBE_COUNT; pass++) {
         const localOff = getLimbLocalEndProbe(ctx, i, pass);
         if (pass > 0 && !localOff) continue;
@@ -769,7 +772,7 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
         }
 
         const segRad = pass > 0 ? b.radius * 0.85 : b.radius;
-        const barRad = sw.armRadius + 0.03;
+        const barRad = sw.armRadius + 0.035;
         if (Math.abs(ctx._vWorkA.y - armY) > barRad + segRad + 0.05) continue;
         const relX = ctx._vWorkA.x - sw.x;
         const relZ = ctx._vWorkA.z - sw.z;
@@ -778,43 +781,72 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
         const cx = sw.x + armDirX * proj;
         const cz = sw.z + armDirZ * proj;
         const dist = Math.hypot(ctx._vWorkA.x - cx, ctx._vWorkA.y - armY, ctx._vWorkA.z - cz);
-        if (dist < segRad + barRad) {
+        if (dist < segRad + barRad || b.touchedSweeper) {
           const dirSign = proj >= 0 ? 1 : -1;
           const tanSign = (sw.angularSpeed >= 0 ? 1 : -1) * dirSign;
           const tanX = -Math.sin(sw.angle) * tanSign;
           const tanZ = -Math.cos(sw.angle) * tanSign;
           const tipSpd = Math.abs(sw.angularSpeed * proj);
           const intoArm = b.vel.x * tanX + b.vel.z * tanZ;
-          recordRagdollImpact(ctx, b, tipSpd - intoArm, tanX, 0, tanZ, true);
-          if (intoArm < tipSpd * 0.92) {
-            const kick = tipSpd * 1.05 - intoArm;
-            b.vel.x += tanX * kick * 0.65;
-            b.vel.z += tanZ * kick * 0.65;
-            b.vel.y += Math.min(1.4, tipSpd * 0.16);
-            b.angVel.x += tanZ * tipSpd * 1.1;
-            b.angVel.z -= tanX * tipSpd * 1.1;
-            hitCount++;
-            avgVelX += tanX * tipSpd;
-            avgVelZ += tanZ * tipSpd;
-            if (tipSpd > maxTipSpd) maxTipSpd = tipSpd;
+          contactCount++;
+          avgVelX += tanX * Math.max(1.2, tipSpd);
+          avgVelZ += tanZ * Math.max(1.2, tipSpd);
+          if (tipSpd > maxTipSpd) maxTipSpd = tipSpd;
+
+          if (dist < segRad + barRad) {
+            recordRagdollImpact(ctx, b, tipSpd - intoArm, tanX, 0, tanZ, true);
+            if (intoArm < tipSpd * 0.92) {
+              const kick = tipSpd * 1.05 - intoArm;
+              b.vel.x += tanX * kick * 0.65;
+              b.vel.z += tanZ * kick * 0.65;
+              b.vel.y += Math.min(1.4, tipSpd * 0.16);
+              b.angVel.x += tanZ * tipSpd * 1.1;
+              b.angVel.z -= tanX * tipSpd * 1.1;
+              hitCount++;
+            }
           }
+          segHitThisBar = true;
           break; // one impulse per segment per step
         }
       }
+      if (segHitThisBar) {
+        b.touchedSweeper = false;
+      }
     }
 
-    if (hitCount > 0 && maxTipSpd > 0.75) {
+    if ((hitCount > 0 || (contactCount > 0 && (ctx.mode === 'ACTIVE_STAND' || ctx.mode === 'GET_UP'))) && maxTipSpd > 0.45) {
       ctx.limpSettleTimer = 0;
-      if (ctx.sweeperHitCooldown <= 0) {
-        ctx.sweeperHitCooldown = 0.22;
-        const ax = avgVelX / hitCount;
-        const az = avgVelZ / hitCount;
-        if (ctx.mode === 'GET_UP') {
-          interruptGetUp(ctx, ax, 0.55, az, Math.max(3.6, maxTipSpd * 1.25));
-        } else if (ctx.mode === 'ACTIVE_STAND' && maxTipSpd >= 1.8) {
-          ctx.standBalanceDeficit = Math.min(1.5, ctx.standBalanceDeficit + 1.05);
-          applyStandingImpulse(ctx, ax, 0.4, az, maxTipSpd * 1.6, false, undefined, 'STOMACH');
-        }
+      if ((ctx.mode === 'ACTIVE_STAND' || ctx.mode === 'GET_UP') && ctx.sweeperHitCooldown <= 0) {
+        ctx.sweeperHitCooldown = 0.85;
+        const denom = Math.max(1, contactCount);
+        const ax = avgVelX / denom;
+        const az = avgVelZ / denom;
+        const dirLen = Math.hypot(ax, az) || 1;
+        const nx = ax / dirLen;
+        const nz = az / dirLen;
+        const minFootY = Math.min(ctx.bodies[SEG.L_FOOT].pos.y, ctx.bodies[SEG.R_FOOT].pos.y) - 0.08;
+        const hitH = THREE.MathUtils.clamp(armY - minFootY, 0.12, 1.75);
+        const launchHoriz = THREE.MathUtils.clamp(maxTipSpd * 0.88, 2.2, 5.2);
+        applyLimpEntryImpulses(
+          ctx,
+          ctx._comVel.x,
+          ctx._comVel.y,
+          ctx._comVel.z,
+          nx,
+          nz,
+          ctx.currentYaw,
+          ctx.allowAutoGetUp,
+          false,
+          false,
+          'SWEEPER_HIT',
+          hitH,
+          {
+            x: nx * launchHoriz,
+            y: THREE.MathUtils.clamp(maxTipSpd * 0.28, 0.85, 2.1),
+            z: nz * launchHoriz,
+          }
+        );
+        return;
       }
     }
   }

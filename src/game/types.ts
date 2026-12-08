@@ -114,7 +114,6 @@ export interface HudTelemetry {
   lastStrikeDamage?: number;
   combatComboCount?: number;
   combatComboDamage?: number;
-  combatSlipDir?: -1 | 0 | 1;
   ragdollMode?: ActiveRagdollMode | null;
   ragdollVulnerability?: number;
   landRollKind?: RollKind | null;
@@ -201,6 +200,15 @@ export interface FightingDummy {
   getCombatBodyPartPoints?: (out: HitBodyPartPoints) => void;
   getActiveRagdoll?: () => ActiveHumanoidRagdoll | null;
   applyExternalNudge?: (dx: number, dz: number, velX?: number, velZ?: number) => void;
+  applySweeperHit?: (
+    dirX: number,
+    dirZ: number,
+    sweepVelX: number,
+    sweepVelY: number,
+    sweepVelZ: number,
+    hitHeight: number,
+    strength: number
+  ) => void;
   applyHitImpulse?: (
     impWorldX: number,
     impWorldZ: number,

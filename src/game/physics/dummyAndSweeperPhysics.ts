@@ -50,15 +50,16 @@ export class DummyAndSweeperPhysics {
         sw.cooldown = Math.max(0, sw.cooldown - dt);
       }
 
-      // Check spinning sweeper arm against articulated dummies (such as Standing Ragdoll)
+      // Check spinning sweeper arm against standing/recovering dummies (matching player SWEEPER_HIT)
       const armDirX = Math.cos(sw.angle);
       const armDirZ = -Math.sin(sw.angle);
       const armY = sw.baseY + sw.armHeight;
 
       for (const dummy of world.dummies) {
         const rag = dummy.getActiveRagdoll?.();
-        if (rag && rag.mode !== 'CALM') continue;
-        if (dummy.health <= 0 || !dummy.applyHitImpulse) continue;
+        if (rag && rag.mode === 'LIMP') continue;
+        if (!dummy.infiniteHealth && dummy.health <= 0) continue;
+        if (!dummy.applySweeperHit && !dummy.applyHitImpulse) continue;
         if (dummy.baseY + dummy.height < armY - sw.armRadius || dummy.baseY > armY + sw.armRadius) {
           continue;
         }
@@ -66,22 +67,44 @@ export class DummyAndSweeperPhysics {
         const relZ = dummy.z - sw.z;
         const proj = THREE.MathUtils.clamp(
           relX * armDirX + relZ * armDirZ,
-          sw.postRadius,
+          sw.postRadius * 0.85,
           sw.armLength
         );
         const cx = sw.x + armDirX * proj;
         const cz = sw.z + armDirZ * proj;
-        const dist = Math.hypot(dummy.x - cx, dummy.z - cz);
+        const dx = dummy.x - cx;
+        const dz = dummy.z - cz;
+        const dist = Math.hypot(dx, dz);
         if (dist < dummy.radius + sw.armRadius) {
           const nextAllowed = this.dummySweeperNextTime.get(dummy) ?? 0;
           if (worldTime >= nextAllowed) {
             const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
             const tanX = -Math.sin(sw.angle) * tanSign;
             const tanZ = -Math.cos(sw.angle) * tanSign;
-            const tipSpeed = Math.abs(sw.angularSpeed) * proj;
-            const hitStrength = THREE.MathUtils.clamp(tipSpeed * 1.15, 2.2, 6.2);
-            dummy.applyHitImpulse(tanX * hitStrength, tanZ * hitStrength, hitStrength, false, 0.8, undefined);
-            this.dummySweeperNextTime.set(dummy, worldTime + 0.30);
+            const outLen = Math.hypot(dx, dz);
+            const outX = outLen > 1e-4 ? dx / outLen : tanX;
+            const outZ = outLen > 1e-4 ? dz / outLen : tanZ;
+            const dirX = tanX * 0.82 + outX * 0.18;
+            const dirZ = tanZ * 0.82 + outZ * 0.18;
+            const dLen = Math.hypot(dirX, dirZ) || 1;
+            const nx = dirX / dLen;
+            const nz = dirZ / dLen;
+            const armSpeed = Math.abs(sw.angularSpeed) * proj;
+
+            if (dummy.applySweeperHit) {
+              const launchHoriz = THREE.MathUtils.clamp(armSpeed * 0.88, 2.2, 5.2);
+              const sweepVelX = nx * launchHoriz;
+              const sweepVelY = THREE.MathUtils.clamp(armSpeed * 0.28, 0.85, 2.1);
+              const sweepVelZ = nz * launchHoriz;
+              const hitHeight = THREE.MathUtils.clamp(armY - dummy.baseY, 0.08, dummy.height);
+              const strength = THREE.MathUtils.clamp(armSpeed / 4.2, 0.6, 1.35);
+              dummy.applySweeperHit(nx, nz, sweepVelX, sweepVelY, sweepVelZ, hitHeight, strength);
+              this.dummySweeperNextTime.set(dummy, worldTime + 0.85);
+            } else if (dummy.applyHitImpulse) {
+              const hitStrength = THREE.MathUtils.clamp(armSpeed * 1.15, 2.2, 6.2);
+              dummy.applyHitImpulse(tanX * hitStrength, tanZ * hitStrength, hitStrength, false, 0.8, undefined);
+              this.dummySweeperNextTime.set(dummy, worldTime + 0.30);
+            }
           }
         }
       }

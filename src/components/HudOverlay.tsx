@@ -326,16 +326,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 Boxing Trainer
               </span>
               <div className="flex items-center gap-1.5">
-                {telemetry.combatSlipDir === -1 && (
-                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                    SLIP LEFT
-                  </span>
-                )}
-                {telemetry.combatSlipDir === 1 && (
-                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                    SLIP RIGHT
-                  </span>
-                )}
                 <span className="font-mono-tabular rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#7ce07d]">
                   {telemetry.combatRangeLabel ?? 'Shadowboxing'}
                 </span>
@@ -376,7 +366,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
 
             <div className="mt-1.5 text-[10px] text-stone-400">
-              Q / E Slip · WASD + LMB Strikes · F Kicks &amp; Knee
+              WASD + LMB Strikes · F Kicks &amp; Knee
             </div>
           </div>
         )}
@@ -468,10 +458,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div>
                 <span className="font-mono-tabular text-[#7ce07d]">F (or RMB + F)</span>
                 <span className="text-stone-400"> · Kicks, Low Sweep &amp; Knee</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Q / E (Guard)</span>
-                <span className="text-stone-400"> · Slip Left / Right &amp; Counter</span>
               </div>
               <div>
                 <span className="font-mono-tabular text-[#7ce07d]">RMB + {jumpKeyLabel} + WASD</span>

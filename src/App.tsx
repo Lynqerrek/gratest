@@ -49,7 +49,6 @@ const INITIAL_TELEMETRY: HudTelemetry = {
   lastStrikeDamage: 0,
   combatComboCount: 0,
   combatComboDamage: 0,
-  combatSlipDir: 0,
   ragdollMode: null,
   ragdollVulnerability: 0,
 };

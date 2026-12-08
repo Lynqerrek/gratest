@@ -5,7 +5,7 @@ import { CombatContext, CombatRuntimeState, STRIKE_RANGE_GATES } from './types';
 
 /**
  * Selects the next punch, elbow, knee, or kick based on capsule edge-gap range gates,
- * slip-counter priority, lowered-target posture, directional WASD intent, and combo state.
+ * lowered-target posture, directional WASD intent, and combo state.
  */
 export class StrikeSelector {
   private isStrikeAllowedAtGap(strike: PunchStrikeType, edgeGap: number): boolean {
@@ -178,34 +178,6 @@ export class StrikeSelector {
       }
       return picked;
     };
-
-    // Authentic Slip-Counter priority immediately following Q / E head movement
-    if (state.lastSlipCounterWindow > 0 && state.lastSlipSide !== 0) {
-      if (state.lastSlipSide === -1) {
-        const leftSlipCounters: PunchStrikeType[] = [
-          'LEFT_SHOVEL_HOOK',
-          'LEFT_HOOK',
-          'LEFT_UPPERCUT',
-          'LEFT_BODY_HOOK',
-          'JAB',
-        ];
-        const idx = state.punchOpenerCycle;
-        state.punchOpenerCycle = (state.punchOpenerCycle + 1) % leftSlipCounters.length;
-        state.punchComboStep = 1;
-        return resolveValid(leftSlipCounters, idx, false);
-      }
-      const rightSlipCounters: PunchStrikeType[] = [
-        'RIGHT_CROSS',
-        'RIGHT_BODY_CROSS',
-        'RIGHT_UPPERCUT',
-        'RIGHT_OVERHAND',
-        'RIGHT_HOOK',
-      ];
-      const idx = state.punchOpenerCycle;
-      state.punchOpenerCycle = (state.punchOpenerCycle + 1) % rightSlipCounters.length;
-      state.punchComboStep = 2;
-      return resolveValid(rightSlipCounters, idx, false);
-    }
 
     // Lowered / staggered / floored targets invite rising Uppercuts, Shovel Hooks & Low Kicks
     if (state.combatTargetLower && state.lockedTargetDummy) {

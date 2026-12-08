@@ -106,8 +106,6 @@ export interface CombatContext extends CombatModeCheckContext {
   leftFootJoint: THREE.Object3D;
   rightFootJoint: THREE.Object3D;
   rightKneeJoint: THREE.Object3D;
-  qHeld?: boolean;
-  eHeld?: boolean;
   onSpendStamina: (amount: number) => void;
   onClearIdleQuirk: () => void;
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
@@ -149,10 +147,6 @@ export interface CombatRuntimeState {
   camFovKick: number;
   camPunchRoll: number;
   camPunchRollVel: number;
-  combatSlipDir: -1 | 0 | 1;
-  combatSlipTimer: number;
-  lastSlipCounterWindow: number;
-  lastSlipSide: -1 | 0 | 1;
   combatComboCount: number;
   combatComboDamage: number;
   combatComboResetTimer: number;
