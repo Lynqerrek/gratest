@@ -419,25 +419,26 @@ export function applyLimpEntryImpulses(
     whipTimer = 0.14;
   } else if (effectiveStyle === 'DIVE_TACKLE') {
     // GTA 5 mid-air NPC / open-door collision: keep forward travel momentum, shoulder-tuck & dive forward over legs
-    ctx.bodies[SEG.SPINE].vel.x += dx * 0.35 + sideX * asymSign * 0.18;
-    ctx.bodies[SEG.SPINE].vel.z += dz * 0.35 + sideZ * asymSign * 0.18;
-    ctx.bodies[SEG.CHEST].vel.x += dx * 0.62 + sideX * asymSign * 0.35;
-    ctx.bodies[SEG.CHEST].vel.z += dz * 0.62 + sideZ * asymSign * 0.35;
-    ctx.bodies[SEG.NECK].vel.x += dx * 0.68 + sideX * asymSign * 0.38;
-    ctx.bodies[SEG.NECK].vel.z += dz * 0.68 + sideZ * asymSign * 0.38;
-    ctx.bodies[SEG.HEAD].vel.x += dx * 0.72 + sideX * asymSign * 0.42;
-    ctx.bodies[SEG.HEAD].vel.z += dz * 0.72 + sideZ * asymSign * 0.42;
-    ctx.bodies[SEG.PELVIS].angVel.set(tipTowardX * 1.45, asymSign * 1.15, tipTowardZ * 1.45);
-    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 2.15, asymSign * 1.45, tipTowardZ * 2.15);
-    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 2.85, asymSign * 1.75, tipTowardZ * 2.85);
-    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 2.65, -asymSign * 0.55, tipTowardZ * 2.65);
-    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 2.45, -asymSign * 1.15, tipTowardZ * 2.45);
-    ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * 2.75, -1.15 * asymSign, tipTowardZ * 2.75);
-    ctx.bodies[SEG.R_UPPER_ARM].angVel.set(tipTowardX * 2.35, 1.15 * asymSign, tipTowardZ * 2.35);
-    ctx.bodies[SEG.L_THIGH].angVel.set(tipOppX * (asymSign > 0 ? 2.45 : 1.85), 0, tipOppZ * (asymSign > 0 ? 2.45 : 1.85));
-    ctx.bodies[SEG.R_THIGH].angVel.set(tipOppX * (asymSign > 0 ? 1.85 : 2.45), 0, tipOppZ * (asymSign > 0 ? 1.85 : 2.45));
-    ctx.bodies[SEG.L_SHIN].angVel.set(tipTowardX * 3.15, 0, tipTowardZ * 3.15);
-    ctx.bodies[SEG.R_SHIN].angVel.set(tipTowardX * 2.65, 0, tipTowardZ * 2.65);
+    const dTwist = asymSign * (1.25 + Math.random() * 0.95);
+    ctx.bodies[SEG.SPINE].vel.x += dx * 0.35 + sideX * asymSign * 0.22;
+    ctx.bodies[SEG.SPINE].vel.z += dz * 0.35 + sideZ * asymSign * 0.22;
+    ctx.bodies[SEG.CHEST].vel.x += dx * 0.65 + sideX * asymSign * 0.42;
+    ctx.bodies[SEG.CHEST].vel.z += dz * 0.65 + sideZ * asymSign * 0.42;
+    ctx.bodies[SEG.NECK].vel.x += dx * 0.72 + sideX * asymSign * 0.46;
+    ctx.bodies[SEG.NECK].vel.z += dz * 0.72 + sideZ * asymSign * 0.46;
+    ctx.bodies[SEG.HEAD].vel.x += dx * 0.78 + sideX * asymSign * 0.50;
+    ctx.bodies[SEG.HEAD].vel.z += dz * 0.78 + sideZ * asymSign * 0.50;
+    ctx.bodies[SEG.PELVIS].angVel.set(tipTowardX * 1.45 * randPitchVar, dTwist * 0.85, tipTowardZ * 1.45 * randPitchVar);
+    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 2.15 * randPitchVar, dTwist * 1.05, tipTowardZ * 2.15 * randPitchVar);
+    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 2.9 * randPitchVar, dTwist * 1.35, tipTowardZ * 2.9 * randPitchVar);
+    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 2.75 * randPitchVar, -dTwist * 0.45, tipTowardZ * 2.75 * randPitchVar);
+    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 2.6 * randPitchVar, -dTwist * 0.85, tipTowardZ * 2.6 * randPitchVar);
+    ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * 2.85, -1.25 * asymSign, tipTowardZ * 2.85);
+    ctx.bodies[SEG.R_UPPER_ARM].angVel.set(tipTowardX * 2.35, 1.25 * asymSign, tipTowardZ * 2.35);
+    ctx.bodies[SEG.L_THIGH].angVel.set(tipOppX * (asymSign > 0 ? 2.6 : 1.85), 0, tipOppZ * (asymSign > 0 ? 2.6 : 1.85));
+    ctx.bodies[SEG.R_THIGH].angVel.set(tipOppX * (asymSign > 0 ? 1.85 : 2.6), 0, tipOppZ * (asymSign > 0 ? 1.85 : 2.6));
+    ctx.bodies[SEG.L_SHIN].angVel.set(tipTowardX * (3.0 + Math.random() * 0.7), 0, tipTowardZ * (3.0 + Math.random() * 0.7));
+    ctx.bodies[SEG.R_SHIN].angVel.set(tipTowardX * (2.6 + Math.random() * 0.7), 0, tipTowardZ * (2.6 + Math.random() * 0.7));
     ctx.bodies[SEG.L_FOOT].angVel.copy(ctx.bodies[SEG.L_SHIN].angVel);
     ctx.bodies[SEG.R_FOOT].angVel.copy(ctx.bodies[SEG.R_SHIN].angVel);
   } else if (effectiveStyle === 'WALL_SLAM') {
@@ -449,15 +450,15 @@ export function applyLimpEntryImpulses(
 
     ctx.bodies[SEG.PELVIS].vel.set(baseVx * 0.65, Math.min(-0.35, baseVy * 0.35 - 0.35), baseVz * 0.65);
     ctx.bodies[SEG.CHEST].vel.set(
-      baseVx * 0.82 + dx * 0.22 + sideX * twistSign * 0.24,
+      baseVx * 0.82 + dx * 0.22 + sideX * twistSign * (0.26 + Math.random() * 0.14),
       upperVert,
-      baseVz * 0.82 + dz * 0.22 + sideZ * twistSign * 0.24
+      baseVz * 0.82 + dz * 0.22 + sideZ * twistSign * (0.26 + Math.random() * 0.14)
     );
     ctx.bodies[SEG.SPINE].vel.lerpVectors(ctx.bodies[SEG.PELVIS].vel, ctx.bodies[SEG.CHEST].vel, 0.5);
     ctx.bodies[SEG.HEAD].vel.set(
-      baseVx * 0.88 + dx * 0.36 + sideX * twistSign * 0.30,
+      baseVx * 0.88 + dx * 0.36 + sideX * twistSign * 0.34,
       upperVert + 0.12,
-      baseVz * 0.88 + dz * 0.36 + sideZ * twistSign * 0.30
+      baseVz * 0.88 + dz * 0.36 + sideZ * twistSign * 0.34
     );
     ctx.bodies[SEG.NECK].vel.lerpVectors(ctx.bodies[SEG.CHEST].vel, ctx.bodies[SEG.HEAD].vel, 0.55);
     ctx.bodies[SEG.L_THIGH].vel.y = Math.min(-0.45, baseVy * 0.35 - 0.45);
@@ -467,11 +468,11 @@ export function applyLimpEntryImpulses(
     ctx.bodies[SEG.L_FOOT].vel.y = ctx.bodies[SEG.L_SHIN].vel.y;
     ctx.bodies[SEG.R_FOOT].vel.y = ctx.bodies[SEG.R_SHIN].vel.y;
 
-    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * 0.95, twistSign * 1.15, tipOppZ * 0.95);
-    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 1.2, twistSign * 1.45, tipTowardZ * 1.2);
-    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 2.15, twistSign * (1.85 + Math.min(1.5, tanSpd * 0.45)), tipTowardZ * 2.15);
-    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 2.8, 0, tipTowardZ * 2.8);
-    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 3.45, -twistSign * 1.35, tipTowardZ * 3.45);
+    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * 0.95 * randPitchVar, twistSign * 1.15, tipOppZ * 0.95 * randPitchVar);
+    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 1.2 * randPitchVar, twistSign * 1.45, tipTowardZ * 1.2 * randPitchVar);
+    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 2.15 * randPitchVar, twistSign * (1.85 + Math.min(1.5, tanSpd * 0.45)), tipTowardZ * 2.15 * randPitchVar);
+    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 2.8 * randPitchVar, 0, tipTowardZ * 2.8 * randPitchVar);
+    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 3.45 * randPitchVar, -twistSign * 1.35, tipTowardZ * 3.45 * randPitchVar);
     ctx.bodies[SEG.L_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 2.4 : 1.7), 0, tipTowardZ * (asymSign > 0 ? 2.4 : 1.7));
     ctx.bodies[SEG.R_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 1.7 : 2.4), 0, tipTowardZ * (asymSign > 0 ? 1.7 : 2.4));
     ctx.bodies[SEG.L_SHIN].angVel.set(tipOppX * 3.6, 0, tipOppZ * 3.6);
@@ -527,9 +528,12 @@ export function applyLimpEntryImpulses(
     }
   } else {
     // Mid-air freefall entry: natural off-balance GTA 5 pitch/roll + randomized Euphoria spin
-    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * (0.95 + Math.random() * 0.45), asymSign * 0.48 + randSpinBias * 0.6, tipOppZ * (0.95 + Math.random() * 0.45));
-    ctx.bodies[SEG.SPINE].angVel.set(tipOppX * 1.22 * randPitchVar, asymSign * 0.52 + randSpinBias * 0.7, tipOppZ * 1.22 * randPitchVar);
-    ctx.bodies[SEG.CHEST].angVel.set(tipOppX * 1.45 * randPitchVar, asymSign * 0.55 + randSpinBias, tipOppZ * 1.45 * randPitchVar);
+    const rollAxisX = dx;
+    const rollAxisZ = dz;
+    const rollKick = asymSign * (0.45 + Math.random() * 0.55);
+    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * (0.95 + Math.random() * 0.45) + rollAxisX * rollKick * 0.6, asymSign * 0.48 + randSpinBias * 0.6, tipOppZ * (0.95 + Math.random() * 0.45) + rollAxisZ * rollKick * 0.6);
+    ctx.bodies[SEG.SPINE].angVel.set(tipOppX * 1.22 * randPitchVar + rollAxisX * rollKick * 0.8, asymSign * 0.52 + randSpinBias * 0.7, tipOppZ * 1.22 * randPitchVar + rollAxisZ * rollKick * 0.8);
+    ctx.bodies[SEG.CHEST].angVel.set(tipOppX * 1.45 * randPitchVar + rollAxisX * rollKick, asymSign * 0.55 + randSpinBias, tipOppZ * 1.45 * randPitchVar + rollAxisZ * rollKick);
     ctx.bodies[SEG.NECK].angVel.set(tipOppX * 1.58 * randPitchVar, -asymSign * 0.25, tipOppZ * 1.58 * randPitchVar);
     ctx.bodies[SEG.HEAD].angVel.set(tipOppX * 1.75 * randPitchVar, -asymSign * 0.45, tipOppZ * 1.75 * randPitchVar);
     ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * (1.8 + Math.random() * 0.9), -0.85 * asymSign, tipTowardZ * (1.8 + Math.random() * 0.9));

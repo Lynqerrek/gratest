@@ -674,6 +674,17 @@ function solveProbeWorldContact(
   }
 }
 
+const LIMB_SWEEPER_PROBE_COUNT = 1;
+
+function getLimbLocalEndProbe(ctx: RagdollInternalContext, segIdx: number, probePass: number): THREE.Vector3 | null {
+  if (probePass === 0) return null;
+  if (segIdx === SEG.L_THIGH || segIdx === SEG.R_THIGH) return ctx._vecThighBot;
+  if (segIdx === SEG.L_SHIN || segIdx === SEG.R_SHIN) return ctx._vecShinBot;
+  if (segIdx === SEG.L_UPPER_ARM || segIdx === SEG.R_UPPER_ARM) return ctx._vecUpperArmBot;
+  if (segIdx === SEG.L_FORE_ARM || segIdx === SEG.R_FORE_ARM) return ctx._vecForeArmBot;
+  return null;
+}
+
 export function resolveSweeperGeometryContacts(ctx: RagdollInternalContext): void {
   if (ctx.sweepers.length === 0) return;
   for (let sIdx = 0; sIdx < ctx.sweepers.length; sIdx++) {
@@ -684,37 +695,48 @@ export function resolveSweeperGeometryContacts(ctx: RagdollInternalContext): voi
 
     for (let i = 0; i < SEG_COUNT; i++) {
       const b = ctx.bodies[i];
-      const segVert = b.radius + 0.04;
-      if (Math.abs(b.pos.y - armY) > sw.armRadius + segVert) continue;
+      for (let pass = 0; pass <= LIMB_SWEEPER_PROBE_COUNT; pass++) {
+        const localOff = getLimbLocalEndProbe(ctx, i, pass);
+        if (pass > 0 && !localOff) continue;
 
-      const relX = b.pos.x - sw.x;
-      const relZ = b.pos.z - sw.z;
-      const proj = THREE.MathUtils.clamp(relX * armDirX + relZ * armDirZ, -0.70, sw.armLength);
-      const cx = sw.x + armDirX * proj;
-      const cz = sw.z + armDirZ * proj;
-      const barRad = proj < -0.25 ? 0.20 : proj < 0 ? 0.14 : sw.armRadius;
-      const dx = b.pos.x - cx;
-      const dy = b.pos.y - armY;
-      const dz = b.pos.z - cz;
-      const dist = Math.hypot(dx, dy, dz);
-      const minD = b.radius + barRad;
-      if (dist < minD) {
-        b.touchedCollider = true;
-        const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
-        const tanX = -Math.sin(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
-        const tanZ = -Math.cos(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
-        const nx = dist > 1e-4 ? dx / dist : tanX;
-        const ny = dist > 1e-4 ? dy / dist : 0;
-        const nz = dist > 1e-4 ? dz / dist : tanZ;
-        const pen = minD - dist;
-        const tipSpd = Math.abs(sw.angularSpeed * proj);
-        const barVx = tanX * tipSpd;
-        const barVz = tanZ * tipSpd;
-        const relInward = -((b.preVel.x - barVx) * nx + b.preVel.y * ny + (b.preVel.z - barVz) * nz);
-        recordRagdollImpact(ctx, b, relInward, nx, ny, nz, true);
-        b.pos.x += nx * pen;
-        b.pos.y += ny * pen;
-        b.pos.z += nz * pen;
+        if (localOff) {
+          ctx._rA.copy(localOff).applyQuaternion(b.quat);
+          ctx._vWorkA.copy(b.pos).add(ctx._rA);
+        } else {
+          ctx._rA.set(0, 0, 0);
+          ctx._vWorkA.copy(b.pos);
+        }
+
+        const segRad = pass > 0 ? b.radius * 0.85 : b.radius;
+        if (Math.abs(ctx._vWorkA.y - armY) > sw.armRadius + segRad + 0.04) continue;
+
+        const relX = ctx._vWorkA.x - sw.x;
+        const relZ = ctx._vWorkA.z - sw.z;
+        const proj = THREE.MathUtils.clamp(relX * armDirX + relZ * armDirZ, -0.70, sw.armLength);
+        const cx = sw.x + armDirX * proj;
+        const cz = sw.z + armDirZ * proj;
+        const barRad = proj < -0.25 ? 0.20 : proj < 0 ? 0.14 : sw.armRadius;
+        const dx = ctx._vWorkA.x - cx;
+        const dy = ctx._vWorkA.y - armY;
+        const dz = ctx._vWorkA.z - cz;
+        const dist = Math.hypot(dx, dy, dz);
+        const minD = segRad + barRad;
+        if (dist < minD) {
+          b.touchedCollider = true;
+          const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
+          const tanX = -Math.sin(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
+          const tanZ = -Math.cos(sw.angle) * tanSign * (proj >= 0 ? 1 : -1);
+          const nx = dist > 1e-4 ? dx / dist : tanX;
+          const ny = dist > 1e-4 ? dy / dist : 0;
+          const nz = dist > 1e-4 ? dz / dist : tanZ;
+          const pen = minD - dist;
+          const tipSpd = Math.abs(sw.angularSpeed * proj);
+          const barVx = tanX * tipSpd;
+          const barVz = tanZ * tipSpd;
+          const relInward = -((b.preVel.x - barVx) * nx + b.preVel.y * ny + (b.preVel.z - barVz) * nz);
+          recordRagdollImpact(ctx, b, relInward, nx, ny, nz, true);
+          applyWorldPushToPoint(ctx, b, ctx._rA, nx, ny, nz, pen);
+        }
       }
     }
   }
@@ -734,34 +756,47 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
 
     for (let i = 0; i < SEG_COUNT; i++) {
       const b = ctx.bodies[i];
-      const barRad = sw.armRadius + 0.03;
-      if (Math.abs(b.pos.y - armY) > barRad + b.radius + 0.05) continue;
-      const relX = b.pos.x - sw.x;
-      const relZ = b.pos.z - sw.z;
-      const proj = THREE.MathUtils.clamp(relX * armDirX + relZ * armDirZ, -0.70, sw.armLength);
-      if (Math.abs(proj) < sw.postRadius * 0.7) continue;
-      const cx = sw.x + armDirX * proj;
-      const cz = sw.z + armDirZ * proj;
-      const dist = Math.hypot(b.pos.x - cx, b.pos.y - armY, b.pos.z - cz);
-      if (dist < b.radius + barRad) {
-        const dirSign = proj >= 0 ? 1 : -1;
-        const tanSign = (sw.angularSpeed >= 0 ? 1 : -1) * dirSign;
-        const tanX = -Math.sin(sw.angle) * tanSign;
-        const tanZ = -Math.cos(sw.angle) * tanSign;
-        const tipSpd = Math.abs(sw.angularSpeed * proj);
-        const intoArm = b.vel.x * tanX + b.vel.z * tanZ;
-        recordRagdollImpact(ctx, b, tipSpd - intoArm, tanX, 0, tanZ, true);
-        if (intoArm < tipSpd * 0.92) {
-          const kick = tipSpd * 1.05 - intoArm;
-          b.vel.x += tanX * kick * 0.65;
-          b.vel.z += tanZ * kick * 0.65;
-          b.vel.y += Math.min(1.4, tipSpd * 0.16);
-          b.angVel.x += tanZ * tipSpd * 1.1;
-          b.angVel.z -= tanX * tipSpd * 1.1;
-          hitCount++;
-          avgVelX += tanX * tipSpd;
-          avgVelZ += tanZ * tipSpd;
-          if (tipSpd > maxTipSpd) maxTipSpd = tipSpd;
+      for (let pass = 0; pass <= LIMB_SWEEPER_PROBE_COUNT; pass++) {
+        const localOff = getLimbLocalEndProbe(ctx, i, pass);
+        if (pass > 0 && !localOff) continue;
+
+        if (localOff) {
+          ctx._vWorkA.copy(localOff).applyQuaternion(b.quat).add(b.pos);
+        } else {
+          ctx._vWorkA.copy(b.pos);
+        }
+
+        const segRad = pass > 0 ? b.radius * 0.85 : b.radius;
+        const barRad = sw.armRadius + 0.03;
+        if (Math.abs(ctx._vWorkA.y - armY) > barRad + segRad + 0.05) continue;
+        const relX = ctx._vWorkA.x - sw.x;
+        const relZ = ctx._vWorkA.z - sw.z;
+        const proj = THREE.MathUtils.clamp(relX * armDirX + relZ * armDirZ, -0.70, sw.armLength);
+        if (Math.abs(proj) < sw.postRadius * 0.7) continue;
+        const cx = sw.x + armDirX * proj;
+        const cz = sw.z + armDirZ * proj;
+        const dist = Math.hypot(ctx._vWorkA.x - cx, ctx._vWorkA.y - armY, ctx._vWorkA.z - cz);
+        if (dist < segRad + barRad) {
+          const dirSign = proj >= 0 ? 1 : -1;
+          const tanSign = (sw.angularSpeed >= 0 ? 1 : -1) * dirSign;
+          const tanX = -Math.sin(sw.angle) * tanSign;
+          const tanZ = -Math.cos(sw.angle) * tanSign;
+          const tipSpd = Math.abs(sw.angularSpeed * proj);
+          const intoArm = b.vel.x * tanX + b.vel.z * tanZ;
+          recordRagdollImpact(ctx, b, tipSpd - intoArm, tanX, 0, tanZ, true);
+          if (intoArm < tipSpd * 0.92) {
+            const kick = tipSpd * 1.05 - intoArm;
+            b.vel.x += tanX * kick * 0.65;
+            b.vel.z += tanZ * kick * 0.65;
+            b.vel.y += Math.min(1.4, tipSpd * 0.16);
+            b.angVel.x += tanZ * tipSpd * 1.1;
+            b.angVel.z -= tanX * tipSpd * 1.1;
+            hitCount++;
+            avgVelX += tanX * tipSpd;
+            avgVelZ += tanZ * tipSpd;
+            if (tipSpd > maxTipSpd) maxTipSpd = tipSpd;
+          }
+          break; // one impulse per segment per step
         }
       }
     }

@@ -206,156 +206,225 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     }
 
     if (!ctx.anyGroundTouched && clearance > 0.35) {
-      // GTA 5 Euphoria: mid-air flailing -> ground-proximity catchFall / BraceForImpact
-      const isFallingDown = ctx._comVel.y < -1.9;
+      // GTA 5 Euphoria: orientation- & velocity-aware mid-air flailing -> directional CatchFall / BraceForImpact
+      const fallSpd = -ctx._comVel.y;
+      const isFallingDown = fallSpd > 1.75;
       const braceBlend = isFallingDown
-        ? THREE.MathUtils.smoothstep(clearance, 2.6, 0.68)
+        ? THREE.MathUtils.smoothstep(clearance, 2.75, 0.64)
         : 0;
       const flailBlend = 1 - braceBlend;
-      const headLow = ctx.bodies[SEG.HEAD].pos.y < pel.pos.y ? 1 : 0;
+      const headLow = ctx.bodies[SEG.HEAD].pos.y < pel.pos.y - 0.06 ? 1 : 0;
 
-      const t = ctx.limpAirTime * ctx.flailFreq + ctx.flailSeed;
+      // Classify chest facing relative to world vertical: < -0.22 = facing floor (prone), > 0.22 = facing sky (supine)
+      ctx._v1.set(0, 0, 1).applyQuaternion(chest.quat);
+      const chestFwdY = ctx._v1.y;
+      const facingDown = THREE.MathUtils.clamp((-chestFwdY - 0.12) / 0.65, 0, 1);
+      const facingUp = THREE.MathUtils.clamp((chestFwdY - 0.12) / 0.65, 0, 1);
+
+      const spinBoost = THREE.MathUtils.clamp(chest.angVel.length() * 0.08, 0, 0.45);
+      const t = ctx.limpAirTime * ctx.flailFreq * (1 + spinBoost) + ctx.flailSeed;
       const waveL = Math.sin(t);
-      const waveR = Math.sin(t + Math.PI * (0.72 + ctx.writhePose * 0.36));
-      const legWave = Math.sin(t * 0.85 + 0.55);
+      const waveR = Math.sin(t + Math.PI * (0.68 + ctx.writhePose * 0.44));
+      const legWave = Math.sin(t * 0.88 + 0.52 + ctx.writhePose * 0.4);
 
-      const spinePitch = (0.42 * braceBlend - 0.14 * flailBlend) * 0.48;
-      const spineYaw = 0.18 * waveL * flailBlend * 0.48;
-      const spineRoll = 0.10 * asym * flailBlend * 0.48;
-      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spinePitch, spineYaw, spineRoll, 2.3 + 2.5 * braceBlend, 0.55, dt, 6.2);
-      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spinePitch, spineYaw, spineRoll, 2.3 + 2.5 * braceBlend, 0.55, dt, 6.2);
+      // Spine & Neck: protect skull on back-first/inverted falls; spot landing when diving face-first high up
+      const spineBracePitch = headLow
+        ? 0.55
+        : facingDown > 0.45
+        ? -0.14
+        : 0.38;
+      const spinePitch = (spineBracePitch * braceBlend - 0.14 * flailBlend) * 0.5;
+      const spineYaw = 0.22 * waveL * flailBlend * 0.5;
+      const spineRoll = 0.14 * asym * flailBlend * 0.5;
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spinePitch, spineYaw, spineRoll, 2.5 + 2.7 * braceBlend, 0.55, dt, 6.6);
+      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spinePitch, spineYaw, spineRoll, 2.5 + 2.7 * braceBlend, 0.55, dt, 6.6);
 
-      const neckPitch = ((0.68 + headLow * 0.18) * braceBlend - 0.14 * flailBlend) * 0.45;
-      const neckYaw = 0.28 * waveL * flailBlend * 0.45;
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, neckPitch, neckYaw, 0, 2.0 + 2.7 * braceBlend, 0.45, dt, 5.2);
-      applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, neckPitch, neckYaw, 0, 2.0 + 2.7 * braceBlend, 0.45, dt, 5.2);
+      const neckBracePitch = headLow
+        ? 0.82
+        : facingUp > 0.35
+        ? 0.72
+        : facingDown > 0.45
+        ? -0.22
+        : 0.48;
+      const neckPitch = (neckBracePitch * braceBlend - 0.12 * flailBlend) * 0.48;
+      const neckYaw = (0.30 * waveL * flailBlend + 0.22 * asym * facingDown * braceBlend) * 0.45;
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, neckPitch, neckYaw, 0, 2.2 + 2.9 * braceBlend, 0.48, dt, 5.6);
+      applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, neckPitch, neckYaw, 0, 2.2 + 2.9 * braceBlend, 0.48, dt, 5.6);
 
-      // Arms: wide asymmetric windmilling -> hands-out catchFall or head-shield when inverted
-      const armBraceX = headLow ? -1.48 : -1.12;
-      const elbBraceX = headLow ? -1.75 : -0.95;
+      // Arms: dynamic windmilling -> ground-aware CatchFall (reach forward prone, splay supine, shield head inverted)
+      const armBraceX = headLow
+        ? -1.58
+        : facingDown > 0.4
+        ? -1.36
+        : facingUp > 0.4
+        ? -0.82
+        : -1.14;
+      const elbBraceX = headLow
+        ? -1.84
+        : facingDown > 0.4
+        ? -0.78
+        : -1.05;
+      const armSpreadOut = facingUp > 0.4 ? 0.74 : 0.42 + ctx.writhePose * 0.16;
+
       applyJointTorqueToward(
         ctx,
         SEG.CHEST,
         SEG.L_UPPER_ARM,
-        (-0.55 + waveL * 0.88) * flailBlend + armBraceX * braceBlend,
+        (-0.58 + waveL * 0.92) * flailBlend + armBraceX * braceBlend,
         0,
-        (0.88 + waveL * 0.42) * flailBlend + (0.42 + ctx.writhePose * 0.14) * braceBlend,
-        2.5 + 2.6 * braceBlend,
-        0.48,
+        (0.92 + waveL * 0.44) * flailBlend + armSpreadOut * braceBlend,
+        2.6 + 2.8 * braceBlend,
+        0.50,
         dt,
-        6.8
+        7.2
       );
       applyJointTorqueToward(
         ctx,
         SEG.L_UPPER_ARM,
         SEG.L_FORE_ARM,
-        (-0.65 - Math.max(0, waveL) * 0.58) * flailBlend + elbBraceX * braceBlend,
+        (-0.68 - Math.max(0, waveL) * 0.56) * flailBlend + elbBraceX * braceBlend,
         0,
         0,
-        2.2 + 2.4 * braceBlend,
-        0.42,
+        2.3 + 2.5 * braceBlend,
+        0.44,
         dt,
-        5.8
+        6.0
       );
-      applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.35 * braceBlend, 0, 0, 1.1, 0.25, dt, 2.2);
+      applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
+
       applyJointTorqueToward(
         ctx,
         SEG.CHEST,
         SEG.R_UPPER_ARM,
-        (-0.55 + waveR * 0.88) * flailBlend + (armBraceX + 0.10) * braceBlend,
+        (-0.58 + waveR * 0.92) * flailBlend + (armBraceX + 0.12) * braceBlend,
         0,
-        (-0.88 - waveR * 0.42) * flailBlend - (0.42 + (1 - ctx.writhePose) * 0.14) * braceBlend,
-        2.5 + 2.6 * braceBlend,
-        0.48,
+        (-0.92 - waveR * 0.44) * flailBlend - (armSpreadOut + 0.08) * braceBlend,
+        2.6 + 2.8 * braceBlend,
+        0.50,
         dt,
-        6.8
+        7.2
       );
       applyJointTorqueToward(
         ctx,
         SEG.R_UPPER_ARM,
         SEG.R_FORE_ARM,
-        (-0.65 - Math.max(0, waveR) * 0.58) * flailBlend + (elbBraceX + 0.12) * braceBlend,
+        (-0.68 - Math.max(0, waveR) * 0.56) * flailBlend + (elbBraceX + 0.14) * braceBlend,
         0,
         0,
-        2.2 + 2.4 * braceBlend,
-        0.42,
+        2.3 + 2.5 * braceBlend,
+        0.44,
         dt,
-        5.8
+        6.0
       );
-      applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.35 * braceBlend, 0, 0, 1.1, 0.25, dt, 2.2);
+      applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
 
-      // Legs: bicycling air-kick -> bent knees ready to absorb landing
+      // Legs: staggered air-pedaling -> asymmetric shock-absorbing tuck before landing
+      const kneeTuckL = headLow ? 1.32 : 0.98 + ctx.writhePose * 0.22;
+      const kneeTuckR = headLow ? 1.18 : 0.84 + (1 - ctx.writhePose) * 0.22;
       applyJointTorqueToward(
         ctx,
         SEG.PELVIS,
         SEG.L_THIGH,
-        (-0.44 + legWave * 0.62) * flailBlend + -0.78 * braceBlend,
+        (-0.46 + legWave * 0.66) * flailBlend + -0.82 * braceBlend,
         0,
         0.18,
-        2.6 + 2.2 * braceBlend,
+        2.7 + 2.4 * braceBlend,
         0.55,
         dt,
-        7.5
+        7.8
       );
       applyJointTorqueToward(
         ctx,
         SEG.L_THIGH,
         SEG.L_SHIN,
-        (0.64 - legWave * 0.52) * flailBlend + 1.02 * braceBlend,
+        (0.66 - legWave * 0.54) * flailBlend + kneeTuckL * braceBlend,
         0,
         0,
-        2.4 + 2.2 * braceBlend,
-        0.5,
+        2.5 + 2.4 * braceBlend,
+        0.52,
         dt,
-        6.8
+        7.0
       );
-      applyJointTorqueToward(ctx, SEG.L_SHIN, SEG.L_FOOT, -0.25 * braceBlend, 0, 0, 1.2, 0.25, dt, 2.6);
+      applyJointTorqueToward(ctx, SEG.L_SHIN, SEG.L_FOOT, -0.26 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.6);
+
       applyJointTorqueToward(
         ctx,
         SEG.PELVIS,
         SEG.R_THIGH,
-        (-0.44 - legWave * 0.62) * flailBlend + -0.70 * braceBlend,
+        (-0.46 - legWave * 0.66) * flailBlend + -0.70 * braceBlend,
         0,
         -0.18,
-        2.6 + 2.2 * braceBlend,
+        2.7 + 2.4 * braceBlend,
         0.55,
         dt,
-        7.5
+        7.8
       );
       applyJointTorqueToward(
         ctx,
         SEG.R_THIGH,
         SEG.R_SHIN,
-        (0.64 + legWave * 0.52) * flailBlend + 0.92 * braceBlend,
+        (0.66 + legWave * 0.54) * flailBlend + kneeTuckR * braceBlend,
         0,
         0,
-        2.4 + 2.2 * braceBlend,
-        0.5,
+        2.5 + 2.4 * braceBlend,
+        0.52,
         dt,
-        6.8
+        7.0
       );
-      applyJointTorqueToward(ctx, SEG.R_SHIN, SEG.R_FOOT, -0.25 * braceBlend, 0, 0, 1.2, 0.25, dt, 2.6);
-    } else if (ctx.anyGroundTouched && ctx.postStunTimer > 0 && ctx.postStunTimer < 0.85) {
-      // Post-impact GTA 5 Euphoria Writhe: varied rib/head curl that smoothly releases so resting body never shakes
-      const settleDamp = THREE.MathUtils.clamp((Math.sqrt(ctx.lastMaxSpdSq) - 0.16) / 0.28, 0, 1);
-      const fade = (1 - ctx.postStunTimer / 0.85) * (0.35 + 0.65 * settleDamp);
+      applyJointTorqueToward(ctx, SEG.R_SHIN, SEG.R_FOOT, -0.26 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.6);
+    } else if (ctx.anyGroundTouched && ctx.postStunTimer > 0 && ctx.postStunTimer < 1.05) {
+      // Post-impact GTA 5 Euphoria Writhe: 3 organic shock/guard poses that smoothly release into zero-jitter rest
+      const settleDamp = THREE.MathUtils.clamp((Math.sqrt(ctx.lastMaxSpdSq) - 0.14) / 0.26, 0, 1);
+      const env = Math.sin(THREE.MathUtils.clamp(ctx.postStunTimer / 1.05, 0, 1) * Math.PI);
+      const fade = env * (0.28 + 0.72 * settleDamp);
       if (fade > 0.04) {
-        const writheOsc = Math.sin(ctx.postStunTimer * 4.0 + ctx.flailSeed);
-        const curlBias = ctx.writhePose > 0.5 ? 1 : -1;
-        const spX = (0.28 + writheOsc * 0.07) * 0.5;
-        const spY = 0.18 * asym * curlBias * 0.5;
-        const spZ = -0.07 * asym * 0.5;
-        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spX, spY, spZ, 2.1 * fade, 0.55, dt, 3.8);
-        applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spX, spY, spZ, 2.1 * fade, 0.55, dt, 3.8);
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, 0.16, (-0.22 * asym + writheOsc * 0.09) * 0.5, 0, 1.8 * fade, 0.45, dt, 3.2);
-        applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, 0.16, (-0.22 * asym + writheOsc * 0.09) * 0.5, 0, 1.8 * fade, 0.45, dt, 3.2);
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, curlBias > 0 ? -0.72 : -0.45, 0, 0.28, 1.7 * fade, 0.45, dt, 3.4);
-        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, curlBias > 0 ? -1.25 : -0.82, 0, 0, 1.7 * fade, 0.45, dt, 3.2);
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, curlBias > 0 ? -0.45 : -0.74, 0, -0.34, 1.6 * fade, 0.45, dt, 3.2);
-        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, curlBias > 0 ? -0.86 : -1.26, 0, 0, 1.6 * fade, 0.45, dt, 3.1);
-        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, curlBias > 0 ? -0.52 : -0.26, 0, 0.12, 1.8 * fade, 0.5, dt, 3.8);
-        applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, curlBias > 0 ? 0.84 : 0.42, 0, 0, 1.8 * fade, 0.5, dt, 3.8);
-        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, curlBias > 0 ? -0.28 : -0.54, 0, -0.12, 1.6 * fade, 0.5, dt, 3.5);
+        const writheOsc = Math.sin(ctx.postStunTimer * 3.6 + ctx.flailSeed);
+        const poseStyle = ctx.writhePose < 0.34 ? 0 : ctx.writhePose < 0.68 ? 1 : 2;
+        const curlBias = poseStyle === 0 ? asym : poseStyle === 1 ? 1 : -1;
+        const spX = (poseStyle === 2 ? -0.10 : 0.32 + writheOsc * 0.07) * 0.5;
+        const spY = 0.20 * asym * curlBias * 0.5;
+        const spZ = -0.09 * asym * 0.5;
+
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spX, spY, spZ, 2.2 * fade, 0.58, dt, 4.0);
+        applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spX, spY, spZ, 2.2 * fade, 0.58, dt, 4.0);
+        applyJointTorqueToward(
+          ctx,
+          SEG.CHEST,
+          SEG.NECK,
+          poseStyle === 2 ? -0.14 : 0.22,
+          (-0.26 * asym + writheOsc * 0.08) * 0.5,
+          0,
+          1.9 * fade,
+          0.48,
+          dt,
+          3.4
+        );
+        applyJointTorqueToward(
+          ctx,
+          SEG.NECK,
+          SEG.HEAD,
+          poseStyle === 2 ? -0.14 : 0.22,
+          (-0.26 * asym + writheOsc * 0.08) * 0.5,
+          0,
+          1.9 * fade,
+          0.48,
+          dt,
+          3.4
+        );
+
+        const lArmX = poseStyle === 0 ? -0.84 : poseStyle === 1 ? -0.56 : -1.02;
+        const rArmX = poseStyle === 0 ? -0.46 : poseStyle === 1 ? -0.82 : -0.58;
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, lArmX, 0, 0.32, 1.8 * fade, 0.46, dt, 3.5);
+        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, poseStyle === 0 ? -1.38 : -0.92, 0, 0, 1.8 * fade, 0.46, dt, 3.3);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, rArmX, 0, -0.34, 1.7 * fade, 0.46, dt, 3.4);
+        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, poseStyle === 1 ? -1.36 : -0.88, 0, 0, 1.7 * fade, 0.46, dt, 3.2);
+
+        const lHipX = poseStyle === 0 ? -0.68 : poseStyle === 1 ? -0.48 : -0.22;
+        const rHipX = poseStyle === 0 ? -0.38 : poseStyle === 1 ? -0.18 : -0.52;
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, lHipX, 0, 0.14, 1.9 * fade, 0.52, dt, 4.0);
+        applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, poseStyle === 0 ? 1.05 : 0.72, 0, 0, 1.9 * fade, 0.52, dt, 4.0);
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, rHipX, 0, -0.14, 1.7 * fade, 0.52, dt, 3.6);
+        applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, poseStyle === 2 ? 0.88 : 0.46, 0, 0, 1.7 * fade, 0.52, dt, 3.6);
       }
     }
     return;

@@ -235,7 +235,7 @@ export function solveHingeJoint(
   ctx._aX.copy(ctx._axisX).applyQuaternion(a.quat);
   ctx._bX.copy(ctx._axisX).applyQuaternion(b.quat);
   ctx._dTheta.crossVectors(ctx._bX, ctx._aX);
-  applyAngularPairCorrection(ctx, a, b, ctx._dTheta.x, ctx._dTheta.y, ctx._dTheta.z, 0.72);
+  applyAngularPairCorrection(ctx, a, b, ctx._dTheta.x, ctx._dTheta.y, ctx._dTheta.z, 0.68);
 
   // 2. Clamp 1-DOF flexion angle around hinge axis +X
   ctx._aX.copy(ctx._axisX).applyQuaternion(a.quat);
@@ -259,7 +259,7 @@ export function solveHingeJoint(
       ctx._aX.x * err,
       ctx._aX.y * err,
       ctx._aX.z * err,
-      0.66
+      0.62
     );
   }
 }
@@ -286,52 +286,39 @@ export function solveConeTwistJoint(
     ctx._qRel.set(-ctx._qRel.x, -ctx._qRel.y, -ctx._qRel.z, -ctx._qRel.w);
   }
 
-  // 1. Directional asymmetric swing cone in parent A local space
-  ctx._v1.copy(boneAxis).applyQuaternion(ctx._qRel); // current child axis in A local frame
-  const fwdDot = ctx._v1.z;
-  const leftDot = ctx._v1.x;
-  const alongDot = ctx._v1.dot(boneAxis);
+  // 1. True full-sphere elliptical swing cone in parent A local space (singularity-free past 90 deg)
+  ctx._v1.copy(boneAxis).applyQuaternion(ctx._qRel).normalize();
+  const alongDot = THREE.MathUtils.clamp(ctx._v1.dot(boneAxis), -1, 1);
+  const theta = Math.acos(alongDot);
+  const uFwd = ctx._v1.z;
+  const uLeft = ctx._v1.x;
+  const latLen = Math.hypot(uFwd, uLeft);
 
-  const maxSinFront = Math.sin(maxFrontRad);
-  const maxSinBack = Math.sin(maxBackRad);
-  const minLeft = sideSign > 0 ? -Math.sin(maxInRad) : sideSign < 0 ? -Math.sin(maxOutRad) : -Math.sin(maxOutRad);
-  const maxLeft = sideSign > 0 ? Math.sin(maxOutRad) : sideSign < 0 ? Math.sin(maxInRad) : Math.sin(maxOutRad);
+  if (theta > 0.015 && latLen > 1e-5) {
+    const cosPhi = uFwd / latLen;
+    const sinPhi = uLeft / latLen;
+    const fwdLimit = uFwd >= 0 ? maxFrontRad : maxBackRad;
+    const sideDir = sideSign !== 0 ? uLeft * sideSign : Math.abs(uLeft);
+    const latLimit = sideDir >= 0 ? maxOutRad : maxInRad;
+    const invR2 =
+      (cosPhi * cosPhi) / Math.max(1e-4, fwdLimit * fwdLimit) +
+      (sinPhi * sinPhi) / Math.max(1e-4, latLimit * latLimit);
+    const allowedTheta = Math.min(2.75, 1 / Math.sqrt(Math.max(1e-6, invR2)));
 
-  let clampedFwd = THREE.MathUtils.clamp(fwdDot, -maxSinBack, maxSinFront);
-  let clampedLeft = THREE.MathUtils.clamp(leftDot, minLeft, maxLeft);
+    if (theta > allowedTheta + 0.012) {
+      const alongSign = boneAxis.y >= 0 ? 1 : -1;
+      const latSin = Math.sin(allowedTheta);
+      ctx._v2
+        .set(sinPhi * latSin, Math.cos(allowedTheta) * alongSign, cosPhi * latSin)
+        .normalize();
 
-  const latSq = clampedFwd * clampedFwd + clampedLeft * clampedLeft;
-  const maxAngle = Math.max(maxFrontRad, maxBackRad, maxOutRad, maxInRad);
-  const minAlong = Math.cos(maxAngle);
-
-  if (latSq > 0.99 || alongDot < minAlong) {
-    const maxLat = Math.sqrt(Math.max(0.001, 1 - minAlong * minAlong));
-    if (latSq > maxLat * maxLat) {
-      const s = maxLat / Math.sqrt(latSq);
-      clampedFwd *= s;
-      clampedLeft *= s;
-    }
-  }
-
-  const clampedAlongMag = Math.sqrt(Math.max(0, 1 - clampedFwd * clampedFwd - clampedLeft * clampedLeft));
-  const signedAlong =
-    alongDot < minAlong
-      ? minAlong
-      : alongDot >= 0
-      ? clampedAlongMag
-      : Math.max(minAlong, -clampedAlongMag);
-
-  ctx._v2
-    .set(clampedLeft, boneAxis.y >= 0 ? signedAlong : -signedAlong, clampedFwd)
-    .normalize();
-
-  if (ctx._v1.distanceToSquared(ctx._v2) > 4e-4) {
-    ctx._v3.crossVectors(ctx._v1, ctx._v2);
-    const sinA = ctx._v3.length();
-    if (sinA > 1e-4) {
-      const ang = Math.atan2(sinA, THREE.MathUtils.clamp(ctx._v1.dot(ctx._v2), -1, 1));
-      ctx._v3.multiplyScalar(ang / sinA).applyQuaternion(a.quat);
-      applyAngularPairCorrection(ctx, a, b, ctx._v3.x, ctx._v3.y, ctx._v3.z, 0.56);
+      ctx._v3.crossVectors(ctx._v1, ctx._v2);
+      const sinA = ctx._v3.length();
+      if (sinA > 1e-5) {
+        const ang = Math.atan2(sinA, THREE.MathUtils.clamp(ctx._v1.dot(ctx._v2), -1, 1));
+        ctx._v3.multiplyScalar(ang / sinA).applyQuaternion(a.quat);
+        applyAngularPairCorrection(ctx, a, b, ctx._v3.x, ctx._v3.y, ctx._v3.z, 0.62);
+      }
     }
   }
 
@@ -346,14 +333,17 @@ export function solveConeTwistJoint(
   const tLen = ctx._qTwist.length();
   if (tLen > 1e-5) {
     ctx._qTwist.normalize();
+    if (ctx._qTwist.w < 0) {
+      ctx._qTwist.set(-ctx._qTwist.x, -ctx._qTwist.y, -ctx._qTwist.z, -ctx._qTwist.w);
+    }
     const tProj =
       ctx._qTwist.x * boneAxis.x + ctx._qTwist.y * boneAxis.y + ctx._qTwist.z * boneAxis.z;
     const twist = 2 * Math.atan2(tProj, THREE.MathUtils.clamp(ctx._qTwist.w, -1, 1));
-    if (twist < minTwist - 0.018 || twist > maxTwist + 0.018) {
+    if (twist < minTwist - 0.015 || twist > maxTwist + 0.015) {
       const target = THREE.MathUtils.clamp(twist, minTwist, maxTwist);
       const err = target - twist;
       ctx._v4.copy(boneAxis).applyQuaternion(b.quat).multiplyScalar(err);
-      applyAngularPairCorrection(ctx, a, b, ctx._v4.x, ctx._v4.y, ctx._v4.z, 0.54);
+      applyAngularPairCorrection(ctx, a, b, ctx._v4.x, ctx._v4.y, ctx._v4.z, 0.56);
     }
   }
 }
@@ -381,7 +371,7 @@ export function solveSelfCollisions(ctx: RagdollInternalContext): void {
       ctx._cB.crossVectors(ctx._rB, ctx._dp);
       const wA = a.invMass + ctx._cA.lengthSq() * a.invInertia;
       const wB = b.invMass + ctx._cB.lengthSq() * b.invInertia;
-      const corr = (pen * 0.34) / (wA + wB);
+      const corr = (pen * 0.36) / (wA + wB);
       a.pos.addScaledVector(ctx._dp, -corr * a.invMass);
       b.pos.addScaledVector(ctx._dp, corr * b.invMass);
     }
@@ -391,17 +381,34 @@ export function solveSelfCollisions(ctx: RagdollInternalContext): void {
   pushApart(SEG.L_SHIN, ctx._vecShinBot, SEG.R_SHIN, ctx._vecShinBot, 0.125);
   pushApart(SEG.L_FOOT, ctx._ptZero, SEG.R_FOOT, ctx._ptZero, 0.12);
 
-  // Keep forearms and hands from clipping deep into chest/pelvis without fighting resting ground poses
+  // Keep forearms, hands, and shins from clipping through torso, skull, or each other
+  pushApart(SEG.HEAD, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.135);
+  pushApart(SEG.HEAD, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.135);
+  pushApart(SEG.HEAD, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.128);
+  pushApart(SEG.HEAD, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.128);
+  pushApart(SEG.L_FORE_ARM, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.095);
+  pushApart(SEG.L_HAND, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.085);
+
   pushApart(SEG.CHEST, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.155);
   pushApart(SEG.CHEST, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.155);
   pushApart(SEG.CHEST, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.16);
   pushApart(SEG.CHEST, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.16);
+  pushApart(SEG.CHEST, ctx._ptZero, SEG.L_SHIN, ctx._ptZero, 0.165);
+  pushApart(SEG.CHEST, ctx._ptZero, SEG.R_SHIN, ctx._ptZero, 0.165);
+
   pushApart(SEG.SPINE, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.155);
   pushApart(SEG.SPINE, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.155);
   pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.15);
   pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.15);
   pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.145);
   pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.145);
+  pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_SHIN, ctx._ptZero, 0.145);
+  pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_SHIN, ctx._ptZero, 0.145);
+
+  pushApart(SEG.L_THIGH, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.115);
+  pushApart(SEG.L_THIGH, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.115);
+  pushApart(SEG.R_THIGH, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.115);
+  pushApart(SEG.R_THIGH, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.115);
 }
 
 function solveAllBallJoints(ctx: RagdollInternalContext): void {
@@ -431,24 +438,24 @@ export function solveXPBDConstraints(
   ctx: RagdollInternalContext,
   solveWorldContacts: (ctx: RagdollInternalContext) => void
 ): void {
-  const iterations = 6;
+  const iterations = 8;
   for (let it = 0; it < iterations; it++) {
     // 1. Exact ball-and-socket pivot constraints across all 16 joints
     solveAllBallJoints(ctx);
 
     // 2. Anatomical angular joint limits
-    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.SPINE, ctx._axisUp, 0.42, 0.25, 0.30, 0.30, 0, -0.26, 0.26);
-    solveConeTwistJoint(ctx, SEG.SPINE, SEG.CHEST, ctx._axisUp, 0.42, 0.25, 0.32, 0.32, 0, -0.28, 0.28);
-    solveConeTwistJoint(ctx, SEG.CHEST, SEG.NECK, ctx._axisUp, 0.42, 0.34, 0.36, 0.36, 0, -0.38, 0.38);
-    solveConeTwistJoint(ctx, SEG.NECK, SEG.HEAD, ctx._axisUp, 0.46, 0.38, 0.38, 0.38, 0, -0.45, 0.45);
+    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.SPINE, ctx._axisUp, 0.44, 0.26, 0.32, 0.32, 0, -0.28, 0.28);
+    solveConeTwistJoint(ctx, SEG.SPINE, SEG.CHEST, ctx._axisUp, 0.44, 0.26, 0.34, 0.34, 0, -0.30, 0.30);
+    solveConeTwistJoint(ctx, SEG.CHEST, SEG.NECK, ctx._axisUp, 0.44, 0.36, 0.38, 0.38, 0, -0.40, 0.40);
+    solveConeTwistJoint(ctx, SEG.NECK, SEG.HEAD, ctx._axisUp, 0.48, 0.40, 0.40, 0.40, 0, -0.48, 0.48);
 
-    solveConeTwistJoint(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._axisDown, 1.85, 1.05, 2.05, 0.9, 1, -1.05, 1.05);
-    solveConeTwistJoint(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._axisDown, 1.85, 1.05, 2.05, 0.9, -1, -1.05, 1.05);
+    solveConeTwistJoint(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._axisDown, 1.95, 1.10, 2.15, 0.85, 1, -1.05, 1.05);
+    solveConeTwistJoint(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._axisDown, 1.95, 1.10, 2.15, 0.85, -1, -1.05, 1.05);
     solveConeTwistJoint(ctx, SEG.L_FORE_ARM, SEG.L_HAND, ctx._axisDown, 1.0, 0.9, 0.42, 0.42, 1, -0.52, 0.52);
     solveConeTwistJoint(ctx, SEG.R_FORE_ARM, SEG.R_HAND, ctx._axisDown, 1.0, 0.9, 0.42, 0.42, -1, -0.52, 0.52);
 
-    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.L_THIGH, ctx._axisDown, 1.9, 0.48, 0.88, 0.3, 1, -0.45, 0.45);
-    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.R_THIGH, ctx._axisDown, 1.9, 0.48, 0.88, 0.3, -1, -0.45, 0.45);
+    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.L_THIGH, ctx._axisDown, 1.92, 0.50, 0.92, 0.32, 1, -0.45, 0.45);
+    solveConeTwistJoint(ctx, SEG.PELVIS, SEG.R_THIGH, ctx._axisDown, 1.92, 0.50, 0.92, 0.32, -1, -0.45, 0.45);
     solveConeTwistJoint(ctx, SEG.L_SHIN, SEG.L_FOOT, ctx._axisDown, 0.62, 0.82, 0.38, 0.38, 1, -0.34, 0.34);
     solveConeTwistJoint(ctx, SEG.R_SHIN, SEG.R_FOOT, ctx._axisDown, 0.62, 0.82, 0.38, 0.38, -1, -0.34, 0.34);
 
@@ -465,10 +472,9 @@ export function solveXPBDConstraints(
     solveWorldContacts(ctx);
   }
 
-  // Final world-contact pass followed by ball-joint pass and two world-contact sweeps for zero clipping
+  // Final world-contact and joint reconciliation pass for crisp zero-clipping contact
   solveWorldContacts(ctx);
   solveAllBallJoints(ctx);
-  solveWorldContacts(ctx);
   solveWorldContacts(ctx);
 }
 
@@ -532,21 +538,25 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
       b.angVel.multiplyScalar(dragAng);
 
       // Sleep settle threshold eliminates micro-jitter on floor/stairs
-      if (b.vel.lengthSq() < 0.095 && b.angVel.lengthSq() < 0.55) {
-        b.vel.multiplyScalar(0.50);
-        b.angVel.multiplyScalar(0.50);
-        if (b.vel.lengthSq() < 0.0025) b.vel.set(0, Math.min(0, b.vel.y), 0);
-        if (b.angVel.lengthSq() < 0.012) b.angVel.set(0, 0, 0);
+      if (b.vel.lengthSq() < 0.14 && b.angVel.lengthSq() < 0.70) {
+        const settleFactor = ctx.limpSettleTimer > 0.12 ? 0.36 : 0.48;
+        b.vel.multiplyScalar(settleFactor);
+        b.angVel.multiplyScalar(settleFactor);
+        if (b.vel.lengthSq() < 0.004) b.vel.set(0, Math.min(0, b.vel.y), 0);
+        if (b.angVel.lengthSq() < 0.016) b.angVel.set(0, 0, 0);
       }
     } else if (b.touchedCollider) {
       // Prevent stair risers, steps, or box edges from inventing upward launch velocities
-      const maxUp = Math.max(b.preVel.y, 0.04);
+      const maxUp = Math.max(b.preVel.y, 0.02);
       if (b.vel.y > maxUp) {
         b.vel.y = maxUp;
       }
-      if (b.vel.lengthSq() < 0.06 && b.angVel.lengthSq() < 0.4) {
-        b.vel.multiplyScalar(0.58);
-        b.angVel.multiplyScalar(0.58);
+      const colDrag = Math.exp(-3.2 * dt);
+      b.vel.x *= colDrag;
+      b.vel.z *= colDrag;
+      if (b.vel.lengthSq() < 0.08 && b.angVel.lengthSq() < 0.5) {
+        b.vel.multiplyScalar(0.52);
+        b.angVel.multiplyScalar(0.52);
       }
     } else if (ctx.mode !== 'ACTIVE_STAND') {
       // Prevent XPBD constraint pull from cascading upward velocity when limbs touch stairs/ground

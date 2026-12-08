@@ -44,9 +44,14 @@ export function beginGetUp(ctx: RagdollInternalContext): void {
   const pel = ctx.bodies[SEG.PELVIS];
   const ch = ctx.bodies[SEG.CHEST];
 
-  // Evaluate prone vs. supine and which side shoulder is raised
+  // Evaluate prone vs. supine (including side-lying tie-break via pelvis) and which shoulder is raised
   ctx._v1.set(0, 0, 1).applyQuaternion(ch.quat); // chest forward normal
-  ctx.getUpSupine = ctx._v1.y > 0.06;
+  if (Math.abs(ctx._v1.y) > 0.18) {
+    ctx.getUpSupine = ctx._v1.y > 0;
+  } else {
+    ctx._vWorkA.set(0, 0, 1).applyQuaternion(pel.quat);
+    ctx.getUpSupine = ctx._v1.y + ctx._vWorkA.y * 0.65 >= 0;
+  }
 
   ctx._v2.set(1, 0, 0).applyQuaternion(ch.quat); // chest left vector
   ctx.getUpRollSide = ctx._v2.y >= 0 ? 1 : -1;
@@ -408,7 +413,11 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
     probeMin(SEG.CHEST, ctx._ptChestTop, 0.138);
   }
 
-  const floorY = sampleLocalGround(ctx, pelX, pelZ, ctx.getUpFloorY + 0.45, 0.35);
+  const pelFloorY = sampleLocalGround(ctx, pelX, pelZ, ctx.getUpFloorY + 0.45, 0.35);
+  const footProbeX = THREE.MathUtils.clamp(pelX + Math.sin(ctx.currentYaw) * 0.22, -44, 44);
+  const footProbeZ = THREE.MathUtils.clamp(pelZ + Math.cos(ctx.currentYaw) * 0.22, -44, 44);
+  const footFloorY = sampleLocalGround(ctx, footProbeX, footProbeZ, ctx.getUpFloorY + 0.45, 0.35);
+  const floorY = clampedP > 0.5 ? Math.max(pelFloorY, footFloorY) : pelFloorY;
   const shiftY = floorY - minContactY;
   for (let i = 0; i < SEG_COUNT; i++) {
     ctx.getUpTargetPos[i].y += shiftY;
@@ -460,9 +469,9 @@ export function stepGetUpMode(
     }
   }
 
-  const startFade = 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.34);
-  const animGuide = THREE.MathUtils.smoothstep(p, 0.02, 0.76);
-  const baseFollowRate = THREE.MathUtils.lerp(0.18, 1.0, animGuide);
+  const startFade = 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.36);
+  const animGuide = THREE.MathUtils.smoothstep(p, 0.04, 0.78);
+  const baseFollowRate = THREE.MathUtils.lerp(0.11, 1.0, animGuide);
   const staggerCap =
     ctx.standStaggerTimer > 0
       ? THREE.MathUtils.lerp(0.32, 0.78, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))

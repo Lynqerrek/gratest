@@ -99,7 +99,8 @@ export class CollisionResolver {
     prevX = pos.x,
     prevZ = pos.z,
     trackAirBang = false,
-    preAirVy = vel.y
+    preAirVy = vel.y,
+    climbRejectedForRagdoll = false
   ): void {
     const radius = PHYSICS_CONSTANTS.PLAYER_RADIUS;
     const rSq = radius * radius;
@@ -161,8 +162,20 @@ export class CollisionResolver {
                   : 'WALL_SLAM';
               }
               const isLowRailOrCrate = relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
-              const minAirBangSpd = isLowRailOrCrate ? 1.55 : isUpperBeam ? 1.65 : 3.25;
-              const minAirBangDot = isLowRailOrCrate ? -0.22 : isUpperBeam ? -0.25 : -0.48;
+              const minAirBangSpd = climbRejectedForRagdoll
+                ? 1.45
+                : isLowRailOrCrate
+                ? 1.55
+                : isUpperBeam
+                ? 1.65
+                : 3.1;
+              const minAirBangDot = climbRejectedForRagdoll
+                ? -0.18
+                : isLowRailOrCrate
+                ? -0.22
+                : isUpperBeam
+                ? -0.25
+                : -0.45;
               if (
                 trackAirBang &&
                 !box.isStairStep &&
@@ -253,8 +266,20 @@ export class CollisionResolver {
                   : 'WALL_SLAM';
               }
               const isLowRailOrCrate = relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
-              const minAirBangSpd = isLowRailOrCrate ? 1.55 : isUpperBeam ? 1.65 : 3.25;
-              const minAirBangDot = isLowRailOrCrate ? -0.22 : isUpperBeam ? -0.25 : -0.48;
+              const minAirBangSpd = climbRejectedForRagdoll
+                ? 1.45
+                : isLowRailOrCrate
+                ? 1.55
+                : isUpperBeam
+                ? 1.65
+                : 3.1;
+              const minAirBangDot = climbRejectedForRagdoll
+                ? -0.18
+                : isLowRailOrCrate
+                ? -0.22
+                : isUpperBeam
+                ? -0.25
+                : -0.45;
               if (
                 trackAirBang &&
                 !box.isStairStep &&

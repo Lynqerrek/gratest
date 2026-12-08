@@ -5,7 +5,7 @@ import { getPhysiqueModifiers } from '../physique';
 import { AnimRuntimeState } from '../playerAnims';
 import { ClimbMode, ControllerSettings, WorldBoxCollider } from '../types';
 import { StaminaSprintController } from './staminaSprint';
-import { ClimbPlan, MovementRuntimeState, MovementStepContext } from './types';
+import { ClimbPlan, MAX_STAMINA, MovementRuntimeState, MovementStepContext } from './types';
 
 const {
   PLAYER_RADIUS,
@@ -15,9 +15,14 @@ const {
   GRAVITY,
 } = PHYSICS_CONSTANTS;
 
+export interface ClimbOrRagdollEvaluation {
+  plan: ClimbPlan | null;
+  ragdollPreferred: boolean;
+}
+
 /**
  * Handles CTaskSimpleClimb ledge detection, thin-wall vaulting, stair-style LOW step-up,
- * TALL ledge hoisting, and C1-smooth Catmull-Rom climb trajectory evaluation.
+ * TALL ledge hoisting, multi-factor climb-vs-ragdoll arbitration, and C1-smooth Catmull-Rom climb evaluation.
  */
 export class ClimbController {
   private readonly staminaSprint: StaminaSprintController;
@@ -32,6 +37,23 @@ export class ClimbController {
     fromAir: boolean,
     settings: ControllerSettings
   ): ClimbPlan | null {
+    return this.evaluateClimbCandidate(state, physics, fromAir, settings).plan;
+  }
+
+  public evaluateAirClimbOrRagdoll(
+    state: MovementRuntimeState,
+    physics: PhysicsEngine,
+    settings: ControllerSettings
+  ): ClimbOrRagdollEvaluation {
+    return this.evaluateClimbCandidate(state, physics, true, settings);
+  }
+
+  private evaluateClimbCandidate(
+    state: MovementRuntimeState,
+    physics: PhysicsEngine,
+    fromAir: boolean,
+    settings: ControllerSettings
+  ): ClimbOrRagdollEvaluation {
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
     const probeDist = fromAir ? PLAYER_RADIUS + 0.44 : PLAYER_RADIUS + 0.42;
@@ -43,6 +65,11 @@ export class ClimbController {
 
     for (const box of physics.world.colliders) {
       if (!box.climbable) continue;
+      // Overhead clothesline beams / lintels must bonk instead of magnet-climbing
+      if (box.minY >= state.pos.y + 0.84 && box.maxY - box.minY <= 0.78) {
+        continue;
+      }
+
       // Never climb or vault onto a platform the player is already standing on or above
       const alreadyOnBoxXZ =
         state.pos.x >= box.minX - (SUPPORT_RADIUS + 0.08) &&
@@ -72,7 +99,9 @@ export class ClimbController {
       }
     }
 
-    if (!best) return null;
+    if (!best) {
+      return { plan: null, ragdollPreferred: false };
+    }
 
     const edgeX = THREE.MathUtils.clamp(state.pos.x, best.minX, best.maxX);
     const edgeZ = THREE.MathUtils.clamp(state.pos.z, best.minZ, best.maxZ);
@@ -87,14 +116,16 @@ export class ClimbController {
       inZ = fwdZ;
     }
 
-    if (inX * fwdX + inZ * fwdZ < 0.25) {
-      return null;
+    const facingDot = inX * fwdX + inZ * fwdZ;
+    if (facingDot < 0.25) {
+      return { plan: null, ragdollPreferred: fromAir };
     }
 
     const targetYaw = Math.atan2(inX, inZ);
     const relTop = best.maxY - state.pos.y;
 
-    const statSpeed = getPhysiqueModifiers(settings.muscle, settings.fat).climbSpeedMult;
+    const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
+    const statSpeed = phys.climbSpeedMult;
 
     // Only narrow walls/fences (thickness <= 0.65m along approach axis) can trigger cross-over VAULT
     const boxSizeX = best.maxX - best.minX;
@@ -108,6 +139,134 @@ export class ClimbController {
         farProbeX > best.maxX ||
         farProbeZ < best.minZ ||
         farProbeZ > best.maxZ);
+
+    // === Multi-Factor Climb vs. Ragdoll Arbitration ===
+    const horizSpd = Math.hypot(state.vel.x, state.vel.z);
+    const inwardHoriz = state.vel.x * inX + state.vel.z * inZ;
+    const glancingRatio = horizSpd > 0.35 ? inwardHoriz / horizSpd : 1.0;
+    const staminaRatio = settings.infiniteStamina
+      ? 1.0
+      : THREE.MathUtils.clamp(state.stamina / MAX_STAMINA, 0, 1);
+    const healthRatio = THREE.MathUtils.clamp(state.health / Math.max(1, state.maxHealth), 0, 1);
+    const bodyAgility = THREE.MathUtils.clamp(
+      (phys.climbSpeedMult - 0.85) * 2.2 + (settings.muscle - settings.fat) / 140,
+      -0.65,
+      0.85
+    );
+
+    if (fromAir) {
+      // Hard physical disqualifiers where grabbing a ledge is unrealistic or dangerous
+      if (state.movingBackward || facingDot < 0.42) {
+        return { plan: null, ragdollPreferred: true };
+      }
+      if (state.vel.y <= -6.2) {
+        return { plan: null, ragdollPreferred: true };
+      }
+      if (relTop < 0.36 && inwardHoriz > 2.1) {
+        return { plan: null, ragdollPreferred: true };
+      }
+      if (!state.hasActiveMoveInput && inwardHoriz > 3.1) {
+        return { plan: null, ragdollPreferred: true };
+      }
+      if (relTop > 1.42 && inwardHoriz > 5.45 && !isThinObstacle) {
+        return { plan: null, ragdollPreferred: true };
+      }
+
+      // Weighted multi-factor comparison: Climb Affinity vs. Ragdoll Risk
+      let climbScore = 0;
+      let ragdollScore = 0;
+
+      // 1. Ledge height relative to body (waist/chest sweet spot vs shin clip vs high reach)
+      if (relTop >= 0.50 && relTop <= 1.36) {
+        climbScore += 2.1;
+      } else if (relTop > 1.36 && relTop <= 1.62) {
+        climbScore += 0.9;
+        ragdollScore += 0.55;
+      } else if (relTop > 1.62) {
+        ragdollScore += 1.45;
+      } else if (relTop < 0.50) {
+        ragdollScore += (0.50 - relTop) * 8.5;
+      }
+
+      // 2. Horizontal slam speed & inward normal energy
+      if (inwardHoriz <= 3.6) {
+        climbScore += 1.5;
+      } else if (inwardHoriz > 4.4) {
+        ragdollScore += (inwardHoriz - 4.4) * 1.45;
+      }
+
+      // 3. Thin fence/hurdle vs solid block behavior at speed
+      if (isThinObstacle) {
+        if (relTop >= 0.62 && relTop <= 1.25 && inwardHoriz <= 5.25 && facingDot > 0.72) {
+          climbScore += 1.25; // clean parkour vault window
+        } else if (relTop < 0.78 && inwardHoriz > 3.9) {
+          ragdollScore += 1.65; // clipped hurdle at speed -> trip over!
+        }
+      }
+
+      // 4. Vertical velocity & airtime trajectory
+      if (state.vel.y >= -1.6) {
+        climbScore += 1.25;
+      } else if (state.vel.y < -2.8) {
+        ragdollScore += (-state.vel.y - 2.8) * 1.15;
+      }
+      if (state.jumpedIntoAir && state.airborneTime < 0.44) {
+        climbScore += 0.85;
+      } else if (state.airborneTime > 0.72) {
+        ragdollScore += (state.airborneTime - 0.72) * 2.2;
+      }
+
+      // 5. Approach angle & alignment (glancing side impacts knock player off-axis)
+      climbScore += THREE.MathUtils.clamp((facingDot - 0.55) * 2.4, -1.2, 1.1);
+      if (glancingRatio < 0.62 && horizSpd > 3.2) {
+        ragdollScore += (0.62 - glancingRatio) * 3.8;
+      }
+
+      // 6. Sprint momentum, stamina, health, and physique
+      if (state.sprintMeter > 5.0 && inwardHoriz > 4.6) {
+        ragdollScore += 1.15;
+      }
+      if (state.exhaustedTimer > 0) {
+        ragdollScore += 1.95;
+      } else if (staminaRatio < 0.22) {
+        ragdollScore += (0.22 - staminaRatio) * 5.0;
+      } else {
+        climbScore += 0.55 * staminaRatio;
+      }
+      if (healthRatio < 0.38 || state.recentDamage > 10) {
+        ragdollScore += 0.95;
+      }
+      climbScore += bodyAgility;
+
+      // 7. Landing clearance check: if thin obstacle drops too far (> 2.4m) on far side, hesitate/fail fast vaults
+      if (isThinObstacle) {
+        const farFloor = physics.getFloorHeightUnder(
+          edgeX + inX * 0.9,
+          edgeZ + inZ * 0.9,
+          best.maxY,
+          STEP_UP_MAX_GROUNDED
+        );
+        const dropH = best.maxY - farFloor.y;
+        if (dropH > 2.4) {
+          ragdollScore += 1.4;
+        }
+      }
+
+      if (ragdollScore > climbScore) {
+        return { plan: null, ragdollPreferred: true };
+      }
+    } else {
+      // Grounded climb check: reject only if tap-sprinting headfirst into a shin-level thin hurdle while exhausted/off-axis
+      if (
+        isThinObstacle &&
+        relTop < 0.75 &&
+        state.sprintMeter > 5.3 &&
+        inwardHoriz > 5.05 &&
+        (state.exhaustedTimer > 0 || glancingRatio < 0.65)
+      ) {
+        return { plan: null, ragdollPreferred: false };
+      }
+    }
 
     const tanX = inZ;
     const tanZ = -inX;
@@ -168,19 +327,22 @@ export class ClimbController {
         );
         const endPos = new THREE.Vector3(landX, farFloor.y, landZ);
         return {
-          box: best,
-          mode: isLowVault ? 'VAULT_LOW' : 'VAULT',
-          fromAir,
-          duration: (isLowVault ? (fromAir ? 0.58 : 0.68) : fromAir ? 0.86 : 0.98) / statSpeed,
-          targetYaw,
-          startPos: state.pos.clone(),
-          hangPos,
-          edgePos,
-          endPos,
-          leftHandWorld,
-          rightHandWorld,
-          ledgeTopY: best.maxY,
-          startFloorY: startFloor,
+          plan: {
+            box: best,
+            mode: isLowVault ? 'VAULT_LOW' : 'VAULT',
+            fromAir,
+            duration: (isLowVault ? (fromAir ? 0.58 : 0.68) : fromAir ? 0.86 : 0.98) / statSpeed,
+            targetYaw,
+            startPos: state.pos.clone(),
+            hangPos,
+            edgePos,
+            endPos,
+            leftHandWorld,
+            rightHandWorld,
+            ledgeTopY: best.maxY,
+            startFloorY: startFloor,
+          },
+          ragdollPreferred: false,
         };
       }
     }
@@ -236,19 +398,22 @@ export class ClimbController {
     const endPos = new THREE.Vector3(endX, best.maxY, endZ);
 
     return {
-      box: best,
-      mode,
-      fromAir,
-      duration: baseDuration / statSpeed,
-      targetYaw,
-      startPos: state.pos.clone(),
-      hangPos,
-      edgePos,
-      endPos,
-      leftHandWorld,
-      rightHandWorld,
-      ledgeTopY: best.maxY,
-      startFloorY: startFloor,
+      plan: {
+        box: best,
+        mode,
+        fromAir,
+        duration: baseDuration / statSpeed,
+        targetYaw,
+        startPos: state.pos.clone(),
+        hangPos,
+        edgePos,
+        endPos,
+        leftHandWorld,
+        rightHandWorld,
+        ledgeTopY: best.maxY,
+        startFloorY: startFloor,
+      },
+      ragdollPreferred: false,
     };
   }
 

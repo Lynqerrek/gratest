@@ -169,6 +169,7 @@ export interface CharacterSweepParams {
   preImpactSprintMeter: number;
   jumpedIntoAir?: boolean;
   airborneTime?: number;
+  climbRejectedForRagdoll?: boolean;
 }
 
 export interface CharacterSweepResult {

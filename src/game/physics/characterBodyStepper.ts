@@ -230,7 +230,8 @@ export class CharacterBodyStepper {
         preX,
         preZ,
         airBangEligible,
-        preAirVy
+        preAirVy,
+        Boolean(params.climbRejectedForRagdoll)
       );
 
       // If horizontal collision pushed a falling player off a wall/trunk edge into open air, restore downward fall speed

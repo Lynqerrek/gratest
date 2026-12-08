@@ -707,13 +707,15 @@ export class MovementEngine implements MovementRuntimeState {
       return;
     }
 
-    // Mid-air jumped ledge catch (distinct airborne climb/vault variation)
-    if (!this.grounded && dir.hasMoveInput && this.vel.y > -5.5 && this.vel.y < 6.5) {
-      const climbPlan = this.climb.tryFindClimbableLedge(this, this.physics, true, ctx.settings);
-      if (climbPlan && climbPlan.ledgeTopY - this.pos.y <= 1.75) {
-        this.climb.startClimb(this, climbPlan, ctx.animRuntime);
+    // Mid-air jumped ledge catch vs ragdoll impact arbitration
+    let climbRejectedForRagdoll = false;
+    if (!this.grounded && this.vel.y > -7.2 && this.vel.y < 6.5) {
+      const climbEval = this.climb.evaluateAirClimbOrRagdoll(this, this.physics, ctx.settings);
+      if (climbEval.plan && dir.hasMoveInput && climbEval.plan.ledgeTopY - this.pos.y <= 1.75) {
+        this.climb.startClimb(this, climbEval.plan, ctx.animRuntime);
         return;
       }
+      climbRejectedForRagdoll = climbEval.ragdollPreferred;
     }
 
     // 7. Move Blend Ratio & Speed
@@ -794,6 +796,7 @@ export class MovementEngine implements MovementRuntimeState {
         preImpactSprintMeter,
         jumpedIntoAir: this.jumpedIntoAir,
         airborneTime: this.airborneTime,
+        climbRejectedForRagdoll,
       },
       dt
     );

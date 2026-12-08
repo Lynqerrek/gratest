@@ -543,7 +543,7 @@ export class ActiveHumanoidRagdoll {
       return;
     }
 
-    const subSteps = 3;
+    const subSteps = 4;
     const subDt = safeDt / subSteps;
     for (let s = 0; s < subSteps; s++) {
       applyForcesAndDamping(ctx, subDt);
