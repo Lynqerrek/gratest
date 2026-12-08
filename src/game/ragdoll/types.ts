@@ -15,7 +15,10 @@ export type LimpEntryStyle =
   | 'WALL_SLAM'
   | 'DIVE_TACKLE'
   | 'LOW_TRIP'
-  | 'UPPER_BONK';
+  | 'UPPER_BONK'
+  | 'SWEEPER_HIT';
+
+export type StairRampVolume = NonNullable<WorldBoxCollider['stairRamp']>;
 
 export const RAGDOLL_RECOVER_DURATION = 1.95;
 
@@ -49,32 +52,53 @@ export interface RigidSegment {
 
 export const SEG = {
   PELVIS: 0,
-  CHEST: 1,
-  HEAD: 2,
-  L_UPPER_ARM: 3,
-  L_FORE_ARM: 4,
-  R_UPPER_ARM: 5,
-  R_FORE_ARM: 6,
-  L_THIGH: 7,
-  L_SHIN: 8,
-  R_THIGH: 9,
-  R_SHIN: 10,
+  SPINE: 1,
+  CHEST: 2,
+  NECK: 3,
+  HEAD: 4,
+  L_UPPER_ARM: 5,
+  L_FORE_ARM: 6,
+  L_HAND: 7,
+  R_UPPER_ARM: 8,
+  R_FORE_ARM: 9,
+  R_HAND: 10,
+  L_THIGH: 11,
+  L_SHIN: 12,
+  L_FOOT: 13,
+  R_THIGH: 14,
+  R_SHIN: 15,
+  R_FOOT: 16,
 } as const;
 
-export const SEG_COUNT = 11;
+export const SEG_COUNT = 17;
 
 export const BONE_DIM = {
+  PELVIS_SPINE: 0.095,
+  SPINE_CHEST: 0.22,
   PELVIS_CHEST: 0.315,
+  SPINE_COM_Y: 0.11, // Spine rigid-body COM sits +0.11m above Spine bone (midway to Chest)
   CHEST_COM_Y: 0.11, // Chest rigid-body COM sits +0.11m above Chest bone
-  PELVIS_TO_LUMBAR_Y: 0.155,
-  CHEST_TO_LUMBAR_Y: -0.27, // 0.155 + 0.270 = 0.425 = PELVIS_CHEST + CHEST_COM_Y
-  CHEST_TO_NECK_Y: 0.154, // Neck is +0.264 above Chest bone -> +0.154 above Chest COM
-  HEAD_TO_NECK_Y: -0.195, // Skull COM is +0.107 above Head bone (+0.088 above Neck)
+  CHEST_NECK: 0.264,
+  NECK_HEAD: 0.088,
+  NECK_COM_Y: 0.044, // Neck rigid-body COM sits +0.044m above Neck bone (midway to Head)
+  HEAD_COM_Y: 0.107, // Skull COM sits +0.107m above Head bone
+  PELVIS_TO_LUMBAR_Y: 0.095,
+  SPINE_TO_LUMBAR_Y: -0.11,
+  SPINE_TO_THORAX_Y: 0.11,
+  CHEST_TO_THORAX_Y: -0.11,
+  CHEST_TO_LOWER_NECK_Y: 0.154, // 0.264 - 0.11
+  NECK_TO_LOWER_NECK_Y: -0.044,
+  NECK_TO_UPPER_NECK_Y: 0.044, // 0.088 - 0.044
+  HEAD_TO_UPPER_NECK_Y: -0.107,
   UPPER_ARM: 0.265,
   FORE_ARM: 0.245,
+  HAND_LEN: 0.09,
+  HAND_COM_Y: -0.045,
   THIGH: 0.415,
   SHIN: 0.395,
-  SOLE_HEIGHT: 0.075,
+  FOOT_COM_Y: -0.032,
+  FOOT_COM_Z: 0.055,
+  SOLE_HEIGHT: 0.078,
 } as const;
 
 export const GRAVITY = 20.0;
@@ -114,6 +138,7 @@ export interface PlayerRagdollStepCallbacks {
   onFallDamage: (impactSpeed: number, surface: SurfaceType) => void;
   onFloorImpact: (x: number, floorY: number, z: number, slapScale: number) => void;
   onRecovered: (pelvisX: number, floorY: number, pelvisZ: number, recoveredYaw: number) => void;
+  isWasted?: () => boolean;
 }
 
 export type PlayerRagdollStepResult = 'ACTIVE' | 'RECOVERED';
@@ -123,6 +148,7 @@ export interface RagdollInternalContext {
   readonly sampleGround: GroundHeightSampler;
   readonly baseGroundSampler?: BaseGroundHeightSampler;
   readonly colliders: WorldBoxCollider[];
+  readonly stairRamps: StairRampVolume[];
   readonly doors: SwingingDoor[];
   readonly sweepers: WorldSweeper[];
 
@@ -164,6 +190,10 @@ export interface RagdollInternalContext {
   impactPeakSpeed: number;
   airbornePeakSpeed: number;
   flailSeed: number;
+  flailFreq: number;
+  writhePose: number;
+  stumbleCatchTimer: number;
+  lastMaxSpdSq: number;
   lastGroundCheckY: number;
   returnToActiveStand: boolean;
   standAnchorX: number;
@@ -218,9 +248,13 @@ export interface RagdollInternalContext {
   readonly _euler: THREE.Euler;
 
   readonly _vecPelvisToLumbar: THREE.Vector3;
-  readonly _vecChestToLumbar: THREE.Vector3;
-  readonly _vecChestToNeck: THREE.Vector3;
-  readonly _vecHeadToNeck: THREE.Vector3;
+  readonly _vecSpineToLumbar: THREE.Vector3;
+  readonly _vecSpineToThorax: THREE.Vector3;
+  readonly _vecChestToThorax: THREE.Vector3;
+  readonly _vecChestToLowerNeck: THREE.Vector3;
+  readonly _vecNeckToLowerNeck: THREE.Vector3;
+  readonly _vecNeckToUpperNeck: THREE.Vector3;
+  readonly _vecHeadToUpperNeck: THREE.Vector3;
   readonly _vecChestToLSh: THREE.Vector3;
   readonly _vecChestToRSh: THREE.Vector3;
   readonly _vecPelvisToLHip: THREE.Vector3;
@@ -228,9 +262,13 @@ export interface RagdollInternalContext {
   readonly _vecUpperArmTop: THREE.Vector3;
   readonly _vecUpperArmBot: THREE.Vector3;
   readonly _vecForeArmTop: THREE.Vector3;
+  readonly _vecForeArmBot: THREE.Vector3;
+  readonly _vecHandTop: THREE.Vector3;
   readonly _vecThighTop: THREE.Vector3;
   readonly _vecThighBot: THREE.Vector3;
   readonly _vecShinTop: THREE.Vector3;
+  readonly _vecShinBot: THREE.Vector3;
+  readonly _vecFootTop: THREE.Vector3;
 
   readonly _axisUp: THREE.Vector3;
   readonly _axisDown: THREE.Vector3;
@@ -241,8 +279,8 @@ export interface RagdollInternalContext {
   readonly _ptChestBot: THREE.Vector3;
   readonly _ptHeadCrown: THREE.Vector3;
   readonly _ptHeadChin: THREE.Vector3;
-  readonly _ptHandEnd: THREE.Vector3;
-  readonly _ptFootAnkle: THREE.Vector3;
+  readonly _ptHandTip: THREE.Vector3;
+  readonly _ptFootHeel: THREE.Vector3;
   readonly _ptFootToe: THREE.Vector3;
   readonly _floorNormalTmp: { ny: number; nz: number };
 }
@@ -262,19 +300,31 @@ export function createRagdollContext(
   const getUpTargetPos: THREE.Vector3[] = [];
   const getUpTargetQuat: THREE.Quaternion[] = [];
 
-  // Heavy human mass distribution (total ~78.2 kg) & realistic rotational inertias
+  const stairRamps: StairRampVolume[] = [];
+  for (let i = 0; i < colliders.length; i++) {
+    const r = colliders[i].stairRamp;
+    if (r) stairRamps.push(r);
+  }
+
+  // Full 17-part human mass distribution (total ~79.5 kg) & realistic rotational inertias
   const defs: Array<[number, number, number, number]> = [
-    [16.0, 0.25, 0.115, 0.10], // PELVIS
-    [24.0, 0.44, 0.138, 0.16], // CHEST
-    [5.2, 0.052, 0.098, 0.08], // HEAD
-    [2.6, 0.032, 0.052, BONE_DIM.UPPER_ARM * 0.5], // L_UPPER_ARM
-    [1.8, 0.022, 0.044, BONE_DIM.FORE_ARM * 0.5], // L_FORE_ARM
-    [2.6, 0.032, 0.052, BONE_DIM.UPPER_ARM * 0.5], // R_UPPER_ARM
-    [1.8, 0.022, 0.044, BONE_DIM.FORE_ARM * 0.5], // R_FORE_ARM
-    [9.2, 0.165, 0.072, BONE_DIM.THIGH * 0.5], // L_THIGH
-    [5.0, 0.090, 0.056, BONE_DIM.SHIN * 0.5], // L_SHIN
-    [9.2, 0.165, 0.072, BONE_DIM.THIGH * 0.5], // R_THIGH
-    [5.0, 0.090, 0.056, BONE_DIM.SHIN * 0.5], // R_SHIN
+    [13.5, 0.23, 0.115, 0.095], // PELVIS
+    [9.5, 0.14, 0.122, 0.10], // SPINE
+    [15.5, 0.30, 0.138, 0.12], // CHEST
+    [1.8, 0.015, 0.056, BONE_DIM.NECK_COM_Y], // NECK
+    [4.6, 0.048, 0.098, 0.08], // HEAD
+    [2.5, 0.030, 0.052, BONE_DIM.UPPER_ARM * 0.5], // L_UPPER_ARM
+    [1.5, 0.018, 0.044, BONE_DIM.FORE_ARM * 0.5], // L_FORE_ARM
+    [0.65, 0.0045, 0.038, BONE_DIM.HAND_LEN * 0.5], // L_HAND
+    [2.5, 0.030, 0.052, BONE_DIM.UPPER_ARM * 0.5], // R_UPPER_ARM
+    [1.5, 0.018, 0.044, BONE_DIM.FORE_ARM * 0.5], // R_FORE_ARM
+    [0.65, 0.0045, 0.038, BONE_DIM.HAND_LEN * 0.5], // R_HAND
+    [8.4, 0.155, 0.072, BONE_DIM.THIGH * 0.5], // L_THIGH
+    [3.9, 0.074, 0.056, BONE_DIM.SHIN * 0.5], // L_SHIN
+    [1.15, 0.012, 0.048, 0.095], // L_FOOT
+    [8.4, 0.155, 0.072, BONE_DIM.THIGH * 0.5], // R_THIGH
+    [3.9, 0.074, 0.056, BONE_DIM.SHIN * 0.5], // R_SHIN
+    [1.15, 0.012, 0.048, 0.095], // R_FOOT
   ];
 
   for (let i = 0; i < SEG_COUNT; i++) {
@@ -305,6 +355,7 @@ export function createRagdollContext(
     sampleGround,
     baseGroundSampler: options?.baseGroundSampler,
     colliders,
+    stairRamps,
     doors: options?.doors ?? [],
     sweepers: options?.sweepers ?? [],
     bodies,
@@ -342,6 +393,10 @@ export function createRagdollContext(
     impactPeakSpeed: 0,
     airbornePeakSpeed: 0,
     flailSeed: 0,
+    flailFreq: 8.8,
+    writhePose: 0.5,
+    stumbleCatchTimer: 0,
+    lastMaxSpdSq: 0,
     lastGroundCheckY: 0.022,
     returnToActiveStand:
       options?.returnToActiveStandAfterGetUp ?? options?.startMode === 'ACTIVE_STAND',
@@ -396,9 +451,13 @@ export function createRagdollContext(
     _euler: new THREE.Euler(0, 0, 0, 'XYZ'),
 
     _vecPelvisToLumbar: new THREE.Vector3(0, BONE_DIM.PELVIS_TO_LUMBAR_Y, 0),
-    _vecChestToLumbar: new THREE.Vector3(0, BONE_DIM.CHEST_TO_LUMBAR_Y, 0),
-    _vecChestToNeck: new THREE.Vector3(0, BONE_DIM.CHEST_TO_NECK_Y, 0),
-    _vecHeadToNeck: new THREE.Vector3(0, BONE_DIM.HEAD_TO_NECK_Y, 0),
+    _vecSpineToLumbar: new THREE.Vector3(0, BONE_DIM.SPINE_TO_LUMBAR_Y, 0),
+    _vecSpineToThorax: new THREE.Vector3(0, BONE_DIM.SPINE_TO_THORAX_Y, 0),
+    _vecChestToThorax: new THREE.Vector3(0, BONE_DIM.CHEST_TO_THORAX_Y, 0),
+    _vecChestToLowerNeck: new THREE.Vector3(0, BONE_DIM.CHEST_TO_LOWER_NECK_Y, 0),
+    _vecNeckToLowerNeck: new THREE.Vector3(0, BONE_DIM.NECK_TO_LOWER_NECK_Y, 0),
+    _vecNeckToUpperNeck: new THREE.Vector3(0, BONE_DIM.NECK_TO_UPPER_NECK_Y, 0),
+    _vecHeadToUpperNeck: new THREE.Vector3(0, BONE_DIM.HEAD_TO_UPPER_NECK_Y, 0),
     _vecChestToLSh: new THREE.Vector3(),
     _vecChestToRSh: new THREE.Vector3(),
     _vecPelvisToLHip: new THREE.Vector3(),
@@ -406,22 +465,26 @@ export function createRagdollContext(
     _vecUpperArmTop: new THREE.Vector3(0, BONE_DIM.UPPER_ARM * 0.5, 0),
     _vecUpperArmBot: new THREE.Vector3(0, -BONE_DIM.UPPER_ARM * 0.5, 0),
     _vecForeArmTop: new THREE.Vector3(0, BONE_DIM.FORE_ARM * 0.5, 0),
+    _vecForeArmBot: new THREE.Vector3(0, -BONE_DIM.FORE_ARM * 0.5, 0),
+    _vecHandTop: new THREE.Vector3(0, -BONE_DIM.HAND_COM_Y, 0),
     _vecThighTop: new THREE.Vector3(0, BONE_DIM.THIGH * 0.5, 0),
     _vecThighBot: new THREE.Vector3(0, -BONE_DIM.THIGH * 0.5, 0),
     _vecShinTop: new THREE.Vector3(0, BONE_DIM.SHIN * 0.5, 0),
+    _vecShinBot: new THREE.Vector3(0, -BONE_DIM.SHIN * 0.5, 0),
+    _vecFootTop: new THREE.Vector3(0, -BONE_DIM.FOOT_COM_Y, -BONE_DIM.FOOT_COM_Z),
 
     _axisUp: new THREE.Vector3(0, 1, 0),
     _axisDown: new THREE.Vector3(0, -1, 0),
     _axisX: new THREE.Vector3(1, 0, 0),
 
     _ptZero: new THREE.Vector3(0, 0, 0),
-    _ptChestTop: new THREE.Vector3(0, 0.14, 0),
-    _ptChestBot: new THREE.Vector3(0, -0.14, 0),
+    _ptChestTop: new THREE.Vector3(0, 0.12, 0),
+    _ptChestBot: new THREE.Vector3(0, -0.10, 0),
     _ptHeadCrown: new THREE.Vector3(0, 0.08, 0),
     _ptHeadChin: new THREE.Vector3(0, -0.06, 0.045),
-    _ptHandEnd: new THREE.Vector3(0, -BONE_DIM.FORE_ARM * 0.5 - 0.045, 0),
-    _ptFootAnkle: new THREE.Vector3(0, -BONE_DIM.SHIN * 0.5, 0),
-    _ptFootToe: new THREE.Vector3(0, -BONE_DIM.SHIN * 0.5 - 0.02, 0.135),
+    _ptHandTip: new THREE.Vector3(0, -0.042, 0),
+    _ptFootHeel: new THREE.Vector3(0, -0.008, -BONE_DIM.FOOT_COM_Z),
+    _ptFootToe: new THREE.Vector3(0, -0.008, 0.105),
     _floorNormalTmp: { ny: 1, nz: 0 },
   };
 }

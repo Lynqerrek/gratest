@@ -3,7 +3,6 @@ import { HUMANOID_BONE_SPEC } from '../locomotion/spec';
 import {
   BONE_DIM,
   RagdollInternalContext,
-  RigidSegment,
   SEG,
 } from './types';
 import { sampleLocalGround } from './worldContacts';
@@ -47,16 +46,22 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   };
 
   snapBoneCenter(SEG.PELVIS, j.pelvis, 0, 0, 0);
+  snapBoneCenter(SEG.SPINE, j.spine, 0, BONE_DIM.SPINE_COM_Y, 0);
   snapBoneCenter(SEG.CHEST, j.chest, 0, BONE_DIM.CHEST_COM_Y, 0);
-  snapBoneCenter(SEG.HEAD, j.head, 0, 0.107, 0);
+  snapBoneCenter(SEG.NECK, j.neck, 0, BONE_DIM.NECK_COM_Y, 0);
+  snapBoneCenter(SEG.HEAD, j.head, 0, BONE_DIM.HEAD_COM_Y, 0);
   snapBoneCenter(SEG.L_UPPER_ARM, j.leftShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
   snapBoneCenter(SEG.L_FORE_ARM, j.leftElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
+  snapBoneCenter(SEG.L_HAND, j.leftHand, 0, BONE_DIM.HAND_COM_Y, 0);
   snapBoneCenter(SEG.R_UPPER_ARM, j.rightShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
   snapBoneCenter(SEG.R_FORE_ARM, j.rightElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
+  snapBoneCenter(SEG.R_HAND, j.rightHand, 0, BONE_DIM.HAND_COM_Y, 0);
   snapBoneCenter(SEG.L_THIGH, j.leftHip, 0, -BONE_DIM.THIGH * 0.5, 0);
   snapBoneCenter(SEG.L_SHIN, j.leftKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
+  snapBoneCenter(SEG.L_FOOT, j.leftFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
   snapBoneCenter(SEG.R_THIGH, j.rightHip, 0, -BONE_DIM.THIGH * 0.5, 0);
   snapBoneCenter(SEG.R_SHIN, j.rightKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
+  snapBoneCenter(SEG.R_FOOT, j.rightFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
 
   // Switch Three.js rig root/rollPivot to identity world frame so pelvis drives world position directly
   j.root.position.set(0, 0, 0);
@@ -89,16 +94,57 @@ export function snapBodiesToIdleStand(
   };
 
   place(SEG.PELVIS, 0, 0, 0);
+  place(SEG.SPINE, 0, BONE_DIM.PELVIS_SPINE + BONE_DIM.SPINE_COM_Y, 0);
   place(SEG.CHEST, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_COM_Y, 0);
-  place(SEG.HEAD, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_COM_Y + BONE_DIM.CHEST_TO_NECK_Y - BONE_DIM.HEAD_TO_NECK_Y, 0);
+  place(SEG.NECK, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_NECK + BONE_DIM.NECK_COM_Y, 0);
+  place(
+    SEG.HEAD,
+    0,
+    BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_NECK + BONE_DIM.NECK_HEAD + BONE_DIM.HEAD_COM_Y,
+    0
+  );
   place(SEG.L_UPPER_ARM, ctx.lShOffX, BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
-  place(SEG.L_FORE_ARM, ctx.lShOffX, BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5, 0);
+  place(
+    SEG.L_FORE_ARM,
+    ctx.lShOffX,
+    BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5,
+    0
+  );
+  place(
+    SEG.L_HAND,
+    ctx.lShOffX,
+    BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM + BONE_DIM.HAND_COM_Y,
+    0
+  );
   place(SEG.R_UPPER_ARM, ctx.rShOffX, BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
-  place(SEG.R_FORE_ARM, ctx.rShOffX, BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5, 0);
+  place(
+    SEG.R_FORE_ARM,
+    ctx.rShOffX,
+    BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5,
+    0
+  );
+  place(
+    SEG.R_HAND,
+    ctx.rShOffX,
+    BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM + BONE_DIM.HAND_COM_Y,
+    0
+  );
   place(SEG.L_THIGH, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH * 0.5, 0);
   place(SEG.L_SHIN, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
+  place(
+    SEG.L_FOOT,
+    ctx.lHipOffX,
+    ctx.lHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN + BONE_DIM.FOOT_COM_Y,
+    BONE_DIM.FOOT_COM_Z
+  );
   place(SEG.R_THIGH, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH * 0.5, 0);
   place(SEG.R_SHIN, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
+  place(
+    SEG.R_FOOT,
+    ctx.rHipOffX,
+    ctx.rHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN + BONE_DIM.FOOT_COM_Y,
+    BONE_DIM.FOOT_COM_Z
+  );
 }
 
 export function restoreProceduralRigFrame(
@@ -163,62 +209,50 @@ export function syncBonesToRig(ctx: RagdollInternalContext): void {
   if (ctx.mode === 'CALM') return;
   const j = ctx.joints;
   const pel = ctx.bodies[SEG.PELVIS];
+  const spine = ctx.bodies[SEG.SPINE];
   const chest = ctx.bodies[SEG.CHEST];
+  const neck = ctx.bodies[SEG.NECK];
   const head = ctx.bodies[SEG.HEAD];
 
   // Pelvis drives world root directly (root/rollPivot are identity)
   j.pelvis.position.copy(pel.pos);
   j.pelvis.quaternion.copy(pel.quat);
 
-  // Split pelvic->chest orientation cleanly across spine (42%) and chest (58%)
-  ctx._q1.copy(pel.quat).invert().multiply(chest.quat);
-  if (ctx._q1.w < 0) ctx._q1.set(-ctx._q1.x, -ctx._q1.y, -ctx._q1.z, -ctx._q1.w);
-  j.spine.quaternion.slerpQuaternions(ctx._qId, ctx._q1, 0.42);
-  j.chest.quaternion.slerpQuaternions(ctx._qId, ctx._q1, 0.58);
+  // 1:1 axial chain sync (Pelvis -> Spine -> Chest -> Neck -> Head)
+  j.spine.quaternion.copy(pel.quat).invert().multiply(spine.quat);
+  j.chest.quaternion.copy(spine.quat).invert().multiply(chest.quat);
+  j.neck.quaternion.copy(chest.quat).invert().multiply(neck.quat);
+  j.head.quaternion.copy(neck.quat).invert().multiply(head.quat);
 
-  // Split chest->head orientation cleanly across neck (45%) and head (55%)
-  ctx._q1.copy(chest.quat).invert().multiply(head.quat);
-  if (ctx._q1.w < 0) ctx._q1.set(-ctx._q1.x, -ctx._q1.y, -ctx._q1.z, -ctx._q1.w);
-  j.neck.quaternion.slerpQuaternions(ctx._qId, ctx._q1, 0.45);
-  j.head.quaternion.slerpQuaternions(ctx._qId, ctx._q1, 0.55);
-
-  // Arms
+  // Arms & Hands 1:1
   const lUA = ctx.bodies[SEG.L_UPPER_ARM];
   const lFA = ctx.bodies[SEG.L_FORE_ARM];
+  const lHand = ctx.bodies[SEG.L_HAND];
   j.leftShoulder.quaternion.copy(chest.quat).invert().multiply(lUA.quat);
   j.leftElbow.quaternion.copy(lUA.quat).invert().multiply(lFA.quat);
-  j.leftHand.quaternion.identity();
+  j.leftHand.quaternion.copy(lFA.quat).invert().multiply(lHand.quat);
 
   const rUA = ctx.bodies[SEG.R_UPPER_ARM];
   const rFA = ctx.bodies[SEG.R_FORE_ARM];
+  const rHand = ctx.bodies[SEG.R_HAND];
   j.rightShoulder.quaternion.copy(chest.quat).invert().multiply(rUA.quat);
   j.rightElbow.quaternion.copy(rUA.quat).invert().multiply(rFA.quat);
-  j.rightHand.quaternion.identity();
+  j.rightHand.quaternion.copy(rFA.quat).invert().multiply(rHand.quat);
 
-  // Legs + ground-aware ankle relaxation
-  const syncLeg = (
-    hipBone: THREE.Bone,
-    kneeBone: THREE.Bone,
-    footBone: THREE.Bone,
-    thigh: RigidSegment,
-    shin: RigidSegment
-  ) => {
-    hipBone.quaternion.copy(pel.quat).invert().multiply(thigh.quat);
-    kneeBone.quaternion.copy(thigh.quat).invert().multiply(shin.quat);
+  // Legs & Feet 1:1
+  const lThigh = ctx.bodies[SEG.L_THIGH];
+  const lShin = ctx.bodies[SEG.L_SHIN];
+  const lFoot = ctx.bodies[SEG.L_FOOT];
+  j.leftHip.quaternion.copy(pel.quat).invert().multiply(lThigh.quat);
+  j.leftKnee.quaternion.copy(lThigh.quat).invert().multiply(lShin.quat);
+  j.leftFoot.quaternion.copy(lShin.quat).invert().multiply(lFoot.quat);
 
-    let anklePitch = 0.24;
-    ctx._v1.copy(ctx._ptFootAnkle).applyQuaternion(shin.quat).add(shin.pos);
-    ctx._qStepA.setFromAxisAngle(ctx._axisX, anklePitch).premultiply(shin.quat);
-    ctx._v2.set(0, -0.055, 0.165).applyQuaternion(ctx._qStepA).add(ctx._v1);
-    const toeFloor = sampleLocalGround(ctx, ctx._v2.x, ctx._v2.z, ctx._v1.y + 0.35);
-    if (ctx._v2.y < toeFloor + 0.015) {
-      anklePitch -= THREE.MathUtils.clamp((toeFloor + 0.015 - ctx._v2.y) / 0.16, 0, 0.92);
-    }
-    footBone.quaternion.setFromAxisAngle(ctx._axisX, anklePitch);
-  };
-
-  syncLeg(j.leftHip, j.leftKnee, j.leftFoot, ctx.bodies[SEG.L_THIGH], ctx.bodies[SEG.L_SHIN]);
-  syncLeg(j.rightHip, j.rightKnee, j.rightFoot, ctx.bodies[SEG.R_THIGH], ctx.bodies[SEG.R_SHIN]);
+  const rThigh = ctx.bodies[SEG.R_THIGH];
+  const rShin = ctx.bodies[SEG.R_SHIN];
+  const rFoot = ctx.bodies[SEG.R_FOOT];
+  j.rightHip.quaternion.copy(pel.quat).invert().multiply(rThigh.quat);
+  j.rightKnee.quaternion.copy(rThigh.quat).invert().multiply(rShin.quat);
+  j.rightFoot.quaternion.copy(rShin.quat).invert().multiply(rFoot.quat);
 
   const shadowFloor = sampleLocalGround(ctx, pel.pos.x, pel.pos.z, pel.pos.y + 0.4);
   j.contactShadow.position.set(pel.pos.x, shadowFloor + 0.015, pel.pos.z);

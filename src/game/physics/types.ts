@@ -39,6 +39,13 @@ export interface SweeperHitResult {
   velX: number;
   velY: number;
   velZ: number;
+  preVelX: number;
+  preVelY: number;
+  preVelZ: number;
+  sweepVelX: number;
+  sweepVelY: number;
+  sweepVelZ: number;
+  hitHeight: number;
   contactX: number;
   contactY: number;
   contactZ: number;

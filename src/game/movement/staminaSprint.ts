@@ -215,6 +215,30 @@ export class StaminaSprintController {
     }
   }
 
+  public applyKineticCollisionDamage(
+    state: MovementRuntimeState,
+    impactSpeed: number,
+    settings: ControllerSettings,
+    surface: SurfaceType = state.currentSurface,
+    onWasted?: () => void
+  ): void {
+    const safeWallSpeed = 6.2;
+    if (impactSpeed <= safeWallSpeed || state.wasted) return;
+    const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
+    const ratio = THREE.MathUtils.clamp((impactSpeed - safeWallSpeed) / (19.5 - safeWallSpeed), 0, 1);
+    const surfaceMult = surface === 'grass' ? 0.82 : surface === 'wood' ? 0.9 : 1.0;
+    const baseDmg = Math.pow(ratio, 1.35) * 95.0 * surfaceMult;
+    const dmg = Math.min(state.maxHealth, Math.max(1, Math.round(baseDmg * phys.fallDamageMult)));
+    state.health = Math.max(0, state.health - dmg);
+    state.recentDamage = dmg;
+    state.recentDamageTimer = 0.85;
+    if (state.health <= 0) {
+      state.wasted = true;
+      state.wastedTimer = 0;
+      onWasted?.();
+    }
+  }
+
   public stepSprintAndStamina(
     state: MovementRuntimeState,
     combat: CombatEngine,

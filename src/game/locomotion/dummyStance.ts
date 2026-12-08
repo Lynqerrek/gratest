@@ -414,8 +414,10 @@ export class HumanDummyBoxingStance {
 
       // Immediate trip only on violent sprint slams, heavy shoves while stumbling, or deep curb trips (~1.7x rarer)
       let tripProb = 0;
-      if (bump >= 5.25) {
-        tripProb = 0.75;
+      if (bump >= 5.75) {
+        tripProb = 1.0;
+      } else if (bump >= 5.25) {
+        tripProb = 0.78;
       } else if (bump >= 4.15) {
         tripProb = 0.32;
       } else if (isHeavyShove) {
@@ -742,22 +744,30 @@ export class HumanDummyBoxingStance {
       this.hipDropVel -= 1.2 * jabScale * power;
     }
 
-    // GTA 5 balance deficit: single punches rock/stagger; 2-3 punches or heavy kicks break balance
-    const balanceHitAdd =
-      isLowLegKick || part === 'L_LEG' || part === 'R_LEG'
-        ? 0.36 * power
-        : isRoundhouseKick || isFrontPushKick
-        ? 0.32 * power
-        : isClinchKnee
-        ? 0.28 * power
-        : isOverhand || isHook
-        ? 0.22 * power
-        : isJab
-        ? 0.10 * power
-        : 0.18 * power;
-    this.balanceLoss = THREE.MathUtils.clamp(this.balanceLoss + balanceHitAdd, 0, 1.45);
-    if (this.balanceLoss > 0.45) {
-      this.panicBalanceTimer = Math.max(this.panicBalanceTimer, 0.36 + this.balanceLoss * 0.26);
+    // GTA 5 balance deficit: single punches rock/stagger; 2-3 punches or heavy kicks break balance (arm-only hits whip without dropping)
+    const isArmOnlyHit = part === 'L_ARM' || part === 'R_ARM';
+    const balanceHitAdd = isArmOnlyHit
+      ? 0
+      : isLowLegKick || part === 'L_LEG' || part === 'R_LEG'
+      ? 0.36 * power
+      : isRoundhouseKick || isFrontPushKick
+      ? 0.32 * power
+      : isClinchKnee
+      ? 0.28 * power
+      : isOverhand || isHook
+      ? 0.22 * power
+      : isJab
+      ? 0.10 * power
+      : 0.18 * power;
+    if (balanceHitAdd > 0) {
+      this.balanceLoss = THREE.MathUtils.clamp(this.balanceLoss + balanceHitAdd, 0, 1.45);
+      if (this.balanceLoss > 0.45) {
+        this.panicBalanceTimer = Math.max(this.panicBalanceTimer, 0.36 + this.balanceLoss * 0.26);
+      }
+    }
+
+    if (isArmOnlyHit) {
+      return false;
     }
 
     // Never drop on a single light/fresh hit, but combos, heavy kicks, and over-rotation reliably topple

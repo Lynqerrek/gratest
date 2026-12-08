@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { applyForcesAndDamping } from './euphoriaBehavior';
 import {
-  BONE_DIM,
   RagdollInternalContext,
   SEG,
   SEG_COUNT,
@@ -80,6 +79,8 @@ export function beginGetUp(ctx: RagdollInternalContext): void {
   ctx.mode = 'GET_UP';
   ctx.getUpTimer = 0;
   ctx.getUpFinishedFlag = false;
+  ctx.impactPeakSpeed = 0;
+  ctx.airbornePeakSpeed = 0;
   ctx.standStaggerTimer = 0;
   ctx.standBalanceDeficit = 0;
   ctx.pinCollapseCooldown = 0.18;
@@ -99,11 +100,6 @@ export function getGetUpVulnerability(ctx: RagdollInternalContext): number {
 
 export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number): void {
   const s = ctx.getUpRollSide;
-  // Keyframe pose table: [pelPitch, pelRoll, pelYaw, chestPitch, chestYaw, chestRoll, headPitch, headYaw,
-  //                       lShX, lShZ, lElbX, rShX, rShZ, rElbX, lHipX, lHipZ, lKneeX, rHipX, rHipZ, rKneeX, stepFwd]
-  // Note: Rig conventions (+X Left, +Y Up, +Z Fwd):
-  //   torso +X pitches head Fwd, -X pitches Back; limbs -X swing Fwd, +X swing Back;
-  //   elbow -X flexes Fwd; knee +X flexes Back; L limb +Z outward, R limb -Z outward.
   type KeyPose = [
     number, number, number,
     number, number, number,
@@ -294,36 +290,6 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
   const rawPelZ = THREE.MathUtils.clamp(ctx.getUpAnchorZ + Math.cos(ctx.currentYaw) * stepFwd, -44, 44);
   const [pelX, pelZ] = resolveHorizontalStandClearance(ctx, rawPelX, rawPelZ, ctx.getUpFloorY, 0.34);
 
-  // 1. Pelvis world transform (origin Y=0 before floor-grounding shift)
-  ctx._qWorkA.setFromAxisAngle(ctx._axisUp, ctx.currentYaw);
-  ctx._euler.set(pelPitch, pelYaw, pelRoll, 'YXZ');
-  ctx._qWorkB.setFromEuler(ctx._euler);
-  ctx.getUpTargetPos[SEG.PELVIS].set(pelX, 0, pelZ);
-  ctx.getUpTargetQuat[SEG.PELVIS].multiplyQuaternions(ctx._qWorkA, ctx._qWorkB);
-
-  // 2. Chest
-  ctx._euler.set(chestPitch, chestYaw, chestRoll, 'YXZ');
-  ctx._qWorkB.setFromEuler(ctx._euler);
-  ctx.getUpTargetQuat[SEG.CHEST].multiplyQuaternions(ctx.getUpTargetQuat[SEG.PELVIS], ctx._qWorkB);
-  ctx._vWorkA.copy(ctx._vecPelvisToLumbar).applyQuaternion(ctx.getUpTargetQuat[SEG.PELVIS]);
-  ctx._vWorkB.copy(ctx._vecChestToLumbar).applyQuaternion(ctx.getUpTargetQuat[SEG.CHEST]);
-  ctx.getUpTargetPos[SEG.CHEST]
-    .copy(ctx.getUpTargetPos[SEG.PELVIS])
-    .add(ctx._vWorkA)
-    .sub(ctx._vWorkB);
-
-  // 3. Head
-  ctx._euler.set(headPitch, headYaw, 0, 'YXZ');
-  ctx._qWorkB.setFromEuler(ctx._euler);
-  ctx.getUpTargetQuat[SEG.HEAD].multiplyQuaternions(ctx.getUpTargetQuat[SEG.CHEST], ctx._qWorkB);
-  ctx._vWorkA.copy(ctx._vecChestToNeck).applyQuaternion(ctx.getUpTargetQuat[SEG.CHEST]);
-  ctx._vWorkB.copy(ctx._vecHeadToNeck).applyQuaternion(ctx.getUpTargetQuat[SEG.HEAD]);
-  ctx.getUpTargetPos[SEG.HEAD]
-    .copy(ctx.getUpTargetPos[SEG.CHEST])
-    .add(ctx._vWorkA)
-    .sub(ctx._vWorkB);
-
-  // Helper to chain child bone via ball pivot
   const placeChild = (
     parentIdx: number,
     childIdx: number,
@@ -331,9 +297,10 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
     localPivotChild: THREE.Vector3,
     rx: number,
     ry: number,
-    rz: number
+    rz: number,
+    order: THREE.EulerOrder = 'XYZ'
   ) => {
-    ctx._euler.set(rx, ry, rz, 'XYZ');
+    ctx._euler.set(rx, ry, rz, order);
     ctx._qWorkB.setFromEuler(ctx._euler);
     ctx.getUpTargetQuat[childIdx].multiplyQuaternions(ctx.getUpTargetQuat[parentIdx], ctx._qWorkB);
     ctx._vWorkA.copy(localPivotParent).applyQuaternion(ctx.getUpTargetQuat[parentIdx]);
@@ -344,19 +311,77 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
       .sub(ctx._vWorkB);
   };
 
-  // 4. Arms
+  // 1. Pelvis world transform (origin Y=0 before floor-grounding shift)
+  ctx._qWorkA.setFromAxisAngle(ctx._axisUp, ctx.currentYaw);
+  ctx._euler.set(pelPitch, pelYaw, pelRoll, 'YXZ');
+  ctx._qWorkB.setFromEuler(ctx._euler);
+  ctx.getUpTargetPos[SEG.PELVIS].set(pelX, 0, pelZ);
+  ctx.getUpTargetQuat[SEG.PELVIS].multiplyQuaternions(ctx._qWorkA, ctx._qWorkB);
+
+  // 2. Spine -> Chest -> Neck -> Head
+  placeChild(
+    SEG.PELVIS,
+    SEG.SPINE,
+    ctx._vecPelvisToLumbar,
+    ctx._vecSpineToLumbar,
+    chestPitch * 0.44,
+    chestYaw * 0.44,
+    chestRoll * 0.44,
+    'YXZ'
+  );
+  placeChild(
+    SEG.SPINE,
+    SEG.CHEST,
+    ctx._vecSpineToThorax,
+    ctx._vecChestToThorax,
+    chestPitch * 0.56,
+    chestYaw * 0.56,
+    chestRoll * 0.56,
+    'YXZ'
+  );
+  placeChild(
+    SEG.CHEST,
+    SEG.NECK,
+    ctx._vecChestToLowerNeck,
+    ctx._vecNeckToLowerNeck,
+    headPitch * 0.45,
+    headYaw * 0.45,
+    0,
+    'YXZ'
+  );
+  placeChild(
+    SEG.NECK,
+    SEG.HEAD,
+    ctx._vecNeckToUpperNeck,
+    ctx._vecHeadToUpperNeck,
+    headPitch * 0.55,
+    headYaw * 0.55,
+    0,
+    'YXZ'
+  );
+
+  // 3. Arms & Hands
+  const wristAngle = clampedP < 0.62 ? -0.25 : 0;
   placeChild(SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, lShX, 0, lShZ);
   placeChild(SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, lElbX, 0, 0);
+  placeChild(SEG.L_FORE_ARM, SEG.L_HAND, ctx._vecForeArmBot, ctx._vecHandTop, wristAngle, 0, 0);
+
   placeChild(SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, rShX, 0, rShZ);
   placeChild(SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, rElbX, 0, 0);
+  placeChild(SEG.R_FORE_ARM, SEG.R_HAND, ctx._vecForeArmBot, ctx._vecHandTop, wristAngle, 0, 0);
 
-  // 5. Legs
+  // 4. Legs & Feet (plant soles naturally toward the ground during stand-up)
+  const lAnkleX = THREE.MathUtils.clamp(-(pelPitch * 0.35 + lHipX * 0.4 + lKneeX * 0.5), -0.45, 0.35) * (1 - THREE.MathUtils.smoothstep(clampedP, 0.72, 1.0));
+  const rAnkleX = THREE.MathUtils.clamp(-(pelPitch * 0.35 + rHipX * 0.4 + rKneeX * 0.5), -0.45, 0.35) * (1 - THREE.MathUtils.smoothstep(clampedP, 0.72, 1.0));
   placeChild(SEG.PELVIS, SEG.L_THIGH, ctx._vecPelvisToLHip, ctx._vecThighTop, lHipX, 0, lHipZ);
   placeChild(SEG.L_THIGH, SEG.L_SHIN, ctx._vecThighBot, ctx._vecShinTop, lKneeX, 0, 0);
+  placeChild(SEG.L_SHIN, SEG.L_FOOT, ctx._vecShinBot, ctx._vecFootTop, lAnkleX, 0, 0);
+
   placeChild(SEG.PELVIS, SEG.R_THIGH, ctx._vecPelvisToRHip, ctx._vecThighTop, rHipX, 0, rHipZ);
   placeChild(SEG.R_THIGH, SEG.R_SHIN, ctx._vecThighBot, ctx._vecShinTop, rKneeX, 0, 0);
+  placeChild(SEG.R_SHIN, SEG.R_FOOT, ctx._vecShinBot, ctx._vecFootTop, rAnkleX, 0, 0);
 
-  // 6. Ground-anchor vertically onto floorY so supporting feet/knees/hands stay planted on the ground
+  // 5. Ground-anchor vertically onto floorY so supporting feet/knees/hands stay planted on the ground
   let minContactY = Infinity;
   const probeMin = (idx: number, localPt: THREE.Vector3, radius: number) => {
     ctx._vWorkA.copy(localPt).applyQuaternion(ctx.getUpTargetQuat[idx]).add(ctx.getUpTargetPos[idx]);
@@ -364,19 +389,22 @@ export function evaluateGetUpTargetPose(ctx: RagdollInternalContext, p: number):
     if (y < minContactY) minContactY = y;
   };
 
-  probeMin(SEG.L_SHIN, ctx._ptFootAnkle, BONE_DIM.SOLE_HEIGHT);
-  probeMin(SEG.R_SHIN, ctx._ptFootAnkle, BONE_DIM.SOLE_HEIGHT);
+  probeMin(SEG.L_FOOT, ctx._ptFootHeel, 0.038);
+  probeMin(SEG.L_FOOT, ctx._ptFootToe, 0.038);
+  probeMin(SEG.R_FOOT, ctx._ptFootHeel, 0.038);
+  probeMin(SEG.R_FOOT, ctx._ptFootToe, 0.038);
   probeMin(SEG.L_THIGH, ctx._vecThighBot, 0.064);
   probeMin(SEG.R_THIGH, ctx._vecThighBot, 0.064);
   if (clampedP < 0.62) {
-    probeMin(SEG.L_FORE_ARM, ctx._ptHandEnd, 0.036);
-    probeMin(SEG.R_FORE_ARM, ctx._ptHandEnd, 0.036);
+    probeMin(SEG.L_HAND, ctx._ptHandTip, 0.034);
+    probeMin(SEG.R_HAND, ctx._ptHandTip, 0.034);
     probeMin(SEG.L_UPPER_ARM, ctx._vecUpperArmBot, 0.048);
     probeMin(SEG.R_UPPER_ARM, ctx._vecUpperArmBot, 0.048);
   }
   if (clampedP < 0.45) {
     probeMin(SEG.PELVIS, ctx._ptZero, 0.115);
-    probeMin(SEG.CHEST, ctx._ptChestBot, 0.132);
+    probeMin(SEG.SPINE, ctx._ptZero, 0.122);
+    probeMin(SEG.CHEST, ctx._ptChestBot, 0.130);
     probeMin(SEG.CHEST, ctx._ptChestTop, 0.138);
   }
 
@@ -392,6 +420,18 @@ export function stepGetUpMode(
   safeDt: number,
   syncBonesToRig: (ctx: RagdollInternalContext) => void
 ): void {
+  // Never stand up if character died / autoGetUp was disabled
+  if (!ctx.allowAutoGetUp) {
+    ctx.mode = 'LIMP';
+    ctx.getUpTimer = 0;
+    ctx.getUpFinishedFlag = false;
+    ctx.limpSettleTimer = 0;
+    ctx.impactStunTimer = Math.max(ctx.impactStunTimer, 0.25);
+    computeCenterOfMass(ctx);
+    syncBonesToRig(ctx);
+    return;
+  }
+
   const pel = ctx.bodies[SEG.PELVIS];
 
   if (ctx.standStaggerTimer > 0) {
@@ -455,7 +495,12 @@ export function stepGetUpMode(
   solveAllWorldContacts(ctx);
   applySweeperImpulses(ctx);
 
-  if (ctx.mode !== 'GET_UP') {
+  if (ctx.mode !== 'GET_UP' || !ctx.allowAutoGetUp) {
+    if (!ctx.allowAutoGetUp) {
+      ctx.mode = 'LIMP';
+      ctx.getUpTimer = 0;
+      ctx.getUpFinishedFlag = false;
+    }
     computeCenterOfMass(ctx);
     syncBonesToRig(ctx);
     return;

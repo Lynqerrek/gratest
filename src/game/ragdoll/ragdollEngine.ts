@@ -114,7 +114,8 @@ export class RagdollEngine {
     wallSlam = false,
     diveTackle = false,
     style: LimpEntryStyle = 'STANDARD',
-    obstacleRelTop = 1.0
+    obstacleRelTop = 1.0,
+    sweepVel?: { x: number; y: number; z: number }
   ): void {
     const len = Math.hypot(dirX, dirZ);
     const nx = len > 1e-4 ? dirX / len : Math.sin(currentRotation);
@@ -149,7 +150,8 @@ export class RagdollEngine {
       wallSlam,
       diveTackle,
       style,
-      obstacleRelTop
+      obstacleRelTop,
+      sweepVel
     );
   }
 
@@ -206,8 +208,9 @@ export class RagdollEngine {
     );
     rotationRef.surface = ragFloor.surface;
     const pelClearance = this.pelvisTmp.y - ragFloor.y;
+    const isLimp = playerRagdoll.mode === 'LIMP';
     const ragClearanceGrounded = playerRagdoll.isGrounded() && pelClearance <= 0.65;
-    const ragIsAirborne = !playerRagdoll.isGrounded() && pelClearance > 0.65;
+    const ragIsAirborne = isLimp && !playerRagdoll.isGrounded() && pelClearance > 0.65;
 
     if (this.playerState.impactDamageCooldown > 0) {
       this.playerState.impactDamageCooldown = Math.max(0, this.playerState.impactDamageCooldown - dt);
@@ -216,16 +219,19 @@ export class RagdollEngine {
       this.playerState.impactFxCooldown = Math.max(0, this.playerState.impactFxCooldown - dt);
     }
 
-    if (ragIsAirborne || vel.y < -3.5) {
+    if (isLimp && (ragIsAirborne || vel.y < -3.5)) {
       this.playerState.airborneSinceImpactTime += dt;
       this.playerState.peakDownSpeed = Math.max(this.playerState.peakDownSpeed, -vel.y);
+    } else if (!isLimp) {
+      this.playerState.airborneSinceImpactTime = 0;
+      this.playerState.peakDownSpeed = 0;
     }
 
     const peakSlap = playerRagdoll.consumeImpactPeakSpeed();
-    const groundedDownSpeed = ragClearanceGrounded ? this.playerState.peakDownSpeed : 0;
-    const totalImpactSpeed = Math.max(peakSlap, groundedDownSpeed);
+    const groundedDownSpeed = isLimp && ragClearanceGrounded ? this.playerState.peakDownSpeed : 0;
+    const totalImpactSpeed = isLimp ? Math.max(peakSlap, groundedDownSpeed) : 0;
 
-    if (totalImpactSpeed > 10.5 && this.playerState.impactDamageCooldown <= 0) {
+    if (isLimp && totalImpactSpeed > 10.5 && this.playerState.impactDamageCooldown <= 0) {
       callbacks.onFallDamage(totalImpactSpeed, ragFloor.surface);
       this.playerState.impactDamageCooldown = 0.28;
       this.playerState.lastImpactFloorY = ragFloor.y;
@@ -233,7 +239,12 @@ export class RagdollEngine {
       this.playerState.peakDownSpeed = 0;
     }
 
+    // Re-read wasted status right after damage so lethal hits abort GET_UP immediately instead of leaving player standing
+    const wastedNow = callbacks.isWasted ? callbacks.isWasted() : wasted;
+    playerRagdoll.allowAutoGetUp = !wastedNow;
+
     if (
+      isLimp &&
       totalImpactSpeed > 4.2 &&
       (!this.playerState.onGround || totalImpactSpeed > 7.5) &&
       this.playerState.impactFxCooldown <= 0
@@ -271,7 +282,7 @@ export class RagdollEngine {
 
     if (!this.playerState.onGround) {
       this.playerState.airTime += dt;
-    } else if (!wasted && playerRagdoll.hasFinishedRecovery()) {
+    } else if (!wastedNow && playerRagdoll.hasFinishedRecovery()) {
       this.playerState.active = false;
       this.playerState.onGround = false;
       const recoveredYaw = normalizeAngleRad(playerRagdoll.getCurrentYaw());

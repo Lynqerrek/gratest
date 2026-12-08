@@ -159,7 +159,7 @@ export function createSanAndreasWorld(
   ];
   for (const b of staticBoxes) addBoxCollider(...b);
 
-  // 6b. Two Locomotion Test Staircases off the North Sidewalk (Normal Steps + Bigger Steps)
+  // 6b. Multi-Directional Locomotion & Ragdoll Test Staircases
   const buildStaircase = (
     centerX: number,
     startZ: number,
@@ -168,21 +168,26 @@ export function createSanAndreasWorld(
     stepCount: number,
     rise: number,
     run: number,
-    treadMat: THREE.Material
+    treadMat: THREE.Material,
+    dirZ: -1 | 1 = -1,
+    landingDepth = 2.0,
+    openLandingBack = false
   ) => {
     const topH = stepCount * rise;
-    const stairMinZ = startZ - stepCount * run;
+    const endZ = startZ + dirZ * stepCount * run;
+    const stairMinZ = Math.min(startZ, endZ);
+    const stairMaxZ = Math.max(startZ, endZ);
     const rampMeta = {
       minX: centerX - width * 0.5,
       maxX: centerX + width * 0.5,
       minZ: stairMinZ,
-      maxZ: startZ,
+      maxZ: stairMaxZ,
       startY: baseY + Math.min(0.035, rise * 0.15),
       endY: baseY + topH,
     };
     for (let i = 0; i < stepCount; i++) {
       const h = (i + 1) * rise;
-      const cz = startZ - (i + 0.5) * run;
+      const cz = startZ + dirZ * (i + 0.5) * run;
       addBoxCollider(centerX, baseY, cz, width, h, run, treadMat, true, 'concrete');
       const stepCollider = colliders[colliders.length - 1];
       stepCollider.isStairStep = true;
@@ -190,22 +195,64 @@ export function createSanAndreasWorld(
         stepCollider.stairRamp = rampMeta;
       }
     }
-    const landingDepth = 2.0;
-    const landingZ = stairMinZ - landingDepth * 0.5;
+    const landingZ = endZ + dirZ * landingDepth * 0.5;
     addBoxCollider(centerX, baseY, landingZ, width, topH, landingDepth, treadMat, true, 'concrete');
 
     const totalRun = stepCount * run + landingDepth;
+    const curbCenterZ = startZ + dirZ * totalRun * 0.5;
+    const curbMinZ = Math.min(startZ, startZ + dirZ * totalRun);
+    const curbMaxZ = Math.max(startZ, startZ + dirZ * totalRun);
     for (const side of [-1, 1]) {
       const curbX = centerX + side * (width * 0.5 + 0.09);
-      addMesh(new THREE.BoxGeometry(0.16, topH + 0.14, totalRun), concreteMat, group, curbX, baseY + (topH + 0.14) * 0.5, startZ - totalRun * 0.5);
-      addCol(curbX - 0.08, curbX + 0.08, baseY, baseY + topH + 0.14, startZ - totalRun, startZ);
+      addMesh(new THREE.BoxGeometry(0.16, topH + 0.14, totalRun), concreteMat, group, curbX, baseY + (topH + 0.14) * 0.5, curbCenterZ);
+      addCol(curbX - 0.08, curbX + 0.08, baseY, baseY + topH + 0.14, curbMinZ, curbMaxZ);
+    }
+    if (!openLandingBack) {
+      // Optional visual stop-curb only omitted when open plunge balcony is requested
     }
   };
 
   // Staircase 1: Normal steps (11 x 0.14m rise, 0.34m run -> 1.68m height)
-  buildStaircase(4.2, -11.5, 0.14, 2.6, 11, 0.14, 0.34, concreteMat);
+  buildStaircase(4.2, -11.5, 0.14, 2.6, 11, 0.14, 0.34, concreteMat, -1);
   // Staircase 2: Bigger steps (6 x 0.28m rise, 0.56m run -> 1.82m height)
-  buildStaircase(9.4, -11.5, 0.14, 2.8, 6, 0.28, 0.56, woodMat);
+  buildStaircase(9.4, -11.5, 0.14, 2.8, 6, 0.28, 0.56, woodMat, -1);
+
+  // 6c. Ragdoll Stunt & Physics Test Park
+  // (A) 22-Step Grand Concrete Ragdoll Staircase + Open 4.1m Plunge Balcony & Lower Crash Crates (South Yard)
+  buildStaircase(-6.0, 11.5, 0.14, 3.8, 22, 0.18, 0.36, concreteMat, 1, 3.0, true);
+  // Side concrete step-up / lower crash rails & landing crates behind the Grand Staircase plunge
+  addBoxCollider(-6.0, 0.0, 25.0, 4.4, 0.85, 0.36, brickMat, true, 'concrete');
+  addBoxCollider(-6.0, 0.0, 28.2, 2.8, 1.45, 2.4, crateMat, true, 'wood');
+  // Tiered Drop-Off Ledge Stack (1.6m / 3.0m / 4.6m) next to the Grand Staircase
+  addBoxCollider(-13.5, 0.0, 14.5, 3.2, 1.55, 3.2, crateMat, true, 'wood');
+  addBoxCollider(-13.5, 0.0, 18.2, 3.4, 3.0, 3.4, concreteMat, true, 'concrete');
+  addBoxCollider(-13.5, 0.0, 22.4, 3.8, 4.6, 3.8, concreteMat, true, 'concrete');
+  addBoxCollider(-13.5, 0.0, 27.6, 3.6, 0.65, 0.32, woodMat, true, 'wood');
+
+  // (B) North-West Ragdoll Stunt Pad: Low-Trip Hurdle Lane (LOW_TRIP) & Overhead Clotheline Beams (UPPER_BONK)
+  addBoxCollider(-14.0, 0, -18.5, 21.0, 0.14, 9.0, concreteMat, false, 'concrete');
+  for (const [hx, hHeight, hMat] of [
+    [-20.0, 0.38, woodMat],
+    [-16.0, 0.58, brickMat],
+    [-12.0, 0.78, woodMat],
+    [-8.0, 0.98, brickMat],
+  ] as const) {
+    addBoxCollider(hx, 0.14, -15.5, 0.24, hHeight, 3.4, hMat, true, 'concrete');
+  }
+  for (const [bx, clearY] of [
+    [-19.0, 1.44],
+    [-14.5, 1.62],
+    [-10.0, 1.80],
+  ] as const) {
+    const beamH = 0.34;
+    const totalColH = clearY + beamH;
+    addBoxCollider(bx, 0.14, -22.3, 0.32, totalColH, 0.32, steelMat, false, 'concrete');
+    addBoxCollider(bx, 0.14, -18.7, 0.32, totalColH, 0.32, steelMat, false, 'concrete');
+    addBoxCollider(bx, 0.14 + clearY, -20.5, 0.38, beamH, 3.92, ladderRungMat, true, 'concrete');
+  }
+
+  // (C) South-East Sweeper Gauntlet Concrete Pad (hosts Ankle & Chest/Head Sweepers)
+  addBoxCollider(19.5, 0, 17.5, 16.5, 0.022, 9.5, concreteMat, false, 'concrete');
 
   // 7. Crouch-Only Low-Clearance Underpass Tunnel
   const tunnelX = -24;
@@ -1033,12 +1080,15 @@ export function createSanAndreasWorld(
     dummies.push(dummyObj);
   }
 
-  // 14. Active-Balance Standing Ragdoll (Always live 11-segment physics, stumbles & gets back up)
-  {
-    const ragX = 8.6;
-    const ragZ = -0.2;
-    const baseY = 0.022;
-    const initYaw = -Math.PI / 2; // Faces -X toward spawn
+  // 14. Active-Balance Standing Ragdolls (spawn + Grand Staircase stunt NPC)
+  const spawnStandingRagdoll = (
+    id: string,
+    title: string,
+    ragX: number,
+    ragZ: number,
+    baseY: number,
+    initYaw: number
+  ) => {
     const dummyRadius = 0.31;
 
     const ragRoot = new THREE.Group();
@@ -1066,7 +1116,7 @@ export function createSanAndreasWorld(
     let ragMeterHudTimer = 0;
 
     const ragDummyObj: FightingDummy = {
-      id: 'ragdoll_dummy_1',
+      id,
       kind: 'human',
       root: ragRoot,
       bodyPivot: ragRig.joints.rollPivot,
@@ -1121,7 +1171,7 @@ export function createSanAndreasWorld(
         statusCtx.font = '600 14px "Plus Jakarta Sans", sans-serif';
         statusCtx.fillStyle = '#f5f5f4';
         statusCtx.textAlign = 'left';
-        statusCtx.fillText('STANDING RAGDOLL', 18, 26);
+        statusCtx.fillText(title, 18, 26);
 
         statusCtx.font = '600 13px "JetBrains Mono", monospace';
         statusCtx.textAlign = 'right';
@@ -1236,30 +1286,36 @@ export function createSanAndreasWorld(
 
     ragDummyObj.updateHealthBar();
     dummies.push(ragDummyObj);
-  }
+  };
 
-  // 15. Motorized Ragdoll Sweeper Machine (knocks standing players & ragdolls down so they stand back up)
-  {
-    const swX = 13.5;
-    const swZ = 0.0;
-    const swBaseY = 0.022;
+  spawnStandingRagdoll('ragdoll_dummy_1', 'STANDING RAGDOLL', 8.6, -0.2, 0.022, -Math.PI / 2);
+  spawnStandingRagdoll('ragdoll_dummy_2', 'STAIRCASE RAGDOLL', -6.0, 10.6, 0.14, 0);
+
+  // 15. Multi-Height Motorized Ragdoll Sweeper Gauntlet (Ankle, Waist, and Chest/Head Heights)
+  const padRedMat = mat({ color: 0xc22b2b, roughness: 0.45, metalness: 0.08 });
+  const hazardRingMat = mat({ color: 0xd9a82b, roughness: 0.85, ...polyOffset });
+  const buildSweeperMachine = (
+    id: string,
+    swX: number,
+    swZ: number,
+    swBaseY: number,
+    armLength: number,
+    armHeight: number,
+    angularSpeed: number
+  ) => {
     const postRadius = 0.38;
-    const armLength = 2.85;
-    const armHeight = 0.72;
     const armRadius = 0.11;
+    const postHeight = Math.max(0.96, armHeight + 0.24);
 
     const sweeperGroup = new THREE.Group();
     sweeperGroup.position.set(swX, swBaseY, swZ);
     group.add(sweeperGroup);
 
-    const padRedMat = mat({ color: 0xc22b2b, roughness: 0.45, metalness: 0.08 });
-    const hazardRingMat = mat({ color: 0xd9a82b, roughness: 0.85, ...polyOffset });
-
     addMesh(new THREE.RingGeometry(armLength - 0.14, armLength + 0.06, 40), hazardRingMat, sweeperGroup, 0, 0.008, 0, false, true, -Math.PI / 2);
     addMesh(new THREE.CylinderGeometry(0.56, 0.64, 0.14, 16), steelMat, sweeperGroup, 0, 0.07, 0);
-    addMesh(new THREE.CylinderGeometry(postRadius, postRadius + 0.06, 0.96, 16), steelMat, sweeperGroup, 0, 0.56, 0);
+    addMesh(new THREE.CylinderGeometry(postRadius, postRadius + 0.06, postHeight, 16), steelMat, sweeperGroup, 0, postHeight * 0.5 + 0.08, 0);
     addMesh(new THREE.CylinderGeometry(postRadius + 0.02, postRadius + 0.02, 0.14, 16), ladderRungMat, sweeperGroup, 0, 0.34, 0, false, false);
-    addCol(swX - postRadius, swX + postRadius, swBaseY, swBaseY + 1.12, swZ - postRadius, swZ + postRadius);
+    addCol(swX - postRadius, swX + postRadius, swBaseY, swBaseY + postHeight + 0.16, swZ - postRadius, swZ + postRadius);
 
     const armPivot = new THREE.Group();
     armPivot.position.y = armHeight;
@@ -1273,7 +1329,7 @@ export function createSanAndreasWorld(
     addMesh(new THREE.BoxGeometry(0.46, 0.24, 0.28), steelMat, armPivot, -(postRadius + 0.25), 0, 0, true, false);
 
     sweepers.push({
-      id: 'sweeper_machine_1',
+      id,
       x: swX,
       baseY: swBaseY,
       z: swZ,
@@ -1282,11 +1338,15 @@ export function createSanAndreasWorld(
       armHeight,
       armRadius,
       angle: 0,
-      angularSpeed: 1.95,
+      angularSpeed,
       pivot: armPivot,
       cooldown: 0,
     });
-  }
+  };
+
+  buildSweeperMachine('sweeper_machine_1', 13.5, 0.0, 0.022, 2.85, 0.72, 1.95);
+  buildSweeperMachine('sweeper_ankle_2', 15.8, 17.5, 0.022, 2.65, 0.34, -2.35);
+  buildSweeperMachine('sweeper_high_3', 23.0, 17.5, 0.022, 2.65, 1.24, 2.45);
 
   return {
     group,

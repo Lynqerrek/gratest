@@ -279,7 +279,8 @@ export class CharacterBodyStepper {
         subDt,
         worldTime,
         airBangEligible,
-        this.collisions.airBangHit
+        this.collisions.airBangHit,
+        preAirVy
       );
 
       if (airBangEligible && this.collisions.airBangHit.hit) {

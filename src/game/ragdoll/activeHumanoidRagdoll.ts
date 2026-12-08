@@ -58,7 +58,7 @@ import {
 } from './xpbdSolver';
 
 /**
- * Heavy GTA IV / V-inspired 11-segment Articulated Rigid-Body XPBD Ragdoll Engine.
+ * Heavy GTA IV / V-inspired 17-segment Articulated Rigid-Body XPBD Ragdoll Engine.
  *
  * Uses true rigid bodies (position, quaternion orientation, mass, inertia, linear & angular
  * velocity) with exact XPBD joint pivot constraints, anatomical swing-twist & 1-DOF hinge limits,
@@ -183,7 +183,7 @@ export class ActiveHumanoidRagdoll {
   }
 
   /**
-   * Snapshots the live procedural rig's exact world transforms into the 11 heavy rigid bodies
+   * Snapshots the live procedural rig's exact world transforms into the 17 heavy rigid bodies
    * and activates GTA-style heavy LIMP physics ragdoll.
    */
   public enterLimpFromLiveRig(
@@ -197,7 +197,8 @@ export class ActiveHumanoidRagdoll {
     wallSlam = false,
     diveTackle = false,
     style: LimpEntryStyle = 'STANDARD',
-    obstacleRelTop = 1.0
+    obstacleRelTop = 1.0,
+    sweepVel?: { x: number; y: number; z: number }
   ): void {
     snapshotLiveRigToBodies(this.ctx);
     applyLimpEntryImpulses(
@@ -212,14 +213,15 @@ export class ActiveHumanoidRagdoll {
       wallSlam,
       diveTackle,
       style,
-      obstacleRelTop
+      obstacleRelTop,
+      sweepVel
     );
     cacheNearbyColliders(this.ctx);
     syncBonesToRigFn(this.ctx);
   }
 
   /**
-   * Snapshots the live procedural rig's exact world transforms into the 11 heavy rigid bodies
+   * Snapshots the live procedural rig's exact world transforms into the 17 heavy rigid bodies
    * and triggers a heavy GTA-style knockout collapse (using the same XPBD rigid-body engine
    * as edge slip, staying limp on the floor with autoGetUp disabled).
    */
@@ -310,9 +312,9 @@ export class ActiveHumanoidRagdoll {
   public getCombatBodyPartPoints(out: HitBodyPartPoints): void {
     out.HEAD.copy(this.ctx.bodies[SEG.HEAD].pos);
     out.CHEST.copy(this.ctx.bodies[SEG.CHEST].pos);
-    out.STOMACH.lerpVectors(this.ctx.bodies[SEG.PELVIS].pos, this.ctx.bodies[SEG.CHEST].pos, 0.45);
-    out.L_ARM.lerpVectors(this.ctx.bodies[SEG.L_UPPER_ARM].pos, this.ctx.bodies[SEG.L_FORE_ARM].pos, 0.52);
-    out.R_ARM.lerpVectors(this.ctx.bodies[SEG.R_UPPER_ARM].pos, this.ctx.bodies[SEG.R_FORE_ARM].pos, 0.52);
+    out.STOMACH.copy(this.ctx.bodies[SEG.SPINE].pos);
+    out.L_ARM.lerpVectors(this.ctx.bodies[SEG.L_FORE_ARM].pos, this.ctx.bodies[SEG.L_HAND].pos, 0.35);
+    out.R_ARM.lerpVectors(this.ctx.bodies[SEG.R_FORE_ARM].pos, this.ctx.bodies[SEG.R_HAND].pos, 0.35);
     out.L_LEG.lerpVectors(this.ctx.bodies[SEG.L_THIGH].pos, this.ctx.bodies[SEG.L_SHIN].pos, 0.42);
     out.R_LEG.lerpVectors(this.ctx.bodies[SEG.R_THIGH].pos, this.ctx.bodies[SEG.R_SHIN].pos, 0.42);
   }
@@ -427,7 +429,8 @@ export class ActiveHumanoidRagdoll {
     playerRadius: number,
     playerHeight: number,
     dt: number,
-    airborne = false
+    airborne = false,
+    preAirVy = vel.y
   ): PlayerPushAirBangContact | null {
     return resolveStandingPlayerPushFn(
       this.ctx,
@@ -436,7 +439,8 @@ export class ActiveHumanoidRagdoll {
       playerRadius,
       playerHeight,
       dt,
-      airborne
+      airborne,
+      preAirVy
     );
   }
 
@@ -527,13 +531,16 @@ export class ActiveHumanoidRagdoll {
     if (ctx.impactStunTimer > 0) {
       ctx.impactStunTimer = Math.max(0, ctx.impactStunTimer - safeDt);
     }
+    if (ctx.stumbleCatchTimer > 0) {
+      ctx.stumbleCatchTimer = Math.max(0, ctx.stumbleCatchTimer - safeDt);
+    }
 
     if (ctx.mode === 'GET_UP') {
       stepGetUpMode(ctx, safeDt, syncBonesToRigFn);
       return;
     }
 
-    const subSteps = 2;
+    const subSteps = 3;
     const subDt = safeDt / subSteps;
     for (let s = 0; s < subSteps; s++) {
       applyForcesAndDamping(ctx, subDt);
@@ -563,6 +570,7 @@ export class ActiveHumanoidRagdoll {
       const spSq = b.vel.lengthSq();
       if (spSq > maxSpdSq) maxSpdSq = spSq;
     }
+    ctx.lastMaxSpdSq = maxSpdSq;
 
     if (ctx.mode === 'ACTIVE_STAND') {
       stepActiveStandPostPhysics(ctx, safeDt, anyTouchedNow, pelClearance);
@@ -665,15 +673,15 @@ export class ActiveHumanoidRagdoll {
             hitTargetA = true;
             hitTargetB = true;
           }
-          if (impactSpeed > 4.2) {
-            const coreA = i === SEG.PELVIS || i === SEG.CHEST || i === SEG.HEAD;
-            const coreB = j === SEG.PELVIS || j === SEG.CHEST || j === SEG.HEAD;
-            if (ctxA.mode === 'LIMP' || ctxA.mode === 'GET_UP') {
-              const wA = impactSpeed * (coreA ? 1.0 : 0.88);
+          if (impactSpeed > 4.8) {
+            const coreA = i === SEG.PELVIS || i === SEG.SPINE || i === SEG.CHEST || i === SEG.HEAD;
+            const coreB = j === SEG.PELVIS || j === SEG.SPINE || j === SEG.CHEST || j === SEG.HEAD;
+            if (ctxA.mode === 'LIMP' && ctxA.limpTimer >= 0.08) {
+              const wA = impactSpeed * (coreA ? 1.0 : 0.80);
               if (wA > ctxA.impactPeakSpeed) ctxA.impactPeakSpeed = wA;
             }
-            if (ctxB.mode === 'LIMP' || ctxB.mode === 'GET_UP') {
-              const wB = impactSpeed * (coreB ? 1.0 : 0.88);
+            if (ctxB.mode === 'LIMP' && ctxB.limpTimer >= 0.08) {
+              const wB = impactSpeed * (coreB ? 1.0 : 0.80);
               if (wB > ctxB.impactPeakSpeed) ctxB.impactPeakSpeed = wB;
             }
           }

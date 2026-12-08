@@ -28,43 +28,61 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     b.angVel.multiplyScalar(angAirDrag);
   }
 
-  // GTA 5 Euphoria viscoelastic joint tone: whippy/loose on impact shock, responsive during get-up/balance
+  // GTA 5 Euphoria viscoelastic joint tone across all 16 joints
   if (ctx.mode === 'ACTIVE_STAND') {
     const jd = 10.5;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.CHEST, jd, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.HEAD, jd * 0.9, dt);
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, jd, dt);
+    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, jd, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, jd * 0.92, dt);
+    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, jd * 0.9, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, jd * 0.72, dt);
     applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, jd * 0.78, dt);
+    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, jd * 0.65, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, jd * 0.72, dt);
     applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, jd * 0.78, dt);
+    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, jd * 0.65, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, jd * 0.85, dt);
     applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, jd * 0.82, dt);
+    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, jd * 0.75, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, jd * 0.85, dt);
     applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, jd * 0.82, dt);
+    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, jd * 0.75, dt);
   } else if (ctx.mode === 'GET_UP') {
     const jd = 3.2;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.CHEST, jd, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.HEAD, jd * 0.85, dt);
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, jd, dt);
+    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, jd, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, jd * 0.88, dt);
+    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, jd * 0.85, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, jd * 0.7, dt);
     applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, jd * 0.75, dt);
+    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, jd * 0.6, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, jd * 0.7, dt);
     applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, jd * 0.75, dt);
+    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, jd * 0.6, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, jd * 0.8, dt);
     applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, jd * 0.75, dt);
+    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, jd * 0.65, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, jd * 0.8, dt);
     applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, jd * 0.75, dt);
+    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, jd * 0.65, dt);
   } else {
     const stunned = ctx.impactStunTimer > 0;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.CHEST, stunned ? 3.4 : 5.6, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.HEAD, stunned ? 2.0 : 3.4, dt);
+    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, stunned ? 3.4 : 5.6, dt);
+    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, stunned ? 3.4 : 5.6, dt);
+    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, stunned ? 2.2 : 3.6, dt);
+    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, stunned ? 2.0 : 3.4, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, stunned ? 1.8 : 3.0, dt);
     applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, stunned ? 1.6 : 2.8, dt);
+    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, stunned ? 1.2 : 2.2, dt);
     applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, stunned ? 1.8 : 3.0, dt);
     applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, stunned ? 1.6 : 2.8, dt);
+    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, stunned ? 1.2 : 2.2, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, stunned ? 3.0 : 4.4, dt);
     applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, stunned ? 1.9 : 3.0, dt);
+    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, stunned ? 1.4 : 2.4, dt);
     applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, stunned ? 3.0 : 4.4, dt);
     applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, stunned ? 1.9 : 3.0, dt);
+    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, stunned ? 1.4 : 2.4, dt);
   }
 
   if (ctx.mode === 'LIMP') {
@@ -73,73 +91,93 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     }
 
     const pel = ctx.bodies[SEG.PELVIS];
+    const chest = ctx.bodies[SEG.CHEST];
     const floorY = sampleLocalGround(ctx, pel.pos.x, pel.pos.z, pel.pos.y + 0.35, 0.35);
     const clearance = pel.pos.y - floorY;
     const asym = Math.sin(ctx.flailSeed) >= 0 ? 1 : -1;
+    const comSpd = ctx._comVel.length();
+
+    // 1. GTA 5 Active Stumble Catch-Step Reflex (tries to catch balance, pedal legs & reach hands on stumbles/trips)
+    if (ctx.stumbleCatchTimer > 0 && clearance > 0.38) {
+      const catchFade = THREE.MathUtils.clamp(ctx.stumbleCatchTimer / 0.48, 0, 1);
+      const tStep = ctx.limpTimer * (ctx.flailFreq * 1.15) + ctx.flailSeed;
+      const stepOsc = Math.sin(tStep);
+      const braceArmX = -0.95 - stepOsc * 0.42;
+
+      ctx._v1.set(0, 1, 0).applyQuaternion(pel.quat);
+      if (ctx._v1.y > 0.32) {
+        // Soft counter-balance torque trying to keep upper torso from folding instantly
+        const pelLean = THREE.MathUtils.clamp(comSpd * 0.08, 0, 0.34);
+        ctx._q1.setFromAxisAngle(ctx._axisUp, ctx.currentYaw);
+        ctx._euler.set(pelLean, 0, asym * 0.14, 'XYZ');
+        ctx._q2.setFromEuler(ctx._euler).premultiply(ctx._q1);
+        orientBodyToQuat(ctx, pel, ctx._q2, 16 * catchFade, 3.2, dt);
+        orientBodyToQuat(ctx, chest, ctx._q2, 20 * catchFade, 3.6, dt);
+      }
+
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, braceArmX, 0, 0.56, 3.0 * catchFade, 0.45, dt, 6.2);
+      applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.92, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, braceArmX + stepOsc * 0.84, 0, -0.56, 3.0 * catchFade, 0.45, dt, 6.2);
+      applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.84, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
+
+      // Bicycling / catch-stepping legs under center of mass
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, -0.55 + stepOsc * 0.65, 0, 0.14, 3.4 * catchFade, 0.55, dt, 7.6);
+      applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.82 - stepOsc * 0.52, 0, 0, 3.1 * catchFade, 0.5, dt, 6.8);
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, -0.55 - stepOsc * 0.65, 0, -0.14, 3.4 * catchFade, 0.55, dt, 7.6);
+      applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.82 + stepOsc * 0.52, 0, 0, 3.1 * catchFade, 0.5, dt, 6.8);
+      return;
+    }
 
     if (ctx.impactStunTimer > 0) {
       // During wall-slump / initial collapse while still above ground, subtle GTA 5 catchFall arm reach
-      if (!ctx.anyGroundTouched && clearance > 0.32 && clearance < 1.15 && ctx.limpTimer < 0.45) {
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, -0.82, 0, 0.52, 2.0, 0.35, dt, 4.0);
-        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.82, 0, 0, 1.7, 0.3, dt, 3.2);
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, -0.72, 0, -0.46, 2.0, 0.35, dt, 4.0);
-        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.74, 0, 0, 1.7, 0.3, dt, 3.2);
+      if (!ctx.anyGroundTouched && clearance > 0.32 && clearance < 1.25 && ctx.limpTimer < 0.52) {
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, -0.88, 0, 0.54, 2.3, 0.4, dt, 4.4);
+        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.86, 0, 0, 1.9, 0.35, dt, 3.6);
+        applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.35, 0, 0, 1.0, 0.25, dt, 1.8);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, -0.76, 0, -0.48, 2.3, 0.4, dt, 4.4);
+        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.76, 0, 0, 1.9, 0.35, dt, 3.6);
+        applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.35, 0, 0, 1.0, 0.25, dt, 1.8);
       }
       return;
     }
 
     if (!ctx.anyGroundTouched && clearance > 0.35) {
       // GTA 5 Euphoria: mid-air flailing -> ground-proximity catchFall / BraceForImpact
-      const isFallingDown = ctx._comVel.y < -2.4;
+      const isFallingDown = ctx._comVel.y < -1.9;
       const braceBlend = isFallingDown
-        ? THREE.MathUtils.smoothstep(clearance, 2.5, 0.72)
+        ? THREE.MathUtils.smoothstep(clearance, 2.6, 0.68)
         : 0;
       const flailBlend = 1 - braceBlend;
       const headLow = ctx.bodies[SEG.HEAD].pos.y < pel.pos.y ? 1 : 0;
 
-      const t = ctx.limpAirTime * 9.0 + ctx.flailSeed;
+      const t = ctx.limpAirTime * ctx.flailFreq + ctx.flailSeed;
       const waveL = Math.sin(t);
-      const waveR = Math.sin(t + Math.PI * 0.85);
+      const waveR = Math.sin(t + Math.PI * (0.72 + ctx.writhePose * 0.36));
       const legWave = Math.sin(t * 0.85 + 0.55);
 
-      // Spine & head: slight arch & twist during flail -> chin-tuck & curl during impact brace
-      applyJointTorqueToward(
-        ctx,
-        SEG.PELVIS,
-        SEG.CHEST,
-        0.38 * braceBlend - 0.14 * flailBlend,
-        0.16 * waveL * flailBlend,
-        0.08 * asym * flailBlend,
-        2.2 + 2.6 * braceBlend,
-        0.55,
-        dt,
-        6.8
-      );
-      applyJointTorqueToward(
-        ctx,
-        SEG.CHEST,
-        SEG.HEAD,
-        (0.64 + headLow * 0.15) * braceBlend - 0.14 * flailBlend,
-        0.26 * waveL * flailBlend,
-        0,
-        2.0 + 2.8 * braceBlend,
-        0.45,
-        dt,
-        5.8
-      );
+      const spinePitch = (0.42 * braceBlend - 0.14 * flailBlend) * 0.48;
+      const spineYaw = 0.18 * waveL * flailBlend * 0.48;
+      const spineRoll = 0.10 * asym * flailBlend * 0.48;
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spinePitch, spineYaw, spineRoll, 2.3 + 2.5 * braceBlend, 0.55, dt, 6.2);
+      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spinePitch, spineYaw, spineRoll, 2.3 + 2.5 * braceBlend, 0.55, dt, 6.2);
+
+      const neckPitch = ((0.68 + headLow * 0.18) * braceBlend - 0.14 * flailBlend) * 0.45;
+      const neckYaw = 0.28 * waveL * flailBlend * 0.45;
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, neckPitch, neckYaw, 0, 2.0 + 2.7 * braceBlend, 0.45, dt, 5.2);
+      applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, neckPitch, neckYaw, 0, 2.0 + 2.7 * braceBlend, 0.45, dt, 5.2);
 
       // Arms: wide asymmetric windmilling -> hands-out catchFall or head-shield when inverted
-      const armBraceX = headLow ? -1.42 : -1.06;
-      const elbBraceX = headLow ? -1.72 : -0.92;
+      const armBraceX = headLow ? -1.48 : -1.12;
+      const elbBraceX = headLow ? -1.75 : -0.95;
       applyJointTorqueToward(
         ctx,
         SEG.CHEST,
         SEG.L_UPPER_ARM,
-        (-0.55 + waveL * 0.84) * flailBlend + armBraceX * braceBlend,
+        (-0.55 + waveL * 0.88) * flailBlend + armBraceX * braceBlend,
         0,
-        (0.88 + waveL * 0.42) * flailBlend + 0.44 * braceBlend,
-        2.4 + 2.5 * braceBlend,
-        0.45,
+        (0.88 + waveL * 0.42) * flailBlend + (0.42 + ctx.writhePose * 0.14) * braceBlend,
+        2.5 + 2.6 * braceBlend,
+        0.48,
         dt,
         6.8
       );
@@ -150,20 +188,21 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         (-0.65 - Math.max(0, waveL) * 0.58) * flailBlend + elbBraceX * braceBlend,
         0,
         0,
-        2.1 + 2.4 * braceBlend,
-        0.4,
+        2.2 + 2.4 * braceBlend,
+        0.42,
         dt,
         5.8
       );
+      applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.35 * braceBlend, 0, 0, 1.1, 0.25, dt, 2.2);
       applyJointTorqueToward(
         ctx,
         SEG.CHEST,
         SEG.R_UPPER_ARM,
-        (-0.55 + waveR * 0.84) * flailBlend + (armBraceX + 0.08) * braceBlend,
+        (-0.55 + waveR * 0.88) * flailBlend + (armBraceX + 0.10) * braceBlend,
         0,
-        (-0.88 - waveR * 0.42) * flailBlend - 0.44 * braceBlend,
-        2.4 + 2.5 * braceBlend,
-        0.45,
+        (-0.88 - waveR * 0.42) * flailBlend - (0.42 + (1 - ctx.writhePose) * 0.14) * braceBlend,
+        2.5 + 2.6 * braceBlend,
+        0.48,
         dt,
         6.8
       );
@@ -171,24 +210,25 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         ctx,
         SEG.R_UPPER_ARM,
         SEG.R_FORE_ARM,
-        (-0.65 - Math.max(0, waveR) * 0.58) * flailBlend + (elbBraceX + 0.1) * braceBlend,
+        (-0.65 - Math.max(0, waveR) * 0.58) * flailBlend + (elbBraceX + 0.12) * braceBlend,
         0,
         0,
-        2.1 + 2.4 * braceBlend,
-        0.4,
+        2.2 + 2.4 * braceBlend,
+        0.42,
         dt,
         5.8
       );
+      applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.35 * braceBlend, 0, 0, 1.1, 0.25, dt, 2.2);
 
       // Legs: bicycling air-kick -> bent knees ready to absorb landing
       applyJointTorqueToward(
         ctx,
         SEG.PELVIS,
         SEG.L_THIGH,
-        (-0.44 + legWave * 0.58) * flailBlend + -0.74 * braceBlend,
+        (-0.44 + legWave * 0.62) * flailBlend + -0.78 * braceBlend,
         0,
         0.18,
-        2.6 + 2.1 * braceBlend,
+        2.6 + 2.2 * braceBlend,
         0.55,
         dt,
         7.5
@@ -197,22 +237,23 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         ctx,
         SEG.L_THIGH,
         SEG.L_SHIN,
-        (0.64 - legWave * 0.5) * flailBlend + 0.98 * braceBlend,
+        (0.64 - legWave * 0.52) * flailBlend + 1.02 * braceBlend,
         0,
         0,
-        2.4 + 2.1 * braceBlend,
+        2.4 + 2.2 * braceBlend,
         0.5,
         dt,
         6.8
       );
+      applyJointTorqueToward(ctx, SEG.L_SHIN, SEG.L_FOOT, -0.25 * braceBlend, 0, 0, 1.2, 0.25, dt, 2.6);
       applyJointTorqueToward(
         ctx,
         SEG.PELVIS,
         SEG.R_THIGH,
-        (-0.44 - legWave * 0.58) * flailBlend + -0.68 * braceBlend,
+        (-0.44 - legWave * 0.62) * flailBlend + -0.70 * braceBlend,
         0,
         -0.18,
-        2.6 + 2.1 * braceBlend,
+        2.6 + 2.2 * braceBlend,
         0.55,
         dt,
         7.5
@@ -221,49 +262,37 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         ctx,
         SEG.R_THIGH,
         SEG.R_SHIN,
-        (0.64 + legWave * 0.5) * flailBlend + 0.90 * braceBlend,
+        (0.64 + legWave * 0.52) * flailBlend + 0.92 * braceBlend,
         0,
         0,
-        2.4 + 2.1 * braceBlend,
+        2.4 + 2.2 * braceBlend,
         0.5,
         dt,
         6.8
       );
-    } else if (ctx.anyGroundTouched && ctx.postStunTimer > 0 && ctx.postStunTimer < 1.05) {
-      // Post-impact GTA 5 Euphoria Writhe: subtle hurt curl & rib/head guard before rolling to stand
-      const fade = 1 - ctx.postStunTimer / 1.05;
-      const writheOsc = Math.sin(ctx.postStunTimer * 4.2);
-      applyJointTorqueToward(
-        ctx,
-        SEG.PELVIS,
-        SEG.CHEST,
-        0.30 + writheOsc * 0.08,
-        0.16 * asym,
-        -0.06 * asym,
-        2.5 * fade,
-        0.5,
-        dt,
-        5.0
-      );
-      applyJointTorqueToward(
-        ctx,
-        SEG.CHEST,
-        SEG.HEAD,
-        0.36,
-        -0.24 * asym + writheOsc * 0.1,
-        0,
-        2.1 * fade,
-        0.4,
-        dt,
-        4.2
-      );
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, -0.74, 0, 0.24, 1.9 * fade, 0.4, dt, 4.2);
-      applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -1.28, 0, 0, 1.9 * fade, 0.4, dt, 3.8);
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, -0.48, 0, -0.38, 1.7 * fade, 0.4, dt, 3.8);
-      applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.94, 0, 0, 1.7 * fade, 0.4, dt, 3.5);
-      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, -0.54, 0, 0.10, 2.1 * fade, 0.5, dt, 4.8);
-      applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.86, 0, 0, 2.1 * fade, 0.5, dt, 4.8);
-      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, -0.30, 0, -0.10, 1.7 * fade, 0.5, dt, 4.2);
+      applyJointTorqueToward(ctx, SEG.R_SHIN, SEG.R_FOOT, -0.25 * braceBlend, 0, 0, 1.2, 0.25, dt, 2.6);
+    } else if (ctx.anyGroundTouched && ctx.postStunTimer > 0 && ctx.postStunTimer < 0.85) {
+      // Post-impact GTA 5 Euphoria Writhe: varied rib/head curl that smoothly releases so resting body never shakes
+      const settleDamp = THREE.MathUtils.clamp((Math.sqrt(ctx.lastMaxSpdSq) - 0.16) / 0.28, 0, 1);
+      const fade = (1 - ctx.postStunTimer / 0.85) * (0.35 + 0.65 * settleDamp);
+      if (fade > 0.04) {
+        const writheOsc = Math.sin(ctx.postStunTimer * 4.0 + ctx.flailSeed);
+        const curlBias = ctx.writhePose > 0.5 ? 1 : -1;
+        const spX = (0.28 + writheOsc * 0.07) * 0.5;
+        const spY = 0.18 * asym * curlBias * 0.5;
+        const spZ = -0.07 * asym * 0.5;
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spX, spY, spZ, 2.1 * fade, 0.55, dt, 3.8);
+        applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spX, spY, spZ, 2.1 * fade, 0.55, dt, 3.8);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, 0.16, (-0.22 * asym + writheOsc * 0.09) * 0.5, 0, 1.8 * fade, 0.45, dt, 3.2);
+        applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, 0.16, (-0.22 * asym + writheOsc * 0.09) * 0.5, 0, 1.8 * fade, 0.45, dt, 3.2);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, curlBias > 0 ? -0.72 : -0.45, 0, 0.28, 1.7 * fade, 0.45, dt, 3.4);
+        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, curlBias > 0 ? -1.25 : -0.82, 0, 0, 1.7 * fade, 0.45, dt, 3.2);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, curlBias > 0 ? -0.45 : -0.74, 0, -0.34, 1.6 * fade, 0.45, dt, 3.2);
+        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, curlBias > 0 ? -0.86 : -1.26, 0, 0, 1.6 * fade, 0.45, dt, 3.1);
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, curlBias > 0 ? -0.52 : -0.26, 0, 0.12, 1.8 * fade, 0.5, dt, 3.8);
+        applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, curlBias > 0 ? 0.84 : 0.42, 0, 0, 1.8 * fade, 0.5, dt, 3.8);
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, curlBias > 0 ? -0.28 : -0.54, 0, -0.12, 1.6 * fade, 0.5, dt, 3.5);
+      }
     }
     return;
   }
@@ -298,17 +327,22 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     // Lean chest slightly opposite velocity vector to counter fall
     const counterPitch = THREE.MathUtils.clamp(-fwdDot * 0.14, -0.32, 0.32);
     const counterRoll = THREE.MathUtils.clamp(leftDot * 0.14, -0.28, 0.28);
+    ctx._euler.set(counterPitch * 0.5, 0, counterRoll * 0.5, 'XYZ');
+    ctx._qStepA.setFromEuler(ctx._euler).premultiply(ctx._q1);
     ctx._euler.set(counterPitch, 0, counterRoll, 'XYZ');
     ctx._q2.setFromEuler(ctx._euler).premultiply(ctx._q1);
 
     orientBodyToQuat(ctx, pel, ctx._q1, 48, 8.6, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.SPINE], ctx._qStepA, 54, 9.0, dt);
     orientBodyToQuat(ctx, chest, ctx._q2, 62, 9.6, dt);
 
     const stepSin = Math.sin(ctx.balanceStepPhase) * balanceEffort;
-    const stepDir = fwdDot >= -0.05 ? -1 : 1; // forward stumble reaches legs fwd (-X); back stumble steps back (+X)
+    const stepDir = fwdDot >= -0.05 ? -1 : 1;
     const latWidening = Math.abs(leftDot) * 0.16;
 
-    applyJointTorqueToward(ctx, SEG.CHEST, SEG.HEAD, 0.05 + breathe - counterPitch * 0.6, 0, 0, 22, 3.8, dt, 10);
+    const headPitchTarget = (0.05 + breathe - counterPitch * 0.6) * 0.5;
+    applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, headPitchTarget, 0, 0, 20, 3.5, dt, 9);
+    applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, headPitchTarget, 0, 0, 20, 3.5, dt, 9);
     applyJointTorqueToward(
       ctx,
       SEG.PELVIS,
@@ -333,6 +367,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       dt,
       16
     );
+    applyJointTorqueToward(ctx, SEG.L_SHIN, SEG.L_FOOT, -0.08 - tiltAmt * 0.18, 0, 0, 18, 3.2, dt, 8);
     applyJointTorqueToward(
       ctx,
       SEG.PELVIS,
@@ -357,6 +392,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       dt,
       16
     );
+    applyJointTorqueToward(ctx, SEG.R_SHIN, SEG.R_FOOT, -0.08 - tiltAmt * 0.16, 0, 0, 18, 3.2, dt, 8);
 
     // Arms relax at sides normally and windmill/flare out organically while catching balance
     applyJointTorqueToward(
@@ -372,6 +408,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       11
     );
     applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.34 - balanceEffort * 0.56, 0, 0, 14, 2.8, dt, 9);
+    applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, 0, 0, 0, 10, 2.0, dt, 4);
     applyJointTorqueToward(
       ctx,
       SEG.CHEST,
@@ -385,6 +422,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       11
     );
     applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.34 - balanceEffort * 0.52, 0, 0, 14, 2.8, dt, 9);
+    applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, 0, 0, 0, 10, 2.0, dt, 4);
     return;
   }
 
@@ -392,16 +430,22 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
   const p = THREE.MathUtils.clamp(ctx.getUpTimer / ctx.getUpDuration, 0, 1);
   const muscleDrive = THREE.MathUtils.smoothstep(p, 0.02, 0.55);
   orientBodyToQuat(ctx, ctx.bodies[SEG.PELVIS], ctx.getUpTargetQuat[SEG.PELVIS], 85 * muscleDrive, 9.5, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.SPINE], ctx.getUpTargetQuat[SEG.SPINE], 88 * muscleDrive, 9.8, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.CHEST], ctx.getUpTargetQuat[SEG.CHEST], 95 * muscleDrive, 10.5, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.NECK], ctx.getUpTargetQuat[SEG.NECK], 54 * muscleDrive, 7.2, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.HEAD], ctx.getUpTargetQuat[SEG.HEAD], 48 * muscleDrive, 7.0, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.L_THIGH], ctx.getUpTargetQuat[SEG.L_THIGH], 62 * muscleDrive, 7.5, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.L_SHIN], ctx.getUpTargetQuat[SEG.L_SHIN], 55 * muscleDrive, 7.0, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FOOT], ctx.getUpTargetQuat[SEG.L_FOOT], 46 * muscleDrive, 6.2, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_THIGH], ctx.getUpTargetQuat[SEG.R_THIGH], 62 * muscleDrive, 7.5, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_SHIN], ctx.getUpTargetQuat[SEG.R_SHIN], 55 * muscleDrive, 7.0, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FOOT], ctx.getUpTargetQuat[SEG.R_FOOT], 46 * muscleDrive, 6.2, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.L_UPPER_ARM], ctx.getUpTargetQuat[SEG.L_UPPER_ARM], 44 * muscleDrive, 6.0, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.L_FORE_ARM], ctx.getUpTargetQuat[SEG.L_FORE_ARM], 40 * muscleDrive, 5.5, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_HAND], ctx.getUpTargetQuat[SEG.L_HAND], 34 * muscleDrive, 4.8, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_UPPER_ARM], ctx.getUpTargetQuat[SEG.R_UPPER_ARM], 44 * muscleDrive, 6.0, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_FORE_ARM], ctx.getUpTargetQuat[SEG.R_FORE_ARM], 40 * muscleDrive, 5.5, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_HAND], ctx.getUpTargetQuat[SEG.R_HAND], 34 * muscleDrive, 4.8, dt);
 }
 
 export function stepActiveStandPostPhysics(

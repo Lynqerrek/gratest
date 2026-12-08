@@ -143,12 +143,26 @@ export class DummyAndSweeperPhysics {
         pos.x += outX * push;
         pos.z += outZ * push;
 
+        const preVelX = vel.x;
+        const preVelY = vel.y;
+        const preVelZ = vel.z;
+        const sweepVelX = nx * launchHoriz;
+        const sweepVelY = THREE.MathUtils.clamp(armSpeed * 0.28, 0.85, 2.1);
+        const sweepVelZ = nz * launchHoriz;
+
         return {
           dirX: nx,
           dirZ: nz,
-          velX: nx * launchHoriz + vel.x * 0.2,
-          velY: THREE.MathUtils.clamp(armSpeed * 0.24, 0.75, 1.8),
-          velZ: nz * launchHoriz + vel.z * 0.2,
+          velX: sweepVelX * 0.55 + preVelX * 0.75,
+          velY: Math.max(sweepVelY * 0.4, preVelY * 0.7),
+          velZ: sweepVelZ * 0.55 + preVelZ * 0.75,
+          preVelX,
+          preVelY,
+          preVelZ,
+          sweepVelX,
+          sweepVelY,
+          sweepVelZ,
+          hitHeight: THREE.MathUtils.clamp(armY - pos.y, 0.08, height),
           contactX: cx,
           contactY: armY,
           contactZ: cz,
@@ -172,7 +186,7 @@ export class DummyAndSweeperPhysics {
         const activeB = Boolean(ragB && ragB.mode !== 'CALM');
 
         if (activeA && activeB) {
-          // Handled via 11-segment rigid-body collisions in RagdollEngine.resolveAllInterRagdollCollisions()
+          // Handled via 17-segment rigid-body collisions in RagdollEngine.resolveAllInterRagdollCollisions()
           continue;
         }
 
@@ -224,8 +238,10 @@ export class DummyAndSweeperPhysics {
     dt = 1 / 60,
     worldTime = 0,
     airBangEligible = false,
-    airBangOut?: AirBangHit
+    airBangOut?: AirBangHit,
+    preAirVy = vel.y
   ): void {
+    const trueVy = Math.min(vel.y, preAirVy);
     for (const dummy of world.dummies) {
       const rag = dummy.getActiveRagdoll?.();
       if (rag && (rag.mode === 'LIMP' || rag.mode === 'GET_UP')) {
@@ -235,7 +251,8 @@ export class DummyAndSweeperPhysics {
           PHYSICS_CONSTANTS.PLAYER_RADIUS,
           height,
           dt,
-          airBangEligible
+          airBangEligible,
+          trueVy
         );
         if (
           airBangEligible &&
@@ -260,7 +277,7 @@ export class DummyAndSweeperPhysics {
         continue;
       }
       if (dummy.health <= 0) continue;
-      if (pos.y + height <= dummy.baseY || pos.y >= dummy.baseY + dummy.height) {
+      if (pos.y + height <= dummy.baseY || pos.y >= dummy.baseY + dummy.height + 0.42) {
         continue;
       }
       const dx = pos.x - dummy.x;
@@ -269,7 +286,7 @@ export class DummyAndSweeperPhysics {
       const minDist = PHYSICS_CONSTANTS.PLAYER_RADIUS + dummy.radius;
       if (dist < minDist) {
         const preVx = vel.x;
-        const preVy = vel.y;
+        const preVy = trueVy;
         const preVz = vel.z;
         const nx = dist > 1e-5 ? dx / dist : Math.sin(currentRotation);
         const nz = dist > 1e-5 ? dz / dist : Math.cos(currentRotation);
@@ -280,14 +297,19 @@ export class DummyAndSweeperPhysics {
         const horizSpeed = Math.hypot(preVx, preVz);
         const dirDot = horizSpeed > 1e-4 ? dot / horizSpeed : 0;
 
+        const coreMinDist =
+          dummy.kind === 'human'
+            ? PHYSICS_CONSTANTS.PLAYER_RADIUS + dummy.radius * 0.74
+            : minDist;
         const jumpHorizBang =
           airBangEligible &&
-          ((inwardSpeed >= 1.45 && dirDot <= -0.35) || (horizSpeed >= 2.0 && inwardSpeed >= 0.95));
+          dist < coreMinDist &&
+          ((inwardSpeed >= 1.25 && dirDot <= -0.25) || (horizSpeed >= 1.95 && inwardSpeed >= 0.95));
         const jumpDropOnTop =
           airBangEligible &&
-          preVy < -1.4 &&
-          pos.y >= dummy.baseY + dummy.height * 0.42 &&
-          horizSpeed >= 0.6;
+          dist < minDist * 0.96 &&
+          pos.y >= dummy.baseY + 0.25 &&
+          (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.45, dummy.height * 0.36));
 
         if (jumpHorizBang || jumpDropOnTop) {
           if (dummy.kind === 'human') {
@@ -306,8 +328,13 @@ export class DummyAndSweeperPhysics {
             vel.z -= dot * nz;
           }
 
-          const effectiveSpeed = Math.max(inwardSpeed, horizSpeed * 0.9, 1.8);
-          const tackleBump = THREE.MathUtils.clamp(effectiveSpeed * 1.15 + 1.45, 3.4, 6.4);
+          const fallSpd = Math.max(0, -preVy);
+          const effectiveSpeed = jumpDropOnTop
+            ? Math.max(inwardSpeed, horizSpeed * 0.9, fallSpd * 0.95, 3.6)
+            : Math.max(inwardSpeed, horizSpeed * 0.9, 2.2);
+          const tackleBump = jumpDropOnTop
+            ? THREE.MathUtils.clamp(effectiveSpeed * 1.25 + 2.2, 5.9, 7.6)
+            : THREE.MathUtils.clamp(effectiveSpeed * 1.25 + 2.0, 5.8, 7.2);
           const tangDot = preVx * -nz + preVz * nx;
           const rawImpX = -nx * tackleBump + -nz * tangDot * 0.4;
           const rawImpZ = -nz * tackleBump + nx * tangDot * 0.4;
