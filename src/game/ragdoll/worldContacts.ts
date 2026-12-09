@@ -618,10 +618,10 @@ function solveProbeWorldContact(
         pen = rad + m;
       }
 
-      if (box.isStairStep && ny > 0.25 && curBottomY < box.maxY - 0.04) {
+      if (ny > 0.18 && curBottomY < box.maxY - 0.04) {
         const hL = Math.hypot(nx, nz);
-        if (hL > 1e-4) {
-          // Keep stair riser contacts horizontal & non-launching while never clipping into steps
+        if (hL > (box.isStairStep ? 1e-4 : 0.22)) {
+          // Keep side wall/box/stair-riser contacts horizontal & non-launching while never clipping into obstacles
           ny = 0;
           nx /= hL;
           nz /= hL;

@@ -483,13 +483,14 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
   const invDt = 1 / dt;
   const twoInvDt = 2 / dt;
 
-  let anyContactInStep = false;
+  let anyGroundInStep = false;
+  let anyColliderInStep = false;
   for (let i = 0; i < SEG_COUNT; i++) {
-    if (ctx.bodies[i].touchedGround || ctx.bodies[i].touchedCollider) {
-      anyContactInStep = true;
-      break;
-    }
+    const b = ctx.bodies[i];
+    if (b.touchedGround) anyGroundInStep = true;
+    if (b.touchedCollider && !b.touchedSweeper) anyColliderInStep = true;
   }
+  const anyContactInStep = anyGroundInStep || anyColliderInStep;
 
   for (let i = 0; i < SEG_COUNT; i++) {
     const b = ctx.bodies[i];
@@ -517,6 +518,38 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
       b.vel.set(0, 0, 0);
       b.angVel.set(0, 0, 0);
       continue;
+    }
+
+    // Clamp wall/box/door depenetration spikes FIRST and independently of touchedGround
+    // so floor-touching segments slammed into a wall never keep explosive rebound velocity.
+    if (b.touchedCollider && !b.touchedSweeper) {
+      const maxUp = Math.max(b.preVel.y, 0.02);
+      if (b.vel.y > maxUp) {
+        b.vel.y = maxUp;
+      }
+      const preSpd = b.preVel.length();
+      const preH = Math.hypot(b.preVel.x, b.preVel.z);
+      const maxPostH =
+        ctx.mode === 'LIMP' && ctx.impactWhipStyle === 'WALL_SLAM' && ctx.limpTimer < 0.12
+          ? Math.max(preH * 0.85 + 0.15, 0.8)
+          : Math.max(preH * 0.92 + 0.15, 0.95);
+      const postH = Math.hypot(b.vel.x, b.vel.z);
+      if (postH > maxPostH && postH > 1e-5) {
+        const sh = maxPostH / postH;
+        b.vel.x *= sh;
+        b.vel.z *= sh;
+      }
+      const maxPostColliderSpd =
+        ctx.mode === 'LIMP' && ctx.impactWhipStyle === 'WALL_SLAM' && ctx.limpTimer < 0.12
+          ? Math.max(preSpd * 0.85 + 0.20, 1.1)
+          : Math.max(preSpd * 0.92 + 0.20, 1.25);
+      const postSpd = b.vel.length();
+      if (postSpd > maxPostColliderSpd && postSpd > 1e-5) {
+        b.vel.multiplyScalar(maxPostColliderSpd / postSpd);
+      }
+      const colDrag = Math.exp(-3.8 * dt);
+      b.vel.x *= colDrag;
+      b.vel.z *= colDrag;
     }
 
     if (b.touchedGround) {
@@ -549,56 +582,48 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
         if (b.angVel.lengthSq() < 0.016) b.angVel.set(0, 0, 0);
       }
     } else if (b.touchedCollider) {
-      // Prevent stair risers, walls, or box edges from inventing launch velocities
-      const maxUp = Math.max(b.preVel.y, 0.02);
-      if (b.vel.y > maxUp) {
-        b.vel.y = maxUp;
-      }
-      if (!b.touchedSweeper) {
-        const preSpd = b.preVel.length();
-        const maxPostColliderSpd =
-          ctx.mode === 'LIMP' && ctx.impactWhipStyle === 'WALL_SLAM' && ctx.limpTimer < 0.12
-            ? Math.max(preSpd * 0.85 + 0.35, 1.8)
-            : Math.max(preSpd * 0.94 + 0.55, 2.4);
-        const postSpd = b.vel.length();
-        if (postSpd > maxPostColliderSpd && postSpd > 1e-5) {
-          b.vel.multiplyScalar(maxPostColliderSpd / postSpd);
-        }
-      }
-      const colDrag = Math.exp(-3.4 * dt);
-      b.vel.x *= colDrag;
-      b.vel.z *= colDrag;
       if (b.vel.lengthSq() < 0.08 && b.angVel.lengthSq() < 0.5) {
         b.vel.multiplyScalar(0.52);
         b.angVel.multiplyScalar(0.52);
       }
     } else if (ctx.mode !== 'ACTIVE_STAND') {
-      // Prevent XPBD constraint pull from cascading upward velocity when limbs touch stairs/ground
-      const maxUp = anyContactInStep
+      // Prevent XPBD constraint pull from cascading upward or lateral launch when limbs touch walls/stairs/ground
+      const maxUp = anyColliderInStep
+        ? Math.max(b.preVel.y + 0.03, 0.12)
+        : anyContactInStep
         ? Math.max(b.preVel.y + 0.06, 0.22)
         : Math.max(b.preVel.y + 0.16, 0.48);
       if (b.vel.y > maxUp) {
         b.vel.y = maxUp;
       }
-      if (
-        anyContactInStep &&
-        ctx.mode === 'LIMP' &&
-        ctx.impactWhipStyle === 'WALL_SLAM' &&
-        ctx.limpTimer < 0.12
-      ) {
+      if (anyColliderInStep) {
         const preH = Math.hypot(b.preVel.x, b.preVel.z);
         const postH = Math.hypot(b.vel.x, b.vel.z);
-        const maxWallSlamH = Math.max(preH + 0.35, 1.45);
-        if (postH > maxWallSlamH && postH > 1e-5) {
-          const s = maxWallSlamH / postH;
+        const maxCoupledH = Math.max(preH * 0.98 + 0.25, 1.4);
+        if (postH > maxCoupledH && postH > 1e-5) {
+          const s = maxCoupledH / postH;
           b.vel.x *= s;
           b.vel.z *= s;
         }
       }
     } else {
-      const maxUp = Math.max(b.preVel.y + 0.8, 1.5);
+      const maxUp = anyColliderInStep
+        ? Math.max(b.preVel.y + 0.04, 0.16)
+        : anyGroundInStep
+        ? Math.max(b.preVel.y + 0.12, 0.45)
+        : Math.max(b.preVel.y + 0.4, 0.95);
       if (b.vel.y > maxUp) {
         b.vel.y = maxUp;
+      }
+      if (anyColliderInStep) {
+        const preH = Math.hypot(b.preVel.x, b.preVel.z);
+        const postH = Math.hypot(b.vel.x, b.vel.z);
+        const maxCoupledH = Math.max(preH * 0.98 + 0.30, 1.6);
+        if (postH > maxCoupledH && postH > 1e-5) {
+          const s = maxCoupledH / postH;
+          b.vel.x *= s;
+          b.vel.z *= s;
+        }
       }
     }
 
