@@ -614,8 +614,13 @@ export class SanAndreasController {
     return this.physics.getFloorHeightUnder(x, z, currentY, stepAllowance);
   }
 
-  private sampleSurfaceAtFoot = (x: number, z: number, refY: number): number => {
-    return this.physics.sampleSurfaceAtFoot(x, z, refY);
+  private sampleSurfaceAtFoot = (
+    x: number,
+    z: number,
+    refY: number,
+    supportRadius?: number
+  ): number => {
+    return this.physics.sampleSurfaceAtFoot(x, z, refY, supportRadius);
   };
 
   private resetAnimRuntime = (
@@ -1056,6 +1061,7 @@ export class SanAndreasController {
           combatImpactStrength: this.combat.combatImpactStrength,
           combatTargetLower: this.combat.combatTargetLower,
           sampleSurfaceHeight: this.sampleSurfaceAtFoot,
+          resolveFootClearance: this.physics.resolveFootClearance,
           sampleKickObstacle: this.physics.sweepKickObstacle,
           updateDuffelPhysics: this.playerRig.updateDuffelPhysics,
         });

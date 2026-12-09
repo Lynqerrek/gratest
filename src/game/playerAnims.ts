@@ -67,6 +67,20 @@ export interface AnimRuntimeState {
   rFootSurfaceY: number;
   lFootTargetY: number;
   rFootTargetY: number;
+  lFootTargetX: number;
+  lFootTargetZ: number;
+  rFootTargetX: number;
+  rFootTargetZ: number;
+  fkLHipX: number;
+  fkLHipY: number;
+  fkLHipZ: number;
+  fkLKneeX: number;
+  fkLFootX: number;
+  fkRHipX: number;
+  fkRHipY: number;
+  fkRHipZ: number;
+  fkRKneeX: number;
+  fkRFootX: number;
   lFootIkBlend: number;
   rFootIkBlend: number;
   lInSwing: boolean;
@@ -213,7 +227,20 @@ export interface AnimPoseInput {
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
-  sampleSurfaceHeight?: (x: number, z: number, refY: number) => number;
+  sampleSurfaceHeight?: (
+    x: number,
+    z: number,
+    refY: number,
+    supportRadius?: number
+  ) => number;
+  resolveFootClearance?: (
+    rootX: number,
+    rootZ: number,
+    footFloorY: number,
+    radius: number,
+    target: THREE.Vector3,
+    outNormalXZ?: THREE.Vector2
+  ) => boolean;
   sampleKickObstacle?: (
     from: THREE.Vector3,
     to: THREE.Vector3,
@@ -414,17 +441,34 @@ const _rKinetic: FootKineticSample = {
   stanceWeight: 1,
   swingProgress: 0,
 };
-const _flatFloorSampler = (_x: number, _z: number, refY: number) => refY;
+const _flatFloorSampler = (_x: number, _z: number, refY: number, _r?: number) => refY;
 const _travelDirWorld = new THREE.Vector3();
+const _ikFbPole = new THREE.Vector3();
+const _footWallNormL = new THREE.Vector2();
+const _footWallNormR = new THREE.Vector2();
 
 export interface FootprintSampleResult {
   surfaceY: number;
   hardFloorY: number;
   nudgeFwd: number;
+  supported?: boolean;
+  rawFloorY?: number;
 }
 
-const _footprintResultL: FootprintSampleResult = { surfaceY: 0, hardFloorY: 0, nudgeFwd: 0 };
-const _footprintResultR: FootprintSampleResult = { surfaceY: 0, hardFloorY: 0, nudgeFwd: 0 };
+const _footprintResultL: FootprintSampleResult = {
+  surfaceY: 0,
+  hardFloorY: 0,
+  nudgeFwd: 0,
+  supported: true,
+  rawFloorY: 0,
+};
+const _footprintResultR: FootprintSampleResult = {
+  surfaceY: 0,
+  hardFloorY: 0,
+  nudgeFwd: 0,
+  supported: true,
+  rawFloorY: 0,
+};
 const _envOut = { surfY: 0, extraArc: 0 };
 
 type RagdollContactKey =
@@ -459,7 +503,7 @@ const RAGDOLL_CONTACT_PARTS: readonly [RagdollContactKey, number][] = [
 ];
 
 export function sampleStairAwareFootprint(
-  sampleSurfaceHeight: (x: number, z: number, refY: number) => number,
+  sampleSurfaceHeight: (x: number, z: number, refY: number, supportRadius?: number) => number,
   footPos: THREE.Vector3,
   fwdVec: THREE.Vector3,
   sideVec: THREE.Vector3,
@@ -468,70 +512,109 @@ export function sampleStairAwareFootprint(
   highBoundY: number,
   out: FootprintSampleResult
 ): FootprintSampleResult {
-  const clampValid = (h: number, fallback: number) =>
-    h >= lowBoundY && h <= highBoundY ? h : fallback;
+  const FOOT_PROBE_RADIUS = 0.045;
+  const rawMid = sampleSurfaceHeight(footPos.x, footPos.z, refY, FOOT_PROBE_RADIUS);
+  const rawHeel = sampleSurfaceHeight(
+    footPos.x - fwdVec.x * 0.055,
+    footPos.z - fwdVec.z * 0.055,
+    refY,
+    FOOT_PROBE_RADIUS
+  );
+  const rawBall = sampleSurfaceHeight(
+    footPos.x + fwdVec.x * 0.075,
+    footPos.z + fwdVec.z * 0.075,
+    refY,
+    FOOT_PROBE_RADIUS
+  );
+  const rawToe = sampleSurfaceHeight(
+    footPos.x + fwdVec.x * 0.155,
+    footPos.z + fwdVec.z * 0.155,
+    refY,
+    FOOT_PROBE_RADIUS
+  );
+  const rawEdgeL = sampleSurfaceHeight(
+    footPos.x + fwdVec.x * 0.04 + sideVec.x * 0.036,
+    footPos.z + fwdVec.z * 0.04 + sideVec.z * 0.036,
+    refY,
+    FOOT_PROBE_RADIUS
+  );
+  const rawEdgeR = sampleSurfaceHeight(
+    footPos.x + fwdVec.x * 0.04 - sideVec.x * 0.036,
+    footPos.z + fwdVec.z * 0.04 - sideVec.z * 0.036,
+    refY,
+    FOOT_PROBE_RADIUS
+  );
 
-  const hMid = clampValid(sampleSurfaceHeight(footPos.x, footPos.z, refY), refY);
-  const hHeel = clampValid(
-    sampleSurfaceHeight(footPos.x - fwdVec.x * 0.055, footPos.z - fwdVec.z * 0.055, refY),
-    hMid
-  );
-  const hBall = clampValid(
-    sampleSurfaceHeight(footPos.x + fwdVec.x * 0.075, footPos.z + fwdVec.z * 0.075, refY),
-    hMid
-  );
-  const hToe = clampValid(
-    sampleSurfaceHeight(footPos.x + fwdVec.x * 0.155, footPos.z + fwdVec.z * 0.155, refY),
-    hMid
-  );
-  const hEdgeL = clampValid(
-    sampleSurfaceHeight(
-      footPos.x + fwdVec.x * 0.04 + sideVec.x * 0.036,
-      footPos.z + fwdVec.z * 0.04 + sideVec.z * 0.036,
-      refY
-    ),
-    hMid
-  );
-  const hEdgeR = clampValid(
-    sampleSurfaceHeight(
-      footPos.x + fwdVec.x * 0.04 - sideVec.x * 0.036,
-      footPos.z + fwdVec.z * 0.04 - sideVec.z * 0.036,
-      refY
-    ),
-    hMid
-  );
+  const isValid = (h: number) => h >= lowBoundY && h <= highBoundY;
+  const midOk = isValid(rawMid);
+  const ballOk = isValid(rawBall);
+  const heelOk = isValid(rawHeel);
+  const toeOk = isValid(rawToe);
+  const edgeLOk = isValid(rawEdgeL);
+  const edgeROk = isValid(rawEdgeR);
 
-  // Weight-bearing sole spans ankle (mid) to ball of foot
-  let treadY = Math.max(hMid, hBall);
   let nudgeFwd = 0;
 
-  // Accept lateral sole edges only if they aren't a narrow side curb/wall spike
-  const latMax = Math.max(
-    hEdgeL <= treadY + 0.12 ? hEdgeL : treadY,
-    hEdgeR <= treadY + 0.12 ? hEdgeR : treadY
-  );
-  treadY = Math.max(treadY, latMax);
+  if (midOk || ballOk) {
+    let treadY = midOk && ballOk ? Math.max(rawMid, rawBall) : midOk ? rawMid : rawBall;
+    const hMid = midOk ? rawMid : treadY;
+    const hBall = ballOk ? rawBall : treadY;
 
-  // Going down stairs (or stepping backward up): ankle/ball are on lower tread while heel overhangs upper lip
-  if (hHeel > treadY + 0.04 && hMid <= hBall + 0.03) {
-    nudgeFwd = 0.048;
-  } else if (hHeel > treadY + 0.04 && hBall > hMid + 0.04) {
-    treadY = hHeel;
-  }
+    // Accept lateral sole edges only if they aren't a narrow side curb/wall spike
+    const latMax = Math.max(
+      edgeLOk && rawEdgeL <= treadY + 0.1 ? rawEdgeL : treadY,
+      edgeROk && rawEdgeR <= treadY + 0.1 ? rawEdgeR : treadY
+    );
+    treadY = Math.max(treadY, latMax);
 
-  // Going up stairs (or stepping backward down): toe grazes higher riser while ankle/ball are below
-  if (hToe > treadY + 0.04) {
-    if (hBall > hMid + 0.04) {
-      treadY = hToe;
-      nudgeFwd = 0.042;
-    } else {
-      nudgeFwd = -0.052;
+    // Stair step detection only within genuine stair riser range (<= 0.34m)
+    if (heelOk && rawHeel > treadY + 0.04 && rawHeel - treadY <= 0.34) {
+      if (hMid <= hBall + 0.03) {
+        nudgeFwd = 0.045;
+      } else if (hBall > hMid + 0.04) {
+        treadY = rawHeel;
+      }
     }
+
+    if (toeOk && rawToe > treadY + 0.04 && rawToe - treadY <= 0.34) {
+      if (hBall > hMid + 0.04) {
+        treadY = rawToe;
+        nudgeFwd = 0.042;
+      } else {
+        nudgeFwd = -0.048;
+      }
+    }
+
+    out.surfaceY = treadY;
+    out.hardFloorY = hMid;
+    out.nudgeFwd = nudgeFwd;
+    out.supported = true;
+    out.rawFloorY = midOk ? rawMid : treadY;
+    return out;
   }
 
-  out.surfaceY = treadY;
-  out.hardFloorY = hMid;
-  out.nudgeFwd = nudgeFwd;
+  // Weight-bearing center/ball of the foot is NOT within reachable [lowBoundY, highBoundY]
+  const rawBelowMid = rawMid <= highBoundY ? rawMid : -Infinity;
+  const rawBelowBall = rawBall <= highBoundY ? rawBall : -Infinity;
+  let rawBest = Math.max(rawBelowMid, rawBelowBall);
+  if (rawBest === -Infinity) rawBest = refY;
+
+  if (heelOk && rawHeel - rawBest <= 0.34) {
+    // Normal small step-down right at heel edge
+    out.surfaceY = rawHeel;
+    out.hardFloorY = rawHeel;
+    out.nudgeFwd = 0.04;
+    out.supported = true;
+    out.rawFloorY = rawHeel;
+    return out;
+  }
+
+  // Overhanging a deep drop / steep stair wall end: let foot hang cleanly instead of snapping to refY
+  out.supported = false;
+  out.rawFloorY = rawBest;
+  out.surfaceY = Math.max(rawBest, refY - 0.18);
+  out.hardFloorY = rawBest;
+  out.nudgeFwd = heelOk && rawHeel - rawBest > 0.34 ? -0.036 : 0;
   return out;
 }
 
@@ -564,9 +647,17 @@ function solveTwoBoneBasis(
 
   _ikB1.copy(_ikDir);
   _ikB2.copy(_ikPole).addScaledVector(_ikB1, -_ikPole.dot(_ikB1));
-  if (_ikB2.lengthSq() < 1e-4) {
-    _ikPole.set(fbPoleX, fbPoleY, fbPoleZ).normalize();
+  const projLenSq = _ikB2.lengthSq();
+  if (projLenSq < 0.04) {
+    const fbMix = 1 - THREE.MathUtils.smoothstep(projLenSq, 0.0005, 0.04);
+    _ikFbPole.set(fbPoleX, fbPoleY, fbPoleZ).normalize();
+    _ikPole.lerp(_ikFbPole, fbMix).normalize();
     _ikB2.copy(_ikPole).addScaledVector(_ikB1, -_ikPole.dot(_ikB1));
+    if (_ikB2.lengthSq() < 1e-6) {
+      if (Math.abs(_ikB1.x) < 0.8) _ikB2.set(1, 0, 0);
+      else _ikB2.set(0, 0, 1);
+      _ikB2.addScaledVector(_ikB1, -_ikB2.dot(_ikB1));
+    }
   }
   _ikB2.normalize();
   _ikB3.crossVectors(_ikB1, _ikB2).normalize();
@@ -704,7 +795,11 @@ export function applyTwoBoneLegIK(
   if (rawDist < 1e-4) return;
   _ikDir.divideScalar(rawDist);
 
-  const dist = THREE.MathUtils.clamp(rawDist, 0.16, thighLen + shinLen - 0.006);
+  const dist = THREE.MathUtils.clamp(
+    rawDist,
+    clampAboveHip ? 0.22 : 0.16,
+    thighLen + shinLen - 0.006
+  );
 
   if (poleLocalOverride && poleLocalOverride.lengthSq() > 1e-5) {
     _ikPole.copy(poleLocalOverride).normalize();
@@ -810,6 +905,20 @@ export function createAnimRuntime(): AnimRuntimeState {
     rFootSurfaceY: 0,
     lFootTargetY: 0,
     rFootTargetY: 0,
+    lFootTargetX: 0,
+    lFootTargetZ: 0,
+    rFootTargetX: 0,
+    rFootTargetZ: 0,
+    fkLHipX: 0,
+    fkLHipY: 0,
+    fkLHipZ: 0,
+    fkLKneeX: 0.04,
+    fkLFootX: 0,
+    fkRHipX: 0,
+    fkRHipY: 0,
+    fkRHipZ: 0,
+    fkRKneeX: 0.04,
+    fkRFootX: 0,
     lFootIkBlend: 0,
     rFootIkBlend: 0,
     lInSwing: false,
@@ -951,6 +1060,7 @@ export function updatePlayerAnimation(
     combatImpactStrength = 0,
     combatTargetLower = false,
     sampleSurfaceHeight,
+    resolveFootClearance,
     sampleKickObstacle,
     updateDuffelPhysics,
   } = input;
@@ -3492,13 +3602,24 @@ export function updatePlayerAnimation(
   dampRot(joints.rightElbow.rotation, TARGET.rElbowX);
   dampRot(joints.rightHand.rotation, TARGET.rHandX);
 
-  dampRot(joints.leftHip.rotation, TARGET.lHipX, TARGET.lHipY, TARGET.lHipZ);
-  dampRot(joints.leftKnee.rotation, TARGET.lKneeX);
-  dampRot(joints.leftFoot.rotation, TARGET.lFootX);
+  anim.fkLHipX = d(anim.fkLHipX, TARGET.lHipX);
+  anim.fkLHipY = d(anim.fkLHipY, TARGET.lHipY);
+  anim.fkLHipZ = d(anim.fkLHipZ, TARGET.lHipZ);
+  anim.fkLKneeX = d(anim.fkLKneeX, TARGET.lKneeX);
+  anim.fkLFootX = d(anim.fkLFootX, TARGET.lFootX);
+  anim.fkRHipX = d(anim.fkRHipX, TARGET.rHipX);
+  anim.fkRHipY = d(anim.fkRHipY, TARGET.rHipY);
+  anim.fkRHipZ = d(anim.fkRHipZ, TARGET.rHipZ);
+  anim.fkRKneeX = d(anim.fkRKneeX, TARGET.rKneeX);
+  anim.fkRFootX = d(anim.fkRFootX, TARGET.rFootX);
 
-  dampRot(joints.rightHip.rotation, TARGET.rHipX, TARGET.rHipY, TARGET.rHipZ);
-  dampRot(joints.rightKnee.rotation, TARGET.rKneeX);
-  dampRot(joints.rightFoot.rotation, TARGET.rFootX);
+  joints.leftHip.rotation.set(anim.fkLHipX, anim.fkLHipY, anim.fkLHipZ);
+  joints.leftKnee.rotation.set(anim.fkLKneeX, 0, 0);
+  joints.leftFoot.rotation.set(anim.fkLFootX, 0, 0);
+
+  joints.rightHip.rotation.set(anim.fkRHipX, anim.fkRHipY, anim.fkRHipZ);
+  joints.rightKnee.rotation.set(anim.fkRKneeX, 0, 0);
+  joints.rightFoot.rotation.set(anim.fkRFootX, 0, 0);
 
   // 1) Precision 4-Limb Rung Grabbing IK on Ladder
   if (state === 'LADDER_CLIMB' && ladder && ladder.rungYs.length >= 2 && ladder.exitProgress <= 0) {
@@ -3756,11 +3877,16 @@ export function updatePlayerAnimation(
     joints.leftFoot.getWorldPosition(_lFootWorld);
     joints.rightFoot.getWorldPosition(_rFootWorld);
 
+    const wasIkInit = anim.ikInitialized;
     if (!anim.ikInitialized) {
       anim.lFootSurfaceY = playerWorldY;
       anim.rFootSurfaceY = playerWorldY;
       anim.lFootTargetY = _lFootWorld.y;
       anim.rFootTargetY = _rFootWorld.y;
+      anim.lFootTargetX = _lFootWorld.x;
+      anim.lFootTargetZ = _lFootWorld.z;
+      anim.rFootTargetX = _rFootWorld.x;
+      anim.rFootTargetZ = _rFootWorld.z;
       anim.lInSwing = false;
       anim.rInSwing = false;
       anim.lSwingStartSurfY = playerWorldY;
@@ -3775,7 +3901,8 @@ export function updatePlayerAnimation(
 
     if (footIkMode === 'STAND' || footIkMode === 'GAIT') {
       const sampleRefY = Math.max(playerWorldY, physicsWorldY);
-      const lowBoundY = Math.min(playerWorldY, physicsWorldY) - 0.58;
+      const maxReachDrop = kineticCrouching ? 0.56 : 0.45;
+      const lowBoundY = Math.min(playerWorldY, physicsWorldY) - maxReachDrop;
       const highBoundY = sampleRefY + 0.36;
 
       const strideFwd = kineticCrouching
@@ -3968,17 +4095,65 @@ export function updatePlayerAnimation(
         anim.rWasSwinging = false;
       }
 
+      const rxRoot = joints.root.position.x;
+      const rzRoot = joints.root.position.z;
+      const standRootJump =
+        !wasIkInit ||
+        (anim.rootPosInit && Math.hypot(rxRoot - anim.lastRootPosX, rzRoot - anim.lastRootPosZ) > 1.0);
+      anim.rootPosInit = true;
+      anim.lastRootPosX = rxRoot;
+      anim.lastRootPosZ = rzRoot;
+
+      _footWallNormL.set(0, 0);
+      _footWallNormR.set(0, 0);
+      if (resolveFootClearance) {
+        resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.068, _lTargetWorld, _footWallNormL);
+        resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.068, _rTargetWorld, _footWallNormR);
+      }
+
       const nudgeW = footIkMode === 'STAND' ? 0.8 : Math.max(0.45, kineticGaitWeight);
-      const sampleAndNudge = (target: THREE.Vector3, res: FootprintSampleResult) => {
+      const sampleAndNudge = (
+        target: THREE.Vector3,
+        res: FootprintSampleResult,
+        wallNorm: THREE.Vector2
+      ) => {
         sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
         if (res.nudgeFwd !== 0) {
-          target.x += _fwdVec.x * res.nudgeFwd * nudgeW;
-          target.z += _fwdVec.z * res.nudgeFwd * nudgeW;
+          const applyW = res.supported === false ? 0.55 : nudgeW;
+          target.x += _fwdVec.x * res.nudgeFwd * applyW;
+          target.z += _fwdVec.z * res.nudgeFwd * applyW;
+          if (resolveFootClearance) {
+            resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.068, target, wallNorm);
+          }
+          sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
         }
       };
-      sampleAndNudge(_lTargetWorld, _footprintResultL);
-      sampleAndNudge(_rTargetWorld, _footprintResultR);
+      sampleAndNudge(_lTargetWorld, _footprintResultL, _footWallNormL);
+      sampleAndNudge(_rTargetWorld, _footprintResultR, _footWallNormR);
 
+      if (standRootJump) {
+        anim.lFootTargetX = _lTargetWorld.x;
+        anim.lFootTargetZ = _lTargetWorld.z;
+        anim.rFootTargetX = _rTargetWorld.x;
+        anim.rFootTargetZ = _rTargetWorld.z;
+      } else {
+        const xzRate = footIkMode === 'STAND' ? 20 : 42;
+        anim.lFootTargetX = THREE.MathUtils.damp(anim.lFootTargetX, _lTargetWorld.x, xzRate, dt);
+        anim.lFootTargetZ = THREE.MathUtils.damp(anim.lFootTargetZ, _lTargetWorld.z, xzRate, dt);
+        anim.rFootTargetX = THREE.MathUtils.damp(anim.rFootTargetX, _rTargetWorld.x, xzRate, dt);
+        anim.rFootTargetZ = THREE.MathUtils.damp(anim.rFootTargetZ, _rTargetWorld.z, xzRate, dt);
+      }
+      _lTargetWorld.x = anim.lFootTargetX;
+      _lTargetWorld.z = anim.lFootTargetZ;
+      _rTargetWorld.x = anim.rFootTargetX;
+      _rTargetWorld.z = anim.rFootTargetZ;
+      if (resolveFootClearance) {
+        resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.064, _lTargetWorld, _footWallNormL);
+        resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.064, _rTargetWorld, _footWallNormR);
+      }
+
+      const lSupported = _footprintResultL.supported !== false;
+      const rSupported = _footprintResultR.supported !== false;
       const lTreadSurf = _footprintResultL.surfaceY;
       const rTreadSurf = _footprintResultR.surfaceY;
       const lRawHardFloorY = _footprintResultL.hardFloorY;
@@ -4041,9 +4216,9 @@ export function updatePlayerAnimation(
             const endLocalZ = anim.smoothMoveFwd * sagStride + fwdBias;
             const landX = rx + _sideVec.x * endLocalX + _fwdVec.x * endLocalZ + _travelDirWorld.x * lookDist;
             const landZ = rz + _sideVec.z * endLocalX + _fwdVec.z * endLocalZ + _travelDirWorld.z * lookDist;
-            const rawLand = heightSampler(landX, landZ, sampleRefY);
+            const rawLand = heightSampler(landX, landZ, sampleRefY, 0.045);
             const landSurf = rawLand >= lowBoundY && rawLand <= highBoundY ? rawLand : treadSurf;
-            const rawLip = heightSampler((footTarget.x + landX) * 0.5, (footTarget.z + landZ) * 0.5, sampleRefY);
+            const rawLip = heightSampler((footTarget.x + landX) * 0.5, (footTarget.z + landZ) * 0.5, sampleRefY, 0.045);
             const lipSurf = rawLip >= lowBoundY && rawLip <= highBoundY ? rawLip : treadSurf;
             const targetStepY = Math.min(landSurf + 0.14, Math.max(landSurf, lipSurf));
             const stepUpDelta = targetStepY - nextSwingStart;
@@ -4087,13 +4262,17 @@ export function updatePlayerAnimation(
 
       const lPitchOut =
         footIkMode === 'STAND'
-          ? standLFootPitch
+          ? lSupported
+            ? standLFootPitch
+            : THREE.MathUtils.lerp(standLFootPitch, 0.22, 0.75)
           : useKineticGait
           ? THREE.MathUtils.lerp(TARGET.lFootX * 0.85, _lKinetic.footPitch, kineticGaitWeight)
           : TARGET.lFootX * 0.85;
       const rPitchOut =
         footIkMode === 'STAND'
-          ? standRFootPitch
+          ? rSupported
+            ? standRFootPitch
+            : THREE.MathUtils.lerp(standRFootPitch, 0.22, 0.75)
           : useKineticGait
           ? THREE.MathUtils.lerp(TARGET.rFootX * 0.85, _rKinetic.footPitch, kineticGaitWeight)
           : TARGET.rFootX * 0.85;
@@ -4118,7 +4297,8 @@ export function updatePlayerAnimation(
         pitchOut: number,
         kineticSample: FootKineticSample,
         desiredSurfY: number,
-        extraSwingArc: number
+        extraSwingArc: number,
+        supported: boolean
       ): number => {
         const prevSurfY = isL ? anim.lFootSurfaceY : anim.rFootSurfaceY;
         const surfRate = desiredSurfY > prevSurfY + 0.015 ? (useKineticGait ? 10.5 : 9.5) : useKineticGait ? 20 : 14;
@@ -4136,8 +4316,8 @@ export function updatePlayerAnimation(
         let levelW = 0;
         if (footIkMode === 'STAND') {
           desiredTargetY = ankleSurfaceY;
-          desiredBlend = 0.95;
-          levelW = 0.9;
+          desiredBlend = supported ? 0.95 : 0.78;
+          levelW = supported ? 0.9 : 0.42;
         }
         if (footIkMode === 'GAIT') {
           const stance = 1 - THREE.MathUtils.smoothstep(poseClearance, 0.01, 0.11);
@@ -4176,13 +4356,14 @@ export function updatePlayerAnimation(
         return levelW;
       };
 
-      const lLevelWeight = stepSideFootY(true, _lFootWorld.y, lRawHardFloorY, lPitchOut, _lKinetic, lDesiredSurfY, lExtraSwingArc);
-      const rLevelWeight = stepSideFootY(false, _rFootWorld.y, rRawHardFloorY, rPitchOut, _rKinetic, rDesiredSurfY, rExtraSwingArc);
+      const lLevelWeight = stepSideFootY(true, _lFootWorld.y, lRawHardFloorY, lPitchOut, _lKinetic, lDesiredSurfY, lExtraSwingArc, lSupported);
+      const rLevelWeight = stepSideFootY(false, _rFootWorld.y, rRawHardFloorY, rPitchOut, _rKinetic, rDesiredSurfY, rExtraSwingArc, rSupported);
 
       _lTargetWorld.y = anim.lFootTargetY;
       _rTargetWorld.y = anim.rFootTargetY;
 
-      // Analytical reach-aware pelvis drop so feet descending stairs NEVER float at max leg extension
+      // Analytical reach-aware pelvis drop so feet descending stairs NEVER float at max leg extension,
+      // while overhanging feet over sheer drops do NOT collapse the grounded stance leg
       const comfortReach = THIGH_LEN + SHIN_LEN - 0.028; // 0.782m keeps knees softly flexed
       const hipBaseY_L = _lHipWorld.y - anim.pelvisIkDrop;
       const hipBaseY_R = _rHipWorld.y - anim.pelvisIkDrop;
@@ -4190,12 +4371,26 @@ export function updatePlayerAnimation(
       const dXZ_R = Math.hypot(_rTargetWorld.x - _rHipWorld.x, _rTargetWorld.z - _rHipWorld.z);
       const maxDropL = Math.sqrt(Math.max(0.04, comfortReach * comfortReach - dXZ_L * dXZ_L));
       const maxDropR = Math.sqrt(Math.max(0.04, comfortReach * comfortReach - dXZ_R * dXZ_R));
-      const neededDropL = _lTargetWorld.y + maxDropL - hipBaseY_L;
-      const neededDropR = _rTargetWorld.y + maxDropR - hipBaseY_R;
+      const neededDropL = lSupported ? _lTargetWorld.y + maxDropL - hipBaseY_L : 0;
+      const neededDropR = rSupported ? _rTargetWorld.y + maxDropR - hipBaseY_R : 0;
       const reachNeededDrop = Math.min(0, neededDropL, neededDropR);
 
-      const lowerFootSurfaceY = Math.min(anim.lFootSurfaceY, anim.rFootSurfaceY);
-      const higherFootSurfaceY = Math.max(anim.lFootSurfaceY, anim.rFootSurfaceY);
+      const lowerFootSurfaceY =
+        lSupported && rSupported
+          ? Math.min(anim.lFootSurfaceY, anim.rFootSurfaceY)
+          : lSupported
+          ? anim.lFootSurfaceY
+          : rSupported
+          ? anim.rFootSurfaceY
+          : playerWorldY - 0.12;
+      const higherFootSurfaceY =
+        lSupported && rSupported
+          ? Math.max(anim.lFootSurfaceY, anim.rFootSurfaceY)
+          : lSupported
+          ? anim.lFootSurfaceY
+          : rSupported
+          ? anim.rFootSurfaceY
+          : playerWorldY;
       const baseLowerDrop =
         Math.min(0, lowerFootSurfaceY - playerWorldY) * (footIkMode === 'STAND' ? 0.92 : 0.78);
       const crouchClimbLift = kineticCrouching
@@ -4203,7 +4398,7 @@ export function updatePlayerAnimation(
         : 0;
       const desiredDrop = THREE.MathUtils.clamp(
         Math.min(baseLowerDrop, reachNeededDrop) + crouchClimbLift,
-        -0.44,
+        -0.46,
         0.14
       );
       anim.pelvisIkDrop = THREE.MathUtils.damp(anim.pelvisIkDrop, desiredDrop, 18, dt);

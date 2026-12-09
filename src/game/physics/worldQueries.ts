@@ -334,8 +334,175 @@ export class WorldQuerySolver {
     return { y: maxFloor, surface };
   }
 
-  public sampleSurfaceAtFoot(world: PhysicsWorldData, x: number, z: number, refY: number): number {
-    return sampleWorldGroundHeight(world.colliders, world.getBaseSurfaceAt, x, z, refY);
+  public sampleSurfaceAtFoot(
+    world: PhysicsWorldData,
+    x: number,
+    z: number,
+    refY: number,
+    supportRadius: number = PHYSICS_CONSTANTS.SUPPORT_RADIUS
+  ): number {
+    return sampleSupportGroundHeight(world.colliders, world.getBaseSurfaceAt, x, z, refY, supportRadius);
+  }
+
+  /**
+   * Pushes a foot/shin world XZ point horizontally out of solid walls, stair curbs, crates,
+   * and doors that rise meaningfully above `footFloorY`, always biasing push-out toward the
+   * character root's side so thin walls (e.g. 0.16m stair curbs) never pop feet across to the far side.
+   */
+  public resolveFootClearance(
+    world: PhysicsWorldData,
+    rootX: number,
+    rootZ: number,
+    footFloorY: number,
+    radius: number,
+    target: THREE.Vector3,
+    outNormalXZ?: THREE.Vector2
+  ): boolean {
+    let pushed = false;
+    let accumNx = 0;
+    let accumNz = 0;
+    const minWallTopY = footFloorY + 0.38;
+    const maxWallBotY = footFloorY + 0.85;
+
+    for (let pass = 0; pass < 2; pass++) {
+      let passMoved = false;
+      for (let i = 0; i < world.colliders.length; i++) {
+        const box = world.colliders[i];
+        if (box.isStairStep) continue;
+        if (box.maxY <= minWallTopY || box.minY >= maxWallBotY) continue;
+
+        const minX = box.minX - radius;
+        const maxX = box.maxX + radius;
+        const minZ = box.minZ - radius;
+        const maxZ = box.maxZ + radius;
+        if (target.x <= minX || target.x >= maxX || target.z <= minZ || target.z >= maxZ) {
+          continue;
+        }
+
+        const toMinX = minX - target.x; // negative
+        const toMaxX = maxX - target.x; // positive
+        const toMinZ = minZ - target.z; // negative
+        const toMaxZ = maxZ - target.z; // positive
+
+        const rootLeft = rootX < box.minX;
+        const rootRight = rootX > box.maxX;
+        const rootBack = rootZ < box.minZ;
+        const rootFront = rootZ > box.maxZ;
+
+        let bestDx = 0;
+        let bestDz = 0;
+        let bestDist = Infinity;
+        let nx = 0;
+        let nz = 0;
+
+        if (rootLeft || rootRight || rootBack || rootFront) {
+          if (rootLeft && -toMinX < bestDist) {
+            bestDist = -toMinX;
+            bestDx = toMinX;
+            bestDz = 0;
+            nx = -1;
+            nz = 0;
+          } else if (rootRight && toMaxX < bestDist) {
+            bestDist = toMaxX;
+            bestDx = toMaxX;
+            bestDz = 0;
+            nx = 1;
+            nz = 0;
+          }
+          if (rootBack && -toMinZ < bestDist) {
+            bestDist = -toMinZ;
+            bestDx = 0;
+            bestDz = toMinZ;
+            nx = 0;
+            nz = -1;
+          } else if (rootFront && toMaxZ < bestDist) {
+            bestDist = toMaxZ;
+            bestDx = 0;
+            bestDz = toMaxZ;
+            nx = 0;
+            nz = 1;
+          }
+        } else {
+          bestDist = -toMinX;
+          bestDx = toMinX;
+          nx = -1;
+          if (toMaxX < bestDist) {
+            bestDist = toMaxX;
+            bestDx = toMaxX;
+            bestDz = 0;
+            nx = 1;
+            nz = 0;
+          }
+          if (-toMinZ < bestDist) {
+            bestDist = -toMinZ;
+            bestDx = 0;
+            bestDz = toMinZ;
+            nx = 0;
+            nz = -1;
+          }
+          if (toMaxZ < bestDist) {
+            bestDist = toMaxZ;
+            bestDx = 0;
+            bestDz = toMaxZ;
+            nx = 0;
+            nz = 1;
+          }
+        }
+
+        if (bestDist < Infinity) {
+          target.x += bestDx;
+          target.z += bestDz;
+          accumNx += nx;
+          accumNz += nz;
+          pushed = true;
+          passMoved = true;
+        }
+      }
+
+      for (let i = 0; i < world.doors.length; i++) {
+        const door = world.doors[i];
+        if (door.height <= minWallTopY || footFloorY >= door.height) continue;
+        const c = Math.cos(door.angle);
+        const s = Math.sin(door.angle);
+        const leafX = door.closedDirX * c + door.closedDirZ * s;
+        const leafZ = -door.closedDirX * s + door.closedDirZ * c;
+        const normX = -leafZ;
+        const normZ = leafX;
+
+        const relX = target.x - door.hingeX;
+        const relZ = target.z - door.hingeZ;
+        const along = relX * leafX + relZ * leafZ;
+        const perp = relX * normX + relZ * normZ;
+        const halfThick = door.thickness * 0.5 + radius;
+        if (along <= -radius || along >= door.width + radius || Math.abs(perp) >= halfThick) {
+          continue;
+        }
+
+        const rootRelX = rootX - door.hingeX;
+        const rootRelZ = rootZ - door.hingeZ;
+        const rootPerp = rootRelX * normX + rootRelZ * normZ;
+        const sign = rootPerp >= 0 ? 1 : -1;
+        const pushPerp = sign * halfThick - perp;
+        target.x += normX * pushPerp;
+        target.z += normZ * pushPerp;
+        accumNx += normX * sign;
+        accumNz += normZ * sign;
+        pushed = true;
+        passMoved = true;
+      }
+
+      if (!passMoved) break;
+    }
+
+    if (outNormalXZ) {
+      const len = Math.hypot(accumNx, accumNz);
+      if (len > 1e-4) {
+        outNormalXZ.set(accumNx / len, accumNz / len);
+      } else {
+        outNormalXZ.set(0, 0);
+      }
+    }
+    return pushed;
   }
 
   public hasOverheadClearance(

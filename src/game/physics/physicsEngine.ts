@@ -60,8 +60,32 @@ export class PhysicsEngine {
     return this.queries.getFloorHeightUnder(this.world, x, z, currentY, stepAllowance);
   }
 
-  public sampleSurfaceAtFoot = (x: number, z: number, refY: number): number => {
-    return this.queries.sampleSurfaceAtFoot(this.world, x, z, refY);
+  public sampleSurfaceAtFoot = (
+    x: number,
+    z: number,
+    refY: number,
+    supportRadius?: number
+  ): number => {
+    return this.queries.sampleSurfaceAtFoot(this.world, x, z, refY, supportRadius);
+  };
+
+  public resolveFootClearance = (
+    rootX: number,
+    rootZ: number,
+    footFloorY: number,
+    radius: number,
+    target: THREE.Vector3,
+    outNormalXZ?: THREE.Vector2
+  ): boolean => {
+    return this.queries.resolveFootClearance(
+      this.world,
+      rootX,
+      rootZ,
+      footFloorY,
+      radius,
+      target,
+      outNormalXZ
+    );
   };
 
   public hasOverheadClearance(x: number, y: number, z: number, targetHeight: number): boolean {
