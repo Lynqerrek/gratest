@@ -356,7 +356,7 @@ export class MovementEngine implements MovementRuntimeState {
 
     if (isJumpControlCode(code, settings) && !this.ragdollEngine.playerState.active) {
       this.jumpQueued = true;
-      if (this.crouchChordTimer > 0) {
+      if (this.crouchChordTimer > 0 && !isBackwardInputHeld(keys)) {
         this.jumpDiveChordQueued = true;
       }
     }
@@ -369,10 +369,17 @@ export class MovementEngine implements MovementRuntimeState {
         this.ladderDropQueued = true;
       } else if (!this.grounded && this.climbTimer <= 0) {
         const airSpd = Math.hypot(this.vel.x, this.vel.z);
+        const airFwdDot =
+          airSpd > 0.25
+            ? this.vel.x * Math.sin(this.currentRotation) +
+              this.vel.z * Math.cos(this.currentRotation)
+            : 0;
         const diveYaw = airSpd > 0.35 ? Math.atan2(this.vel.x, this.vel.z) : this.currentRotation;
         const isEarlyChord = this.jumpedIntoAir && this.airborneTime < 0.16 && this.vel.y > 1.5;
         const diveBlocked =
           this.combat.attackModeActive ||
+          isBackwardInputHeld(keys) ||
+          (!isEarlyChord && airFwdDot < 1.2) ||
           this.physics.isDiveBlockedAhead(this.pos, diveYaw) ||
           !this.physics.hasOverheadClearance(
             this.pos.x,
@@ -387,7 +394,7 @@ export class MovementEngine implements MovementRuntimeState {
             this.jumpDiveChordQueued = true;
           }
         }
-      } else if (this.jumpQueued || this.jumpLaunchPending) {
+      } else if ((this.jumpQueued || this.jumpLaunchPending) && !isBackwardInputHeld(keys)) {
         // Simultaneous Jump+C (Jump arrived first or during 65ms jump windup): queue dive instead of toggling crouch
         this.jumpDiveChordQueued = true;
         this.rollJumpQueued = true;
@@ -623,6 +630,7 @@ export class MovementEngine implements MovementRuntimeState {
         this.jumpedIntoAir &&
         this.airborneTime < 0.16 &&
         this.vel.y > 1.5 &&
+        !dir.movingBackward &&
         !this.combat.attackModeActive &&
         this.climbTimer <= 0 &&
         !this.activeLadder &&
@@ -797,6 +805,7 @@ export class MovementEngine implements MovementRuntimeState {
           this.crouchChordTimer = 0;
           this.locomotion.triggerCombatRoll(this, dir, this.combat, ctx.settings, ctx.camYaw, ctx);
         } else if (
+          !dir.movingBackward &&
           ((this.crouching && dir.hasMoveInput) || chordDive) &&
           canActionStamina &&
           hasStandClearance &&

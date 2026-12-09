@@ -296,6 +296,12 @@ export class LocomotionController {
     settings: ControllerSettings,
     staminaAlreadySpent = 0
   ): void {
+    if (state.movingBackward) {
+      state.rollJumpQueued = false;
+      state.jumpDiveChordQueued = false;
+      return;
+    }
+
     const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
     const statModifier = phys.jumpMult;
     const netStaminaCost = Math.max(0, ROLL_JUMP_STAMINA_COST - staminaAlreadySpent);
@@ -449,6 +455,7 @@ export class LocomotionController {
       diveDirLen > 1e-4 ? Math.atan2(desiredDirX, desiredDirZ) : state.currentRotation;
     if (
       state.jumpDiveChordQueued &&
+      !movingBackward &&
       !combat.attackModeActive &&
       (ctx.settings.infiniteStamina || state.exhaustedTimer <= 0) &&
       physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT) &&

@@ -67,6 +67,7 @@ export class LadderController {
       airCatchSeverity: state.ladderAirCatch
         ? THREE.MathUtils.clamp(0.42 + Math.max(0, -state.ladderAirCatchEntryVelY) * 0.06, 0.42, 1)
         : undefined,
+      airCatchEndY: state.ladderAirCatch ? state.ladderMountEndPos.y : undefined,
       sliding: state.ladderSliding,
     };
   }
@@ -101,14 +102,14 @@ export class LadderController {
     const climbMult = getPhysiqueModifiers(settings.muscle, settings.fat).climbSpeedMult;
     const catchDuration =
       downwardSpeed < 3.4
-        ? THREE.MathUtils.lerp(1.04, 1.22, downwardSpeed / 3.4)
-        : THREE.MathUtils.clamp(1.22 + (downwardSpeed - 3.4) * 0.035, 1.22, 1.56);
+        ? THREE.MathUtils.lerp(0.76, 0.88, downwardSpeed / 3.4)
+        : THREE.MathUtils.clamp(0.88 + (downwardSpeed - 3.4) * 0.025, 0.88, 1.06);
     const sagDist =
       downwardSpeed < 3.4
-        ? THREE.MathUtils.lerp(0.16, 0.28, downwardSpeed / 3.4)
-        : THREE.MathUtils.clamp(0.28 + (downwardSpeed - 3.4) * 0.036, 0.28, 0.58);
+        ? THREE.MathUtils.lerp(0.14, 0.24, downwardSpeed / 3.4)
+        : THREE.MathUtils.clamp(0.24 + (downwardSpeed - 3.4) * 0.03, 0.24, 0.46);
     const peakSagY = Math.max(ladder.baseY, catchStartY - sagDist);
-    const pullUpBack = Math.min(0.24, (catchStartY - peakSagY) * 0.54);
+    const pullUpBack = Math.min(0.20, (catchStartY - peakSagY) * 0.52);
     const settledEndY = THREE.MathUtils.clamp(
       peakSagY + pullUpBack,
       ladder.baseY,
@@ -424,19 +425,17 @@ export class LadderController {
       );
 
       if (state.ladderAirCatch) {
-        // Snappy real-time arrest whip -> multi-beat hang/slip/scramble -> crisp hoist (zero slow-mo)
-        const xzT = THREE.MathUtils.smoothstep(mountP, 0.0, 0.36);
+        // Snappy fall arrest -> single natural pendulum swing & second-hand grab -> crisp pull-up
+        const xzT = THREE.MathUtils.smoothstep(mountP, 0.0, 0.34);
         const leftX = -ladder.outZ;
         const leftZ = ladder.outX;
-        const swayFade = 1 - THREE.MathUtils.smoothstep(mountP, 0.56, 0.86);
-        const outSwing =
-          Math.sin(THREE.MathUtils.clamp(mountP / 0.18, 0, 1) * Math.PI) * 0.11 -
-          Math.sin(THREE.MathUtils.clamp((mountP - 0.14) / 0.28, 0, 1) * Math.PI) * 0.06 +
-          Math.sin(mountP * Math.PI * 5.2) * 0.022 * swayFade;
+        const swingIn = Math.sin(THREE.MathUtils.clamp(mountP / 0.22, 0, 1) * Math.PI) * 0.075;
+        const swingOut = Math.sin(THREE.MathUtils.clamp((mountP - 0.18) / 0.34, 0, 1) * Math.PI) * -0.055;
+        const outSwing = swingIn + swingOut;
         const latShift =
           state.ladderAirCatchSide *
-          0.08 *
-          Math.sin(THREE.MathUtils.clamp(mountP / 0.56, 0, 1) * Math.PI);
+          0.055 *
+          Math.sin(THREE.MathUtils.clamp(mountP / 0.46, 0, 1) * Math.PI);
         state.pos.x =
           THREE.MathUtils.lerp(state.ladderMountStartPos.x, state.ladderMountEndPos.x, xzT) +
           ladder.outX * outSwing +
@@ -446,28 +445,21 @@ export class LadderController {
           ladder.outZ * outSwing +
           leftZ * latShift;
 
-        if (mountP <= 0.15) {
-          // Fast fall arrest (~0.18–0.23s) matching real gravity instead of slow-mo stretch
-          const sagT = THREE.MathUtils.clamp(mountP / 0.15, 0, 1);
-          const sagEase = 1 - Math.pow(1 - sagT, 2.2);
+        if (mountP <= 0.18) {
+          const sagT = THREE.MathUtils.clamp(mountP / 0.18, 0, 1);
+          const sagEase = 1 - Math.pow(1 - sagT, 2.3);
           state.pos.y = THREE.MathUtils.lerp(
             state.ladderMountStartPos.y,
             state.ladderAirCatchPeakSagY,
             sagEase
           );
-        } else if (mountP <= 0.74) {
-          // Elastic arrest rebound + sharp grip-slip jolt + trailing-hand catch tug while feet scramble
-          const subT = (mountP - 0.15) / 0.59;
-          const bounce =
-            Math.sin(THREE.MathUtils.clamp(subT / 0.24, 0, 1) * Math.PI) * 0.052;
-          const slip =
-            Math.sin(THREE.MathUtils.clamp((subT - 0.26) / 0.2, 0, 1) * Math.PI) * -0.065;
-          const tug =
-            Math.sin(THREE.MathUtils.clamp((subT - 0.48) / 0.22, 0, 1) * Math.PI) * 0.032;
-          state.pos.y = Math.max(ladder.baseY, state.ladderAirCatchPeakSagY + bounce + slip + tug);
+        } else if (mountP <= 0.64) {
+          const subT = (mountP - 0.18) / 0.46;
+          const rebound = Math.sin(THREE.MathUtils.clamp(subT / 0.45, 0, 1) * Math.PI) * 0.045;
+          const catchDip = Math.sin(THREE.MathUtils.clamp((subT - 0.38) / 0.55, 0, 1) * Math.PI) * -0.025;
+          state.pos.y = Math.max(ladder.baseY, state.ladderAirCatchPeakSagY + rebound + catchDip);
         } else {
-          // Crisp real-speed pull-up onto settled climbing rungs
-          const recT = THREE.MathUtils.smoothstep((mountP - 0.74) / 0.26, 0, 1);
+          const recT = THREE.MathUtils.smoothstep((mountP - 0.64) / 0.36, 0, 1);
           state.pos.y = THREE.MathUtils.lerp(
             state.ladderAirCatchPeakSagY,
             state.ladderMountEndPos.y,

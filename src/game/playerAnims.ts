@@ -23,6 +23,7 @@ export interface LadderPoseInfo {
   airCatchProgress?: number; // 0..1 mid-air catch & barely-holding-on recovery
   airCatchSide?: 1 | -1; // 1 = left hand catches first, -1 = right hand catches first
   airCatchSeverity?: number; // 0..1 scaled by incoming downward velocity
+  airCatchEndY?: number; // settled climb height so catching hands lock to stationary rungs
   sliding?: boolean; // fast rail-slide descent while holding sprint/shift
 }
 
@@ -1926,62 +1927,57 @@ export function updatePlayerAnimation(
         const sev = ladder?.airCatchSeverity ?? 0.72;
         const leadIsLeft = side === 1;
 
-        // Real-time snappy action beats (no slow-motion):
-        // 1) 0.00-0.16: Fast arrest whip -> 2) 0.14-0.56: Dangle, sharp slip jolt, rapid scramble -> 3) 0.52-0.76: Foot plant & heave -> 4) 0.74-1.0: Crisp hoist
-        const whipArc = Math.sin(THREE.MathUtils.clamp(p / 0.16, 0, 1) * Math.PI);
-        const hangHold =
-          THREE.MathUtils.smoothstep(p, 0.01, 0.1) * (1 - THREE.MathUtils.smoothstep(p, 0.68, 0.96));
+        // 1) 0.00-0.20: Heavy one-hand arrest & body twist -> 2) 0.18-0.46: Counterbalance swing & trailing-hand rung slap -> 3) 0.42-0.78: Knee tuck & staggered foot plant -> 4) 0.68-1.0: Hoist into climb stance
+        const impactWhip = Math.sin(THREE.MathUtils.clamp(p / 0.22, 0, 1) * Math.PI);
         const oneArmTwist =
-          THREE.MathUtils.smoothstep(p, 0.0, 0.09) * (1 - THREE.MathUtils.smoothstep(p, 0.34, 0.52));
-        const slipJolt = Math.sin(THREE.MathUtils.clamp((p - 0.28) / 0.13, 0, 1) * Math.PI);
-        const kickSwing = Math.sin(THREE.MathUtils.clamp((p - 0.08) / 0.32, 0, 1) * Math.PI);
-        const hangSway = Math.sin(p * Math.PI * 5.5) * hangHold;
-        const settleClimb = THREE.MathUtils.smoothstep(p, 0.72, 1.0);
-        const chestHeave = Math.sin(p * Math.PI * 8.5) * 0.05 * hangHold;
+          THREE.MathUtils.smoothstep(p, 0.0, 0.10) * (1 - THREE.MathUtils.smoothstep(p, 0.26, 0.46));
+        const slapRebound = Math.sin(THREE.MathUtils.clamp((p - 0.30) / 0.16, 0, 1) * Math.PI);
+        const tuckSwing = THREE.MathUtils.smoothstep(p, 0.16, 0.44) * (1 - THREE.MathUtils.smoothstep(p, 0.58, 0.84));
+        const settleClimb = THREE.MathUtils.smoothstep(p, 0.68, 1.0);
+        const hangHold =
+          THREE.MathUtils.smoothstep(p, 0.02, 0.12) * (1 - settleClimb);
 
         TARGET.pelvisX = THREE.MathUtils.lerp(
-          side * 0.036 * oneArmTwist + Math.sin(p * Math.PI * 4.2) * 0.02 * hangHold,
+          side * 0.032 * oneArmTwist,
           0,
           settleClimb
         );
         TARGET.pelvisY =
-          THREE.MathUtils.lerp(-0.19 - sev * 0.06, -0.04, settleClimb) *
-            (0.42 + 0.58 * hangHold + 0.58 * settleClimb) -
-          slipJolt * 0.045;
-        TARGET.pelvisPitch = 0.28 * whipArc - 0.24 * kickSwing * (1 - settleClimb);
+          THREE.MathUtils.lerp(-0.14 - sev * 0.05, -0.04, settleClimb) *
+            (0.45 + 0.55 * hangHold + 0.55 * settleClimb) -
+          slapRebound * 0.024;
+        TARGET.pelvisPitch = 0.22 * impactWhip - 0.22 * tuckSwing;
         TARGET.pelvisRoll =
-          side * (0.22 + sev * 0.08) * oneArmTwist +
-          hangSway * 0.07 +
+          side * (0.18 + sev * 0.06) * oneArmTwist +
           sway * 0.045 * settleClimb;
         TARGET.pelvisYaw =
-          -side * (0.38 + sev * 0.12) * oneArmTwist +
-          hangSway * 0.085 -
+          -side * (0.36 + sev * 0.10) * oneArmTwist -
           sway * 0.06 * settleClimb;
 
         TARGET.spinePitch = THREE.MathUtils.lerp(
-          -0.26 * whipArc + 0.32 * kickSwing + slipJolt * 0.1,
+          -0.22 * impactWhip + 0.28 * tuckSwing + slapRebound * 0.08,
           0.09,
           settleClimb
         );
-        TARGET.chestPitch = THREE.MathUtils.lerp(0.22 * whipArc + chestHeave, 0.05, settleClimb);
-        TARGET.chestYaw = side * 0.36 * oneArmTwist - hangSway * 0.065 + sway * 0.08 * settleClimb;
-        TARGET.chestRoll = -side * 0.18 * oneArmTwist;
-        TARGET.headPitch = THREE.MathUtils.lerp(-0.6 - slipJolt * 0.1, -0.24, settleClimb);
-        TARGET.headYaw = side * 0.26 * oneArmTwist;
+        TARGET.chestPitch = THREE.MathUtils.lerp(0.18 * impactWhip + slapRebound * 0.06, 0.05, settleClimb);
+        TARGET.chestYaw = side * 0.34 * oneArmTwist + sway * 0.08 * settleClimb;
+        TARGET.chestRoll = -side * 0.15 * oneArmTwist;
+        TARGET.headPitch = THREE.MathUtils.lerp(-0.56 - slapRebound * 0.08, -0.24, settleClimb);
+        TARGET.headYaw = side * 0.22 * oneArmTwist;
 
-        // Free trailing arm whips wide on arrest before quickly snatching & slapping a lower rung
-        const freeArmFlail = 1 - THREE.MathUtils.smoothstep(p, 0.1, 0.34);
-        const leadShX = -2.68;
-        const leadShZ = side * (latFlare + 0.06);
-        const leadElbX = -0.14 - 0.22 * settleClimb;
+        // Lead arm takes weight overhead; trailing arm sweeps wide for balance then whips up cleanly to grab
+        const freeArmSweep = 1 - THREE.MathUtils.smoothstep(p, 0.10, 0.36);
+        const leadShX = -2.62;
+        const leadShZ = side * (latFlare + 0.05);
+        const leadElbX = -0.18 - 0.18 * settleClimb;
 
         const trailShX = THREE.MathUtils.lerp(
-          -2.45,
-          -1.1 + Math.sin(p * Math.PI * 7.5) * 0.28,
-          freeArmFlail
+          -2.42,
+          -0.72 + 0.32 * impactWhip,
+          freeArmSweep
         );
-        const trailShZ = -side * (latFlare + 0.12 + 0.56 * freeArmFlail);
-        const trailElbX = THREE.MathUtils.lerp(-0.24, -0.62, freeArmFlail);
+        const trailShZ = -side * (latFlare + 0.10 + 0.52 * freeArmSweep);
+        const trailElbX = THREE.MathUtils.lerp(-0.26, -0.78, freeArmSweep);
 
         TARGET.lShoulderX = leadIsLeft ? leadShX : trailShX;
         TARGET.lShoulderZ = leadIsLeft ? leadShZ : trailShZ;
@@ -1990,31 +1986,27 @@ export function updatePlayerAnimation(
         TARGET.rShoulderZ = leadIsLeft ? trailShZ : leadShZ;
         TARGET.rElbowX = leadIsLeft ? trailElbX : leadElbX;
 
-        // Legs whip backward fast on arrest, double-pedal energetically while hanging, then kick onto rungs
-        const legStruggle = Math.sin(p * Math.PI * 7.4) * 0.26 * hangHold;
-        const whipBack = Math.sin(THREE.MathUtils.clamp(p / 0.15, 0, 1) * Math.PI);
-        const swingFwd = THREE.MathUtils.smoothstep(p, 0.11, 0.38) * (1 - settleClimb);
+        // One natural pendulum leg arc: momentum trails behind -> knees tuck up cleanly -> staggered step onto rungs
+        const legTrail = Math.sin(THREE.MathUtils.clamp(p / 0.22, 0, 1) * Math.PI);
+        const leadTuck = THREE.MathUtils.smoothstep(p, 0.14, 0.44) * (1 - settleClimb);
+        const trailTuck = THREE.MathUtils.smoothstep(p, 0.22, 0.52) * (1 - settleClimb);
 
-        const leadHipDangle =
-          0.5 * whipBack - 0.54 * swingFwd + legStruggle - 0.36 * settleClimb;
-        const trailHipDangle =
-          0.34 * whipBack - 0.38 * swingFwd - legStruggle * 0.9 - 0.3 * settleClimb;
-        const leadKneeDangle =
-          0.24 + 0.94 * swingFwd + Math.max(0, -legStruggle) * 0.5 + slipJolt * 0.2;
-        const trailKneeDangle =
-          0.18 + 0.8 * swingFwd + Math.max(0, legStruggle) * 0.5 + slipJolt * 0.16;
+        const leadHipDangle = 0.38 * legTrail - 0.52 * leadTuck - 0.32 * settleClimb;
+        const trailHipDangle = 0.24 * legTrail - 0.36 * trailTuck - 0.24 * settleClimb;
+        const leadKneeDangle = 0.28 + 0.92 * leadTuck + slapRebound * 0.12;
+        const trailKneeDangle = 0.20 + 0.74 * trailTuck + slapRebound * 0.10;
 
         TARGET.lHipX = leadIsLeft ? leadHipDangle : trailHipDangle;
-        TARGET.lHipZ = 0.09 * hangHold;
+        TARGET.lHipZ = 0.07 * hangHold;
         TARGET.lKneeX = leadIsLeft ? leadKneeDangle : trailKneeDangle;
-        TARGET.lFootX = 0.48 * hangHold;
+        TARGET.lFootX = 0.36 * hangHold;
 
         TARGET.rHipX = leadIsLeft ? trailHipDangle : leadHipDangle;
-        TARGET.rHipZ = -0.09 * hangHold;
+        TARGET.rHipZ = -0.07 * hangHold;
         TARGET.rKneeX = leadIsLeft ? trailKneeDangle : leadKneeDangle;
-        TARGET.rFootX = 0.48 * hangHold;
+        TARGET.rFootX = 0.36 * hangHold;
 
-        blendLambda = 28;
+        blendLambda = 26;
       } else if (ladder && (ladder.mountBlend ?? 1) < 0.995) {
         const m = THREE.MathUtils.clamp(ladder.mountBlend ?? 1, 0, 1);
         const arc = Math.sin(m * Math.PI);
@@ -3727,6 +3719,20 @@ export function updatePlayerAnimation(
       const lastRungY = rungYs[rungYs.length - 1];
       const maxRailY = ladder.topY + 0.68;
 
+      // Anchor catch hands & feet to the settled end rungs so they never jump rungs during arrest sag
+      const endU = Math.max(0, ((ladder.airCatchEndY ?? playerWorldY) - ladder.baseY) / stepSpacing);
+      const endCycleA = endU * 0.5;
+      const endBaseA = Math.floor(endCycleA);
+      const endPhaseA = endCycleA - endBaseA;
+      const endCycleB = endCycleA + 0.5;
+      const endBaseB = Math.floor(endCycleB);
+      const endPhaseB = endCycleB - endBaseB;
+
+      computeFootRungWorld(_lTargetWorld, endBaseA, endPhaseA, 1, 1);
+      computeFootRungWorld(_rTargetWorld, endBaseB, endPhaseB, -1, 0);
+      computeHandRungWorld(_lhTargetWorld, endBaseB, endPhaseB, 1, 0);
+      computeHandRungWorld(_rhTargetWorld, endBaseA, endPhaseA, -1, 1);
+
       const settledLeadHand = leadIsLeft ? _lhTargetWorld : _rhTargetWorld;
       const settledTrailHand = leadIsLeft ? _rhTargetWorld : _lhTargetWorld;
 
@@ -3734,10 +3740,10 @@ export function updatePlayerAnimation(
       const catchHighRail = catchHighY > lastRungY + 0.02 ? 1 : 0;
       const catchHighLat =
         (leadIsLeft ? 1 : -1) * THREE.MathUtils.lerp(0.165, ladder.railHalfWidth, catchHighRail);
-      const slipDip = Math.sin(THREE.MathUtils.clamp((p - 0.28) / 0.13, 0, 1) * Math.PI) * 0.065;
+      const catchShockDip = Math.sin(THREE.MathUtils.clamp(p / 0.18, 0, 1) * Math.PI) * 0.022;
       _catchLeadHand.set(
         ladder.rungX + ladder.outX * 0.02 + leftX * catchHighLat,
-        catchHighY - slipDip,
+        catchHighY - catchShockDip,
         ladder.rungZ + ladder.outZ * 0.02 + leftZ * catchHighLat
       );
 
@@ -3750,20 +3756,16 @@ export function updatePlayerAnimation(
       let trailY = catchLowY;
       let trailLatOff = 0;
       if (p < 0.14) {
-        const flailT = THREE.MathUtils.smoothstep(p, 0, 0.14);
-        trailOut = THREE.MathUtils.lerp(0.36, 0.28, flailT);
-        trailY = catchLowY - 0.38 + flailT * 0.08;
-        trailLatOff = -side * 0.16 * (1 - flailT * 0.3);
-      } else if (p < 0.28) {
-        const reachT = THREE.MathUtils.smoothstep(p, 0.14, 0.28);
-        trailOut = THREE.MathUtils.lerp(0.28, 0.14, reachT);
-        trailY = THREE.MathUtils.lerp(catchLowY - 0.3, catchLowY - 0.05, reachT);
-        trailLatOff = -side * 0.11 * (1 - reachT * 0.5);
-      } else {
-        const slapT = THREE.MathUtils.smoothstep(p, 0.28, 0.42);
-        trailOut = THREE.MathUtils.lerp(0.14, 0.02, slapT);
-        trailY = THREE.MathUtils.lerp(catchLowY - 0.05, catchLowY, slapT);
-        trailLatOff = -side * 0.055 * (1 - slapT);
+        const sweepT = THREE.MathUtils.smoothstep(p, 0, 0.14);
+        trailOut = THREE.MathUtils.lerp(0.32, 0.24, sweepT);
+        trailY = THREE.MathUtils.lerp(catchLowY - 0.36, catchLowY - 0.22, sweepT);
+        trailLatOff = -side * 0.14 * (1 - sweepT * 0.2);
+      } else if (p < 0.36) {
+        const reachT = THREE.MathUtils.smoothstep(p, 0.14, 0.36);
+        const arcOut = Math.sin(reachT * Math.PI) * 0.10;
+        trailOut = THREE.MathUtils.lerp(0.24, 0.02, reachT) + arcOut;
+        trailY = THREE.MathUtils.lerp(catchLowY - 0.22, catchLowY, reachT);
+        trailLatOff = -side * 0.11 * (1 - reachT);
       }
 
       _catchTrailHand.set(
@@ -3772,14 +3774,14 @@ export function updatePlayerAnimation(
         ladder.rungZ + ladder.outZ * trailOut + leftZ * (catchLowLat + trailLatOff)
       );
 
-      const leadRegrabT = THREE.MathUtils.smoothstep(p, 0.68, 0.94);
-      const trailRegrabT = THREE.MathUtils.smoothstep(p, 0.76, 1.0);
+      const leadRegrabT = THREE.MathUtils.smoothstep(p, 0.64, 0.92);
+      const trailRegrabT = THREE.MathUtils.smoothstep(p, 0.72, 0.98);
       _catchLeadHand.lerp(settledLeadHand, leadRegrabT);
-      _catchLeadHand.x += ladder.outX * Math.sin(leadRegrabT * Math.PI) * 0.11;
-      _catchLeadHand.z += ladder.outZ * Math.sin(leadRegrabT * Math.PI) * 0.11;
+      _catchLeadHand.x += ladder.outX * Math.sin(leadRegrabT * Math.PI) * 0.09;
+      _catchLeadHand.z += ladder.outZ * Math.sin(leadRegrabT * Math.PI) * 0.09;
       _catchTrailHand.lerp(settledTrailHand, trailRegrabT);
-      _catchTrailHand.x += ladder.outX * Math.sin(trailRegrabT * Math.PI) * 0.07;
-      _catchTrailHand.z += ladder.outZ * Math.sin(trailRegrabT * Math.PI) * 0.07;
+      _catchTrailHand.x += ladder.outX * Math.sin(trailRegrabT * Math.PI) * 0.06;
+      _catchTrailHand.z += ladder.outZ * Math.sin(trailRegrabT * Math.PI) * 0.06;
 
       if (leadIsLeft) {
         _lhTargetWorld.copy(_catchLeadHand);
@@ -3789,18 +3791,18 @@ export function updatePlayerAnimation(
         _lhTargetWorld.copy(_catchTrailHand);
       }
 
-      const leadFootT = THREE.MathUtils.smoothstep(p, 0.46, 0.64);
-      const trailFootT = THREE.MathUtils.smoothstep(p, 0.58, 0.76);
+      const leadFootT = THREE.MathUtils.smoothstep(p, 0.40, 0.62);
+      const trailFootT = THREE.MathUtils.smoothstep(p, 0.52, 0.74);
       const lFootT = leadIsLeft ? leadFootT : trailFootT;
       const rFootT = leadIsLeft ? trailFootT : leadFootT;
 
-      _lTargetWorld.x += ladder.outX * Math.sin(lFootT * Math.PI) * 0.18;
-      _lTargetWorld.z += ladder.outZ * Math.sin(lFootT * Math.PI) * 0.18;
-      _rTargetWorld.x += ladder.outX * Math.sin(rFootT * Math.PI) * 0.18;
-      _rTargetWorld.z += ladder.outZ * Math.sin(rFootT * Math.PI) * 0.18;
+      _lTargetWorld.x += ladder.outX * Math.sin(lFootT * Math.PI) * 0.16;
+      _lTargetWorld.z += ladder.outZ * Math.sin(lFootT * Math.PI) * 0.16;
+      _rTargetWorld.x += ladder.outX * Math.sin(rFootT * Math.PI) * 0.16;
+      _rTargetWorld.z += ladder.outZ * Math.sin(rFootT * Math.PI) * 0.16;
 
-      const leadHandW = THREE.MathUtils.lerp(0.72, 0.99, THREE.MathUtils.smoothstep(p, 0.0, 0.06));
-      const trailHandW = p < 0.14 ? 0.14 : THREE.MathUtils.lerp(0.14, 0.98, THREE.MathUtils.smoothstep(p, 0.14, 0.42));
+      const leadHandW = THREE.MathUtils.lerp(0.62, 0.99, THREE.MathUtils.smoothstep(p, 0.0, 0.08));
+      const trailHandW = p < 0.12 ? 0.08 : THREE.MathUtils.lerp(0.08, 0.98, THREE.MathUtils.smoothstep(p, 0.12, 0.36));
       applyLadderLimbs(
         0.96 * lFootT,
         0.96 * rFootT,
