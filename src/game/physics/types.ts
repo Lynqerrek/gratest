@@ -148,6 +148,7 @@ export interface HorizontalVelocityParams {
   blockedAgainstWall: boolean;
   hasMoveInput: boolean;
   skidActive: boolean;
+  strikeCommitted?: boolean;
   desiredDirX: number;
   desiredDirZ: number;
   targetSpeed: number;

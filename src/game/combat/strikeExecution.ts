@@ -175,28 +175,30 @@ export class StrikeExecutionController {
 
     const fwdX = Math.sin(nextRotation);
     const fwdZ = Math.cos(nextRotation);
-    const crouchScale = ctx.crouching ? 0.58 : 1.0;
+    const crouchScale = ctx.crouching ? 0.65 : 1.0;
 
     const baseLunge =
       type === 'RIGHT_OVERHAND' || type === 'LEFT_OVERHAND'
-        ? 2.85
+        ? 2.25
         : type === 'RIGHT_CROSS' || type === 'RIGHT_BODY_CROSS'
-        ? 2.45
+        ? 1.95
+        : isRoundhouse
+        ? 1.62
         : isKnee
-        ? 0.72
+        ? 1.55
         : isKickOrKnee
-        ? 0.48
+        ? 1.48
         : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
-        ? 2.10
+        ? 1.75
         : type === 'RIGHT_HOOK' ||
           type === 'LEFT_HOOK' ||
           type === 'RIGHT_BODY_HOOK' ||
           type === 'LEFT_BODY_HOOK' ||
           type === 'LEFT_SHOVEL_HOOK'
-        ? 2.05
+        ? 1.75
         : type === 'JAB'
-        ? 1.95
-        : 1.55;
+        ? 1.55
+        : 1.45;
 
     let lungeSpd = baseLunge;
     if (state.lockedTargetDummy) {
@@ -221,33 +223,24 @@ export class StrikeExecutionController {
             type === 'RIGHT_OVERHAND'
           ? 0.48
           : isKickOrKnee
-          ? 0.68
+          ? 0.66
           : 0.54;
       const gapDelta = Math.max(0, surfaceGap - idealPocket);
       const steppingIn = ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.25;
-      const steppingBack = ctx.hasActiveMoveInput && ctx.lastMoveFwd < -0.25;
+
       if (isKickOrKnee) {
-        // Planted support foot during kicks/knees: minimal weight transfer, never a forward dash
-        if (steppingBack || surfaceGap <= idealPocket + 0.06) {
-          lungeSpd = isKnee ? 0.16 : 0.08;
-        } else {
-          lungeSpd = THREE.MathUtils.clamp(gapDelta * (isKnee ? 1.4 : 0.9), 0.15, isKnee ? 0.72 : 0.48);
-        }
-      } else if (steppingIn) {
-        const targetCloseSpeed = THREE.MathUtils.clamp(gapDelta * 3.8, 0.40, 2.15);
+        // GTA SA committed kick step-in during chamber, then plant on extension
+        const kickClose = THREE.MathUtils.clamp(gapDelta * 1.65, 0, 0.55);
         lungeSpd =
-          surfaceGap <= idealPocket + 0.06
-            ? 0.65
-            : Math.min(3.65, baseLunge * 0.72 + targetCloseSpeed);
-      } else if (steppingBack) {
-        lungeSpd = 0.28;
+          surfaceGap <= idealPocket + 0.05
+            ? 0.72
+            : Math.min(2.05, baseLunge * (steppingIn ? 1.05 : 0.95) + kickClose);
       } else {
-        // Stationary strike steps into pocket weight-transfer so punches connect cleanly against backing-up targets
-        const stationaryClose = THREE.MathUtils.clamp(gapDelta * 3.1, 0.35, 2.25);
+        const punchClose = THREE.MathUtils.clamp(gapDelta * 2.35, 0, 0.85);
         lungeSpd =
-          surfaceGap <= idealPocket + 0.06
-            ? 0.42
-            : Math.min(3.15, baseLunge * 0.62 + stationaryClose);
+          surfaceGap <= idealPocket + 0.05
+            ? 0.78
+            : Math.min(2.75, baseLunge * (steppingIn ? 1.06 : 0.95) + punchClose);
       }
     }
 
@@ -330,8 +323,14 @@ export class StrikeExecutionController {
         }
       }
 
-      // Preserve punch lunge momentum into impact peak, then plant crisply; damp kicks heavily so standing leg stays planted
-      const lungeDamp = isKickOrKnee ? (p < hitPeak ? 9.5 : 18.0) : p < hitPeak ? 3.8 : 14.0;
+      // Step forward crisply during windup/chamber, then plant solidly into impact & follow-through
+      const lungeDamp = isKickOrKnee
+        ? p < 0.22
+          ? 4.8
+          : 15.0
+        : p < hitPeak
+        ? 5.2
+        : 14.5;
       state.punchLungeVelX = THREE.MathUtils.damp(state.punchLungeVelX, 0, lungeDamp, combatDt);
       state.punchLungeVelZ = THREE.MathUtils.damp(state.punchLungeVelZ, 0, lungeDamp, combatDt);
 

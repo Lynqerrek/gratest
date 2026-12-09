@@ -600,8 +600,16 @@ export class LocomotionController {
       return state.landRollSpeed * 0.80 * (1 - decelT);
     }
 
-    const isKickingNow = combat.punchTimer > 0 && isLegStrikeType(combat.punchType);
-    const kickProg = isKickingNow ? combat.getPunchProgress() : 0;
+    const strikeActive = combat.punchTimer > 0;
+    const strikeProg = strikeActive ? combat.getPunchProgress() : 0;
+    const strikeCommitted = strikeActive && strikeProg < 0.78;
+    const isKickingNow = strikeActive && isLegStrikeType(combat.punchType);
+
+    if (strikeCommitted) {
+      state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 22, dt);
+      if (state.moveBlendRatio < 0.02) state.moveBlendRatio = 0;
+      return 0;
+    }
 
     if (!hasMoveInput) {
       state.moveBlendRatio = 0.0;
@@ -610,10 +618,10 @@ export class LocomotionController {
       if (state.moveBlendRatio < 0.02) state.moveBlendRatio = 0;
     } else {
       if (isKickingNow) {
-        targetBlendRatio = 0.25;
+        targetBlendRatio = 0.65;
       } else if (state.crouching || state.exhaustedTimer > 0 || walkMod || movingBackward) {
         targetBlendRatio = 1.0;
-      } else if (combat.attackModeActive || combat.punchTimer > 0) {
+      } else if (combat.attackModeActive || strikeActive) {
         targetBlendRatio = 1.38;
       } else if (isSprintingActive) {
         targetBlendRatio = 2.5;
@@ -624,7 +632,7 @@ export class LocomotionController {
       const maxStep =
         MOVE_BLEND_RAMP_RATE *
         dt *
-        (isKickingNow ? 3.2 : movingBackward && state.moveBlendRatio > 1.0 ? 2.4 : 1.0);
+        (isKickingNow ? 2.4 : movingBackward && state.moveBlendRatio > 1.0 ? 2.4 : 1.0);
       const delta = targetBlendRatio - state.moveBlendRatio;
       if (Math.abs(delta) <= maxStep) {
         state.moveBlendRatio = targetBlendRatio;
@@ -671,12 +679,9 @@ export class LocomotionController {
         targetSpeed = sprintBase * tapMult * fatSpeedMult;
       }
 
-      if (isKickingNow) {
-        const kickSlowMult =
-          kickProg < 0.72
-            ? 0.12
-            : THREE.MathUtils.lerp(0.12, 0.65, THREE.MathUtils.smoothstep(kickProg, 0.72, 1.0));
-        targetSpeed *= kickSlowMult;
+      if (strikeActive) {
+        const recoveryRelease = THREE.MathUtils.smoothstep(strikeProg, 0.78, 1.0);
+        targetSpeed *= recoveryRelease;
       }
     }
 
@@ -750,6 +755,20 @@ export class LocomotionController {
         state.currentRotation + angleDiff * Math.min(1, 22.0 * dt)
       );
       animRuntime.turnLean = THREE.MathUtils.clamp(angleDiff * 0.45, -0.65, 0.65);
+    } else if (combat.punchTimer > 0 && combat.getPunchProgress() < 0.78) {
+      // Lock body rotation to committed strike / locked target during active punch/kick (WASD cannot spin away)
+      const desiredYaw = combat.getSoftLockYaw(
+        state.pos,
+        state.currentRotation,
+        camYaw,
+        true
+      );
+      state.aimingRotation = desiredYaw;
+      const angleDiff = shortestAngleDiff(state.currentRotation, state.aimingRotation);
+      state.currentRotation = normalizeAngle(
+        state.currentRotation + angleDiff * Math.min(1, 14.0 * dt)
+      );
+      animRuntime.turnLean = THREE.MathUtils.damp(animRuntime.turnLean, 0, 16, dt);
     } else if (hasMoveInput) {
       let desiredYaw = camYaw;
       if (
@@ -1090,6 +1109,9 @@ export class LocomotionController {
       state.state = 'LAND_HARD';
     } else if (state.skidTimer > 0) {
       state.state = 'SKID_TURN';
+    } else if (combat.punchTimer > 0) {
+      state.idleQuirkTimer = 0;
+      state.state = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
     } else if (state.crouching) {
       state.state = !isStationary && effectiveSpeed > 0.12 ? 'CROUCH_WALK' : 'CROUCH_IDLE';
     } else if (state.exhaustedTimer > 0 && !isStationary && effectiveSpeed > 0.14) {

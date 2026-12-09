@@ -45,10 +45,20 @@ export class CharacterBodyStepper {
         vel.x = 0;
         vel.z = 0;
       } else {
-        const accel = params.hasMoveInput ? (params.skidActive ? 13 : 18.0) : 19.0;
-        const lungeScale = params.hasMoveInput ? 0.35 : 1.0;
-        const desiredVx = params.desiredDirX * params.targetSpeed + params.punchLungeVelX * lungeScale;
-        const desiredVz = params.desiredDirZ * params.targetSpeed + params.punchLungeVelZ * lungeScale;
+        const accel = params.strikeCommitted
+          ? 24.0
+          : params.hasMoveInput
+          ? params.skidActive
+            ? 13
+            : 18.0
+          : 19.0;
+        const lungeScale = params.strikeCommitted ? 1.0 : params.hasMoveInput ? 0.35 : 1.0;
+        const desiredVx = params.strikeCommitted
+          ? params.punchLungeVelX
+          : params.desiredDirX * params.targetSpeed + params.punchLungeVelX * lungeScale;
+        const desiredVz = params.strikeCommitted
+          ? params.punchLungeVelZ
+          : params.desiredDirZ * params.targetSpeed + params.punchLungeVelZ * lungeScale;
         vel.x = THREE.MathUtils.damp(vel.x, desiredVx, accel, dt);
         vel.z = THREE.MathUtils.damp(vel.z, desiredVz, accel, dt);
       }

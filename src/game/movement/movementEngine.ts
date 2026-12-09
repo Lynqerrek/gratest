@@ -563,6 +563,11 @@ export class MovementEngine implements MovementRuntimeState {
     const dir = this.locomotion.resolveDirectionalInput(this, ctx.keys, ctx.camYaw);
     const rollDirX = this.landHardTimer > 0 ? this.landRollDirX : Math.sin(this.currentRotation);
     const rollDirZ = this.landHardTimer > 0 ? this.landRollDirZ : Math.cos(this.currentRotation);
+    const preStrikeCommitted =
+      this.combat.punchTimer > 0 && this.combat.getPunchProgress() < 0.78;
+    const preLungeSpeed = preStrikeCommitted
+      ? Math.hypot(this.combat.punchLungeVelX, this.combat.punchLungeVelZ)
+      : 0;
     const wallQueryDir =
       this.landHardTimer > 0
         ? {
@@ -570,6 +575,19 @@ export class MovementEngine implements MovementRuntimeState {
             hasMoveInput: true,
             desiredDirX: rollDirX,
             desiredDirZ: rollDirZ,
+          }
+        : preStrikeCommitted
+        ? {
+            ...dir,
+            hasMoveInput: preLungeSpeed > 0.05,
+            desiredDirX:
+              preLungeSpeed > 0.05
+                ? this.combat.punchLungeVelX / preLungeSpeed
+                : Math.sin(this.currentRotation),
+            desiredDirZ:
+              preLungeSpeed > 0.05
+                ? this.combat.punchLungeVelZ / preLungeSpeed
+                : Math.cos(this.currentRotation),
           }
         : dir;
     const wall = this.locomotion.resolveWallContact(this, this.physics, wallQueryDir);
@@ -742,10 +760,13 @@ export class MovementEngine implements MovementRuntimeState {
       if (this.landingImpact === 0) this.landingImpactSide = 0;
     }
 
+    const strikeCommitted =
+      this.combat.punchTimer > 0 && this.combat.getPunchProgress() < 0.78;
+
     const isSprintingActive = this.staminaSprint.stepSprintAndStamina(this, this.combat, {
-      hasMoveInput: dir.hasMoveInput,
+      hasMoveInput: strikeCommitted ? false : dir.hasMoveInput,
       blockedAgainstWall,
-      movingBackward: dir.movingBackward,
+      movingBackward: strikeCommitted ? false : dir.movingBackward,
       staminaDrainMult,
       infiniteStamina: ctx.settings.infiniteStamina,
       timeStep,
@@ -922,8 +943,9 @@ export class MovementEngine implements MovementRuntimeState {
       {
         grounded: this.grounded,
         blockedAgainstWall,
-        hasMoveInput: dir.hasMoveInput || rollActive,
+        hasMoveInput: strikeCommitted ? false : dir.hasMoveInput || rollActive,
         skidActive: this.skidTimer > 0,
+        strikeCommitted,
         desiredDirX: moveDirX,
         desiredDirZ: moveDirZ,
         targetSpeed,
