@@ -442,45 +442,59 @@ export function applyLimpEntryImpulses(
     ctx.bodies[SEG.L_FOOT].angVel.copy(ctx.bodies[SEG.L_SHIN].angVel);
     ctx.bodies[SEG.R_FOOT].angVel.copy(ctx.bodies[SEG.R_SHIN].angVel);
   } else if (effectiveStyle === 'WALL_SLAM') {
-    // GTA 5 wall-slam crumple: minimal backward rebound, preserves tangential scrape & shoulder twist, knees buckle down
+    // GTA 5 wall-slam crumple: zero backward launch, preserves slight tangential scrape & shoulder twist, knees buckle down
     const tanSign = (baseVx * sideX + baseVz * sideZ) >= 0 ? 1 : -1;
     const tanSpd = Math.hypot(baseVx - (baseVx * dx + baseVz * dz) * dx, baseVz - (baseVx * dx + baseVz * dz) * dz);
     const twistSign = tanSpd > 0.6 ? tanSign : asymSign;
-    const upperVert = baseVy > 0.25 ? Math.min(0.45, baseVy * 0.35) : -0.22;
+    const upperVert = baseVy > 0.25 ? Math.min(0.25, baseVy * 0.22) : -0.28;
+    const clampWallH = (vx: number, vz: number, keep: number, addX: number, addZ: number) => {
+      const rx = vx * keep + addX;
+      const rz = vz * keep + addZ;
+      const h = Math.hypot(rx, rz);
+      const maxH = Math.max(tanSpd * 0.72 + 0.35, 0.65);
+      return h > maxH && h > 1e-5 ? [rx * (maxH / h), rz * (maxH / h)] : [rx, rz];
+    };
 
-    ctx.bodies[SEG.PELVIS].vel.set(baseVx * 0.65, Math.min(-0.35, baseVy * 0.35 - 0.35), baseVz * 0.65);
-    ctx.bodies[SEG.CHEST].vel.set(
-      baseVx * 0.78 + dx * 0.10 + sideX * twistSign * (0.24 + Math.random() * 0.12),
-      upperVert,
-      baseVz * 0.78 + dz * 0.10 + sideZ * twistSign * (0.24 + Math.random() * 0.12)
+    const [pelVx, pelVz] = clampWallH(baseVx, baseVz, 0.32, 0, 0);
+    const [chVx, chVz] = clampWallH(
+      baseVx,
+      baseVz,
+      0.42,
+      dx * 0.03 + sideX * twistSign * 0.18,
+      dz * 0.03 + sideZ * twistSign * 0.18
     );
+    const [hdVx, hdVz] = clampWallH(
+      baseVx,
+      baseVz,
+      0.45,
+      dx * 0.04 + sideX * twistSign * 0.22,
+      dz * 0.04 + sideZ * twistSign * 0.22
+    );
+
+    ctx.bodies[SEG.PELVIS].vel.set(pelVx, Math.min(-0.45, baseVy * 0.30 - 0.45), pelVz);
+    ctx.bodies[SEG.CHEST].vel.set(chVx, upperVert, chVz);
     ctx.bodies[SEG.SPINE].vel.lerpVectors(ctx.bodies[SEG.PELVIS].vel, ctx.bodies[SEG.CHEST].vel, 0.5);
-    ctx.bodies[SEG.HEAD].vel.set(
-      baseVx * 0.82 + dx * 0.14 + sideX * twistSign * 0.30,
-      upperVert + 0.06,
-      baseVz * 0.82 + dz * 0.14 + sideZ * twistSign * 0.30
-    );
+    ctx.bodies[SEG.HEAD].vel.set(hdVx, upperVert + 0.04, hdVz);
     ctx.bodies[SEG.NECK].vel.lerpVectors(ctx.bodies[SEG.CHEST].vel, ctx.bodies[SEG.HEAD].vel, 0.55);
-    ctx.bodies[SEG.L_THIGH].vel.y = Math.min(-0.45, baseVy * 0.35 - 0.45);
-    ctx.bodies[SEG.R_THIGH].vel.y = Math.min(-0.45, baseVy * 0.35 - 0.45);
-    ctx.bodies[SEG.L_SHIN].vel.y = Math.min(-0.55, baseVy * 0.35 - 0.55);
-    ctx.bodies[SEG.R_SHIN].vel.y = Math.min(-0.55, baseVy * 0.35 - 0.55);
-    ctx.bodies[SEG.L_FOOT].vel.y = ctx.bodies[SEG.L_SHIN].vel.y;
-    ctx.bodies[SEG.R_FOOT].vel.y = ctx.bodies[SEG.R_SHIN].vel.y;
+    for (const legIdx of [SEG.L_THIGH, SEG.R_THIGH, SEG.L_SHIN, SEG.R_SHIN, SEG.L_FOOT, SEG.R_FOOT]) {
+      ctx.bodies[legIdx].vel.x = pelVx * 0.5;
+      ctx.bodies[legIdx].vel.z = pelVz * 0.5;
+      ctx.bodies[legIdx].vel.y = Math.min(-0.55, baseVy * 0.30 - 0.55);
+    }
 
-    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * 0.95 * randPitchVar, twistSign * 1.15, tipOppZ * 0.95 * randPitchVar);
-    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 1.2 * randPitchVar, twistSign * 1.45, tipTowardZ * 1.2 * randPitchVar);
-    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 2.15 * randPitchVar, twistSign * (1.85 + Math.min(1.5, tanSpd * 0.45)), tipTowardZ * 2.15 * randPitchVar);
-    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 2.8 * randPitchVar, 0, tipTowardZ * 2.8 * randPitchVar);
-    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 3.45 * randPitchVar, -twistSign * 1.35, tipTowardZ * 3.45 * randPitchVar);
-    ctx.bodies[SEG.L_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 2.4 : 1.7), 0, tipTowardZ * (asymSign > 0 ? 2.4 : 1.7));
-    ctx.bodies[SEG.R_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 1.7 : 2.4), 0, tipTowardZ * (asymSign > 0 ? 1.7 : 2.4));
-    ctx.bodies[SEG.L_SHIN].angVel.set(tipOppX * 3.6, 0, tipOppZ * 3.6);
-    ctx.bodies[SEG.R_SHIN].angVel.set(tipOppX * 3.2, 0, tipOppZ * 3.2);
+    ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * 0.75 * randPitchVar, twistSign * 0.95, tipOppZ * 0.75 * randPitchVar);
+    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 0.85 * randPitchVar, twistSign * 1.15, tipTowardZ * 0.85 * randPitchVar);
+    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 1.35 * randPitchVar, twistSign * (1.45 + Math.min(1.2, tanSpd * 0.35)), tipTowardZ * 1.35 * randPitchVar);
+    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 1.65 * randPitchVar, 0, tipTowardZ * 1.65 * randPitchVar);
+    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 1.95 * randPitchVar, -twistSign * 1.1, tipTowardZ * 1.95 * randPitchVar);
+    ctx.bodies[SEG.L_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 2.1 : 1.5), 0, tipTowardZ * (asymSign > 0 ? 2.1 : 1.5));
+    ctx.bodies[SEG.R_THIGH].angVel.set(tipTowardX * (asymSign > 0 ? 1.5 : 2.1), 0, tipTowardZ * (asymSign > 0 ? 1.5 : 2.1));
+    ctx.bodies[SEG.L_SHIN].angVel.set(tipOppX * 3.1, 0, tipOppZ * 3.1);
+    ctx.bodies[SEG.R_SHIN].angVel.set(tipOppX * 2.8, 0, tipOppZ * 2.8);
     ctx.bodies[SEG.L_FOOT].angVel.copy(ctx.bodies[SEG.L_SHIN].angVel);
     ctx.bodies[SEG.R_FOOT].angVel.copy(ctx.bodies[SEG.R_SHIN].angVel);
-    ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * 2.3, -0.85 * twistSign, tipTowardZ * 2.3);
-    ctx.bodies[SEG.R_UPPER_ARM].angVel.set(tipTowardX * 1.9, 0.85 * twistSign, tipTowardZ * 1.9);
+    ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * 1.8, -0.75 * twistSign, tipTowardZ * 1.8);
+    ctx.bodies[SEG.R_UPPER_ARM].angVel.set(tipTowardX * 1.5, 0.75 * twistSign, tipTowardZ * 1.5);
   } else if (nearFloor) {
     if (baseVy > 0.6) {
       // Mid-jump manual ragdoll near ground: keep unified vertical velocity across all segments to avoid XPBD slingshot

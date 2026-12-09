@@ -580,6 +580,21 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
       if (b.vel.y > maxUp) {
         b.vel.y = maxUp;
       }
+      if (
+        anyContactInStep &&
+        ctx.mode === 'LIMP' &&
+        ctx.impactWhipStyle === 'WALL_SLAM' &&
+        ctx.limpTimer < 0.12
+      ) {
+        const preH = Math.hypot(b.preVel.x, b.preVel.z);
+        const postH = Math.hypot(b.vel.x, b.vel.z);
+        const maxWallSlamH = Math.max(preH + 0.35, 1.45);
+        if (postH > maxWallSlamH && postH > 1e-5) {
+          const s = maxWallSlamH / postH;
+          b.vel.x *= s;
+          b.vel.z *= s;
+        }
+      }
     } else {
       const maxUp = Math.max(b.preVel.y + 0.8, 1.5);
       if (b.vel.y > maxUp) {

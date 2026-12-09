@@ -475,6 +475,54 @@ export class WorldQuerySolver {
     return false;
   }
 
+  public isDiveBlockedAhead(
+    world: PhysicsWorldData,
+    pos: THREE.Vector3,
+    diveYaw: number
+  ): boolean {
+    const fwdX = Math.sin(diveYaw);
+    const fwdZ = Math.cos(diveYaw);
+    const blockInfo = this.getWallBlockInfo(
+      world,
+      pos,
+      fwdX,
+      fwdZ,
+      PHYSICS_CONSTANTS.STAND_HEIGHT,
+      PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED
+    );
+    if (blockInfo.blockedHeadOn) {
+      return true;
+    }
+
+    const probeDists = [0.42, 0.64];
+    const probeHeights = [0.54, 1.05];
+    const pad = 0.2;
+
+    for (let d = 0; d < probeDists.length; d++) {
+      const px = pos.x + fwdX * probeDists[d];
+      const pz = pos.z + fwdZ * probeDists[d];
+      for (const box of world.colliders) {
+        if (box.isStairStep && box.maxY <= pos.y + PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED + 0.06) {
+          continue;
+        }
+        if (
+          px >= box.minX - pad &&
+          px <= box.maxX + pad &&
+          pz >= box.minZ - pad &&
+          pz <= box.maxZ + pad
+        ) {
+          for (let h = 0; h < probeHeights.length; h++) {
+            const py = pos.y + probeHeights[h];
+            if (py >= box.minY && py <= box.maxY) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   public isClimbPathBlocked(
     world: PhysicsWorldData,
     pos: THREE.Vector3,

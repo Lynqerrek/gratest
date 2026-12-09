@@ -197,6 +197,10 @@ export class PhysicsEngine {
     return this.queries.isJumpBlockedAhead(this.world, pos, currentRotation);
   }
 
+  public isDiveBlockedAhead(pos: THREE.Vector3, diveYaw: number): boolean {
+    return this.queries.isDiveBlockedAhead(this.world, pos, diveYaw);
+  }
+
   public isClimbPathBlocked(
     pos: THREE.Vector3,
     targetBox: WorldBoxCollider,

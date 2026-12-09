@@ -362,14 +362,32 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     if (code === 'KeyC') {
+      if (this.ragdollEngine.playerState.active) {
+        return;
+      }
       if (this.activeLadder) {
         this.ladderDropQueued = true;
-      } else if (!this.grounded && this.climbTimer <= 0 && !this.ragdollEngine.playerState.active) {
-        this.rollJumpQueued = true;
-        if (this.jumpedIntoAir && this.airborneTime < 0.16 && this.vel.y > 1.5 && !this.combat.attackModeActive) {
-          this.jumpDiveChordQueued = true;
+      } else if (!this.grounded && this.climbTimer <= 0) {
+        const airSpd = Math.hypot(this.vel.x, this.vel.z);
+        const diveYaw = airSpd > 0.35 ? Math.atan2(this.vel.x, this.vel.z) : this.currentRotation;
+        const isEarlyChord = this.jumpedIntoAir && this.airborneTime < 0.16 && this.vel.y > 1.5;
+        const diveBlocked =
+          this.combat.attackModeActive ||
+          this.physics.isDiveBlockedAhead(this.pos, diveYaw) ||
+          !this.physics.hasOverheadClearance(
+            this.pos.x,
+            this.pos.y,
+            this.pos.z,
+            PHYSICS_CONSTANTS.STAND_HEIGHT
+          ) ||
+          (!isEarlyChord && airSpd < 1.55);
+        if (!diveBlocked) {
+          this.rollJumpQueued = true;
+          if (isEarlyChord) {
+            this.jumpDiveChordQueued = true;
+          }
         }
-      } else if (!this.ragdollEngine.playerState.active && (this.jumpQueued || this.jumpLaunchPending)) {
+      } else if (this.jumpQueued || this.jumpLaunchPending) {
         // Simultaneous Jump+C (Jump arrived first or during 65ms jump windup): queue dive instead of toggling crouch
         this.jumpDiveChordQueued = true;
         this.rollJumpQueued = true;
@@ -482,6 +500,7 @@ export class MovementEngine implements MovementRuntimeState {
           );
           return;
         } else if (ctx.playerRagdoll.mode === 'GET_UP') {
+          this.ragdollBridge.clearTransientActions(this, this.combat);
           ctx.playerRagdoll.interruptGetUp(
             Math.sin(this.currentRotation) * 2.4,
             -0.8,
@@ -601,6 +620,9 @@ export class MovementEngine implements MovementRuntimeState {
     // 3a. Immediate early-air Jump+C chord conversion into full forward dive
     if (!this.grounded && this.jumpDiveChordQueued) {
       this.jumpDiveChordQueued = false;
+      const chordDiveYaw = dir.hasMoveInput
+        ? Math.atan2(desiredDirX, desiredDirZ)
+        : this.currentRotation;
       if (
         this.jumpedIntoAir &&
         this.airborneTime < 0.16 &&
@@ -614,7 +636,8 @@ export class MovementEngine implements MovementRuntimeState {
           this.pos.y,
           this.pos.z,
           PHYSICS_CONSTANTS.STAND_HEIGHT
-        )
+        ) &&
+        !this.physics.isDiveBlockedAhead(this.pos, chordDiveYaw)
       ) {
         this.locomotion.executeRollJumpLaunch(
           this,
@@ -624,6 +647,8 @@ export class MovementEngine implements MovementRuntimeState {
           ctx.settings,
           JUMP_STAMINA_COST
         );
+      } else {
+        this.rollJumpQueued = false;
       }
     }
 
@@ -681,7 +706,8 @@ export class MovementEngine implements MovementRuntimeState {
         ctx.onWasted,
         isWallOverheadBeam ? 'UPPER_BONK' : 'WALL_SLAM',
         this.vel.x,
-        this.vel.z
+        this.vel.z,
+        this.combat
       );
       return;
     }
@@ -800,6 +826,10 @@ export class MovementEngine implements MovementRuntimeState {
           PHYSICS_CONSTANTS.STAND_HEIGHT
         );
         const chordDive = this.jumpDiveChordQueued || this.crouchChordTimer > 0;
+        const diveYaw = dir.hasMoveInput
+          ? Math.atan2(desiredDirX, desiredDirZ)
+          : this.currentRotation;
+        const diveBlocked = this.physics.isDiveBlockedAhead(this.pos, diveYaw);
 
         if (this.combat.attackModeActive && canActionStamina) {
           this.jumpDiveChordQueued = false;
@@ -808,7 +838,8 @@ export class MovementEngine implements MovementRuntimeState {
         } else if (
           ((this.crouching && dir.hasMoveInput) || chordDive) &&
           canActionStamina &&
-          hasStandClearance
+          hasStandClearance &&
+          !diveBlocked
         ) {
           this.locomotion.executeRollJumpLaunch(
             this,
@@ -819,6 +850,7 @@ export class MovementEngine implements MovementRuntimeState {
           );
         } else {
           this.jumpDiveChordQueued = false;
+          this.rollJumpQueued = false;
           if (this.landHardTimer > 0) {
             this.landHardTimer = 0;
             this.landRollKind = null;
@@ -976,7 +1008,8 @@ export class MovementEngine implements MovementRuntimeState {
         ctx.onWasted,
         sweep.wallSlamHit.kind ?? 'WALL_SLAM',
         this.vel.x,
-        this.vel.z
+        this.vel.z,
+        this.combat
       );
       return;
     }
@@ -992,9 +1025,22 @@ export class MovementEngine implements MovementRuntimeState {
         ctx.onCameraImpactVel,
         ctx.onSpawnImpactFx,
         ctx.settings,
-        ctx.onWasted
+        ctx.onWasted,
+        this.combat
       );
       return;
+    }
+
+    // Cancel dive pose immediately if a crate/wall stopped horizontal dive momentum at/near launch
+    if (this.rollJumpQueued && !sweep.supported) {
+      const airHorizVel = Math.hypot(this.vel.x, this.vel.z);
+      const airDisplacedHoriz =
+        Math.hypot(this.pos.x - sweep.preStepX, this.pos.z - sweep.preStepZ) /
+        Math.max(0.004, dt);
+      if (airHorizVel < 1.35 || (this.airborneTime < 0.22 && airDisplacedHoriz < 1.35)) {
+        this.rollJumpQueued = false;
+        this.jumpDiveChordQueued = false;
+      }
     }
 
     if (

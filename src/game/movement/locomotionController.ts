@@ -316,8 +316,7 @@ export class LocomotionController {
     state.currentRotation = normalizeAngle(state.currentRotation + turnDiff * 0.45);
     state.aimingRotation = jumpYaw;
 
-    const blocked = physics.isJumpBlockedAhead(state.pos, jumpYaw);
-    state.vel.y = 4.65 * statModifier;
+    const blocked = physics.isDiveBlockedAhead(state.pos, jumpYaw);
     state.grounded = false;
     state.jumpedIntoAir = true;
     state.airborneTime = 0;
@@ -325,14 +324,17 @@ export class LocomotionController {
     state.crouchWanted = false;
     state.landHardTimer = 0;
     state.landRollKind = null;
-    state.rollJumpQueued = true;
     state.jumpDiveChordQueued = false;
     state.crouchChordTimer = 0;
 
     if (blocked) {
+      state.rollJumpQueued = false;
+      state.vel.y = JUMP_FORCE_BASE * statModifier;
       state.vel.x = 0;
       state.vel.z = 0;
     } else {
+      state.rollJumpQueued = true;
+      state.vel.y = 4.65 * statModifier;
       const horizDive =
         (state.sprintHeld || state.moveBlendRatio > 1.7 ? 7.6 : 6.45) * statModifier;
       state.vel.x = jx * horizDive;
@@ -457,17 +459,26 @@ export class LocomotionController {
     if (!state.jumpLaunchPending) return false;
 
     combat.cancel();
+    const diveDirLen = Math.hypot(desiredDirX, desiredDirZ);
+    const chordDiveYaw =
+      diveDirLen > 1e-4 ? Math.atan2(desiredDirX, desiredDirZ) : state.currentRotation;
     if (
       state.jumpDiveChordQueued &&
       !combat.attackModeActive &&
       (ctx.settings.infiniteStamina || state.exhaustedTimer <= 0) &&
-      physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
+      physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT) &&
+      !physics.isDiveBlockedAhead(state.pos, chordDiveYaw)
     ) {
       state.jumpLaunchPending = false;
       state.jumpLaunchTimer = 0;
       state.jumpQueued = false;
       this.executeRollJumpLaunch(state, physics, desiredDirX, desiredDirZ, ctx.settings);
       return true;
+    }
+    if (state.jumpDiveChordQueued) {
+      state.jumpDiveChordQueued = false;
+      state.rollJumpQueued = false;
+      state.crouchChordTimer = 0;
     }
 
     state.jumpLaunchTimer -= dt;
@@ -854,7 +865,13 @@ export class LocomotionController {
             fallVelX,
             fallVelY,
             fallVelZ,
-            true
+            true,
+            false,
+            false,
+            'STANDARD',
+            1.0,
+            undefined,
+            combat
           );
           ragdollEngine.playerState.onGround = true;
           ragdollEngine.playerState.impactSpeed = impactSpeed;
@@ -1043,7 +1060,13 @@ export class LocomotionController {
         state.vel.x,
         state.vel.y,
         state.vel.z,
-        false
+        false,
+        false,
+        false,
+        'STANDARD',
+        1.0,
+        undefined,
+        combat
       );
       return;
     }

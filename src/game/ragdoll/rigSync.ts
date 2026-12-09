@@ -95,6 +95,79 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   }
 
   cacheNearbyColliders(ctx);
+
+  // Rigidly translate the whole snapped rig clear of any initial crate/wall overlap first
+  // so compressed spine/neck/arm joints never recoil backward on frame 1 of XPBD.
+  const pushSegs = [
+    SEG.HEAD,
+    SEG.NECK,
+    SEG.CHEST,
+    SEG.SPINE,
+    SEG.PELVIS,
+    SEG.L_HAND,
+    SEG.R_HAND,
+    SEG.L_FORE_ARM,
+    SEG.R_FORE_ARM,
+    SEG.L_SHIN,
+    SEG.R_SHIN,
+    SEG.L_FOOT,
+    SEG.R_FOOT,
+  ];
+  for (let pass = 0; pass < 3; pass++) {
+    let bestPen = 0;
+    let pushX = 0;
+    let pushZ = 0;
+    for (let s = 0; s < pushSegs.length; s++) {
+      const seg = ctx.bodies[pushSegs[s]];
+      const rad = seg.radius;
+      for (let c = 0; c < ctx.nearbyColliders.length; c++) {
+        const box = ctx.nearbyColliders[c];
+        if (box.isStairStep) continue;
+        if (seg.pos.y + rad <= box.minY || seg.pos.y - rad >= box.maxY) continue;
+        if (box.maxY <= ctx.bodies[SEG.PELVIS].pos.y - 0.85) continue;
+
+        const cx = THREE.MathUtils.clamp(seg.pos.x, box.minX, box.maxX);
+        const cz = THREE.MathUtils.clamp(seg.pos.z, box.minZ, box.maxZ);
+        const dx = seg.pos.x - cx;
+        const dz = seg.pos.z - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < rad * rad) {
+          let nx = 0;
+          let nz = 0;
+          let pen = 0;
+          if (dSq > 1e-8) {
+            const d = Math.sqrt(dSq);
+            nx = dx / d;
+            nz = dz / d;
+            pen = rad - d;
+          } else {
+            const penL = Math.abs(seg.pos.x - box.minX);
+            const penR = Math.abs(box.maxX - seg.pos.x);
+            const penF = Math.abs(seg.pos.z - box.minZ);
+            const penB = Math.abs(box.maxZ - seg.pos.z);
+            const m = Math.min(penL, penR, penF, penB);
+            if (m === penL) nx = -1;
+            else if (m === penR) nx = 1;
+            else if (m === penF) nz = -1;
+            else nz = 1;
+            pen = rad + m;
+          }
+          if (pen > bestPen) {
+            bestPen = pen;
+            pushX = nx * (pen + 0.005);
+            pushZ = nz * (pen + 0.005);
+          }
+        }
+      }
+    }
+    if (bestPen <= 0.002) break;
+    for (let i = 0; i < ctx.bodies.length; i++) {
+      ctx.bodies[i].pos.x += pushX;
+      ctx.bodies[i].pos.z += pushZ;
+      ctx.bodies[i].prevPos.copy(ctx.bodies[i].pos);
+    }
+  }
+
   for (let pass = 0; pass < 3; pass++) {
     solveStaticSnapshotContacts(ctx);
     solveAllBallJoints(ctx);

@@ -21,6 +21,40 @@ export class RagdollBridgeController {
     this.staminaSprint = staminaSprint;
   }
 
+  public clearTransientActions(state: MovementRuntimeState, combat?: CombatEngine): void {
+    combat?.cancel();
+    state.jumpQueued = false;
+    state.spaceMountQueued = false;
+    state.jumpLaunchPending = false;
+    state.jumpLaunchTimer = 0;
+    state.rollJumpQueued = false;
+    state.jumpDiveChordQueued = false;
+    state.crouchChordTimer = 0;
+    state.crouchPreToggleWanted = false;
+    state.sprintRollQueued = false;
+    state.skidTimer = 0;
+    state.landHardTimer = 0;
+    state.landRollSpeed = 0;
+    state.landRollKind = null;
+    state.landingImpact = 0;
+    state.landingImpactSide = 0;
+    state.wallSlamTimer = 0;
+    state.doorBargeTimer = 0;
+    state.doorReachPose.weight = 0;
+    state.climbTimer = 0;
+    state.activeLadder = null;
+    state.ladderMountTimer = 0;
+    state.ladderExitTimer = 0;
+    state.ladderDropQueued = false;
+    state.ladderSliding = false;
+    state.idleQuirkTimer = 0;
+    state.sprintMeter = 0;
+    state.lastResolvedSpeed = 0;
+    state.crouching = false;
+    state.crouchWanted = false;
+    state.moveBlendRatio = 0;
+  }
+
   public startFallRagdoll(
     state: MovementRuntimeState,
     ragdollEngine: RagdollEngine,
@@ -36,8 +70,12 @@ export class RagdollBridgeController {
     diveTackle = false,
     limpStyle: LimpEntryStyle = 'STANDARD',
     obstacleRelTop = 1.0,
-    sweepVel?: { x: number; y: number; z: number }
+    sweepVel?: { x: number; y: number; z: number },
+    combat?: CombatEngine
   ): void {
+    playerRig.joints.root.position.set(state.pos.x, state.pos.y, state.pos.z);
+    playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
+
     ragdollEngine.startPlayerFall(
       playerRagdoll,
       playerRig.joints,
@@ -57,13 +95,11 @@ export class RagdollBridgeController {
       sweepVel
     );
 
+    this.clearTransientActions(state, combat);
     state.grounded = false;
     state.visualStepOffsetY = 0;
     state.airborneTime = 0;
     state.jumpedIntoAir = false;
-    state.crouching = false;
-    state.crouchWanted = false;
-    state.moveBlendRatio = 0;
     state.state = 'RAGDOLL_FALL';
   }
 
@@ -105,7 +141,13 @@ export class RagdollBridgeController {
       fallVx,
       fallVy,
       fallVz,
-      false
+      false,
+      false,
+      false,
+      'STANDARD',
+      1.0,
+      undefined,
+      combat
     );
   }
 
@@ -124,7 +166,8 @@ export class RagdollBridgeController {
     onWasted: () => void,
     wallSlamKind: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP' = 'WALL_SLAM',
     preVelX = state.vel.x,
-    preVelZ = state.vel.z
+    preVelZ = state.vel.z,
+    combat?: CombatEngine
   ): void {
     const len = Math.hypot(wallNx, wallNz);
     const nx = len > 1e-4 ? wallNx / len : -Math.sin(state.currentRotation);
@@ -228,7 +271,12 @@ export class RagdollBridgeController {
       fallVelY,
       fallVelZ,
       dealtDamage,
-      true
+      true,
+      false,
+      'WALL_SLAM',
+      1.0,
+      undefined,
+      combat
     );
   }
 
@@ -242,20 +290,14 @@ export class RagdollBridgeController {
     onCameraImpactVel: (delta: number) => void,
     onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void,
     settings: ControllerSettings,
-    onWasted: () => void
+    onWasted: () => void,
+    combat?: CombatEngine
   ): void {
     const horizLen = Math.hypot(hit.nx, hit.nz);
     const nx = horizLen > 1e-4 ? hit.nx / horizLen : -Math.sin(state.currentRotation);
     const nz = horizLen > 1e-4 ? hit.nz / horizLen : -Math.cos(state.currentRotation);
 
-    state.sprintMeter = 0;
-    state.moveBlendRatio = 0;
-    state.lastResolvedSpeed = 0;
-    state.skidTimer = 0;
-    state.jumpLaunchPending = false;
-    state.jumpQueued = false;
-    state.spaceMountQueued = false;
-    state.wallSlamTimer = 0;
+    this.clearTransientActions(state, combat);
     animRuntime.turnLean = 0;
 
     const hitStrength = THREE.MathUtils.clamp(
@@ -272,7 +314,7 @@ export class RagdollBridgeController {
       hit.kind === 'wall' &&
       relBot < 0.75 &&
       ((hit.isThinObstacle && relTop >= 0.16 && relTop <= 1.28) ||
-        (relTop >= 0.16 && relTop <= 0.72));
+        (relTop >= 0.16 && relTop <= 0.88));
     const isOverheadBonk =
       hit.kind === 'ceiling' || (hit.kind === 'wall' && relBot >= 1.0);
     const isOpenDoorDive = hit.kind === 'door' && !hit.doorBlocked;
@@ -355,19 +397,19 @@ export class RagdollBridgeController {
           hit.preVy > 0 ? hit.preVy * 0.62 : Math.max(-5.5, hit.preVy * 0.85);
       }
     } else {
-      // Tall solid wall or jammed door: minimal rebound + tangential scrape + knee-buckling wall crumple
-      const rebound = THREE.MathUtils.clamp(-vn * 0.08 + 0.10, 0.08, 0.28);
-      fallVelX = nx * rebound + tanX * 0.72;
-      fallVelZ = nz * rebound + tanZ * 0.72;
+      // Tall solid crate/wall or jammed door: zero backward launch, subtle tangential scrape & knee-buckling crumple
+      const rebound = THREE.MathUtils.clamp(-vn * 0.02 + 0.02, 0.01, 0.05);
+      fallVelX = nx * rebound + tanX * 0.45;
+      fallVelZ = nz * rebound + tanZ * 0.45;
       fallVelY =
         hit.preVy > 0
-          ? Math.min(0.65, hit.preVy * 0.22)
-          : Math.max(-5.2, hit.preVy * 0.85 - 0.25);
+          ? Math.min(0.35, hit.preVy * 0.16)
+          : Math.max(-4.8, hit.preVy * 0.78 - 0.3);
 
       isWallSlamPose = true;
       limpStyle = 'WALL_SLAM';
-      state.pos.x += nx * 0.05;
-      state.pos.z += nz * 0.05;
+      state.pos.x += nx * 0.02;
+      state.pos.z += nz * 0.02;
     }
 
     this.startFallRagdoll(
@@ -384,7 +426,9 @@ export class RagdollBridgeController {
       isWallSlamPose,
       isDiveTackle,
       limpStyle,
-      relTop
+      relTop,
+      undefined,
+      combat
     );
   }
 
@@ -452,13 +496,13 @@ export class RagdollBridgeController {
           },
           onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw, recoveryIk) => {
             if (state.wasted) return;
+            this.clearTransientActions(state, combat);
             state.currentRotation = recoveredYaw;
             const preservedPelvisY = ctx.playerRig.joints.pelvis.position.y;
             ctx.playerRig.applyBodyStats(ctx.settings.muscle, ctx.settings.fat);
             state.pos.set(pelvisX, floorY, pelvisZ);
             state.vel.set(0, 0, 0);
             state.grounded = true;
-            state.moveBlendRatio = 0;
             if (
               ctx.playerRagdoll.isGetUpLowRoof() ||
               !physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
@@ -559,7 +603,8 @@ export class RagdollBridgeController {
           false,
           'SWEEPER_HIT',
           swHit.hitHeight,
-          { x: swHit.sweepVelX, y: swHit.sweepVelY, z: swHit.sweepVelZ }
+          { x: swHit.sweepVelX, y: swHit.sweepVelY, z: swHit.sweepVelZ },
+          combat
         );
         return true;
       }
