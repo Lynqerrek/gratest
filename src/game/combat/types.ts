@@ -51,6 +51,8 @@ export const PUNCH_BODY_DAMAGE_TABLE: Record<PunchStrikeType, Record<HitBodyPart
   LEFT_LOW_LEG_KICK: { HEAD: 10, CHEST: 12, STOMACH: 13, L_ARM: 9, R_ARM: 9, L_LEG: 21, R_LEG: 21 },
   CLINCH_KNEE: { HEAD: 22, CHEST: 18, STOMACH: 25, L_ARM: 11, R_ARM: 11, L_LEG: 14, R_LEG: 14 },
   LEFT_CLINCH_KNEE: { HEAD: 21, CHEST: 17, STOMACH: 24, L_ARM: 11, R_ARM: 11, L_LEG: 13, R_LEG: 13 },
+  STOMP: { HEAD: 26, CHEST: 22, STOMACH: 24, L_ARM: 14, R_ARM: 14, L_LEG: 18, R_LEG: 18 },
+  LEFT_STOMP: { HEAD: 25, CHEST: 21, STOMACH: 23, L_ARM: 13, R_ARM: 13, L_LEG: 17, R_LEG: 17 },
 };
 
 // Distance gates measured on horizontal capsule-to-capsule edgeGap (m)
@@ -77,10 +79,13 @@ export const STRIKE_RANGE_GATES: Record<PunchStrikeType, { minGap: number; maxGa
   LEFT_FRONT_PUSH_KICK: { minGap: 0.14, maxGap: 1.92 },
   ROUNDHOUSE_KICK: { minGap: 0.22, maxGap: 1.94 },
   LEFT_ROUNDHOUSE_KICK: { minGap: 0.22, maxGap: 1.94 },
+  STOMP: { minGap: 0.0, maxGap: 1.80 },
+  LEFT_STOMP: { minGap: 0.0, maxGap: 1.80 },
 };
 
 export interface CombatModeCheckContext {
   grounded: boolean;
+  rollJumpActive: boolean;
   jumpLaunchPending: boolean;
   activeLadder: boolean;
   climbActive: boolean;
@@ -167,6 +172,21 @@ export interface CombatRuntimeState {
 export function canEnterCombatMode(ctx: CombatModeCheckContext): boolean {
   return (
     ctx.grounded &&
+    !ctx.jumpLaunchPending &&
+    !ctx.activeLadder &&
+    !ctx.climbActive &&
+    !ctx.ragdollActive &&
+    !ctx.wallSlamActive &&
+    !ctx.landHardActive &&
+    !ctx.doorBargeActive &&
+    !ctx.wasted
+  );
+}
+
+export function canPerformAirKick(ctx: CombatModeCheckContext): boolean {
+  return (
+    !ctx.grounded &&
+    !ctx.rollJumpActive &&
     !ctx.jumpLaunchPending &&
     !ctx.activeLadder &&
     !ctx.climbActive &&

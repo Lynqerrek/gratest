@@ -147,7 +147,6 @@ export interface HorizontalVelocityParams {
   grounded: boolean;
   blockedAgainstWall: boolean;
   hasMoveInput: boolean;
-  skidActive: boolean;
   strikeCommitted?: boolean;
   desiredDirX: number;
   desiredDirZ: number;
@@ -173,6 +172,7 @@ export interface CharacterSweepParams {
   jumpedIntoAir?: boolean;
   airborneTime?: number;
   climbRejectedForRagdoll?: boolean;
+  airKickUnbalanced?: boolean;
 }
 
 export interface CharacterSweepResult {

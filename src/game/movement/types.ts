@@ -123,8 +123,6 @@ export interface MovementRuntimeState {
   crouching: boolean;
   jumpLaunchTimer: number;
   jumpLaunchPending: boolean;
-  skidTimer: number;
-  skidTargetYaw: number;
   landHardTimer: number;
   landHardDuration: number;
   landRollSpeed: number;
@@ -140,6 +138,9 @@ export interface MovementRuntimeState {
   visualStepOffsetY: number;
   airborneTime: number;
   jumpedIntoAir: boolean;
+  airKickThrownThisJump: boolean;
+  airKickWasRoundhouse: boolean;
+  airKickSide: 1 | -1;
   prevRotation: number;
   lastYawRate: number;
   lastResolvedSpeed: number;

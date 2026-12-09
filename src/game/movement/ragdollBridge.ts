@@ -32,7 +32,8 @@ export class RagdollBridgeController {
     state.crouchChordTimer = 0;
     state.crouchPreToggleWanted = false;
     state.sprintRollQueued = false;
-    state.skidTimer = 0;
+    state.airKickThrownThisJump = false;
+    state.airKickWasRoundhouse = false;
     state.landHardTimer = 0;
     state.landRollSpeed = 0;
     state.landRollKind = null;
@@ -112,7 +113,6 @@ export class RagdollBridgeController {
   ): void {
     combat.cancel();
     state.wallSlamTimer = 0;
-    state.skidTimer = 0;
     state.jumpLaunchPending = false;
     state.jumpQueued = false;
     state.spaceMountQueued = false;
@@ -181,7 +181,6 @@ export class RagdollBridgeController {
     state.sprintMeter = 0;
     state.moveBlendRatio = 0;
     state.lastResolvedSpeed = 0;
-    state.skidTimer = 0;
     state.jumpLaunchPending = false;
     state.jumpQueued = false;
     state.spaceMountQueued = false;

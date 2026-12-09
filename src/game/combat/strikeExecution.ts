@@ -9,7 +9,12 @@ import { isLegStrikeType, PunchStrikeType } from '../types';
 import { ImpactEvaluator } from './impactEvaluator';
 import { StrikeSelector } from './strikeSelector';
 import { TargetLockController } from './targetLock';
-import { canEnterCombatMode, CombatContext, CombatRuntimeState } from './types';
+import {
+  canEnterCombatMode,
+  canPerformAirKick,
+  CombatContext,
+  CombatRuntimeState,
+} from './types';
 
 const { PLAYER_RADIUS } = PHYSICS_CONSTANTS;
 
@@ -52,7 +57,8 @@ export class StrikeExecutionController {
     physics: PhysicsEngine,
     ctx: CombatContext
   ): void {
-    if (!canEnterCombatMode(ctx)) return;
+    const canKickNow = canEnterCombatMode(ctx) || canPerformAirKick(ctx);
+    if (!canKickNow) return;
     if (state.punchTimer > 0) {
       const p = 1 - state.punchTimer / Math.max(0.01, state.punchDuration);
       if (p >= 0.20) {
@@ -72,7 +78,9 @@ export class StrikeExecutionController {
     ctx: CombatContext,
     type: PunchStrikeType
   ): void {
-    if (!canEnterCombatMode(ctx)) return;
+    const isKickOrKnee = isLegStrikeType(type);
+    const canStart = canEnterCombatMode(ctx) || (isKickOrKnee && canPerformAirKick(ctx));
+    if (!canStart) return;
     if (!ctx.infiniteStamina && (ctx.exhaustedTimer > 0 || ctx.stamina <= 0.1)) return;
     if (!state.lockedTargetDummy) {
       targetLock.findCombatTarget(state, physics, ctx);
@@ -84,11 +92,11 @@ export class StrikeExecutionController {
     }
 
     state.punchType = type;
-    const isKickOrKnee = isLegStrikeType(type);
     const isKnee = type === 'CLINCH_KNEE' || type === 'LEFT_CLINCH_KNEE';
     const isLowKick = type === 'LOW_LEG_KICK' || type === 'LEFT_LOW_LEG_KICK';
     const isPushKick = type === 'FRONT_PUSH_KICK' || type === 'LEFT_FRONT_PUSH_KICK';
     const isRoundhouse = type === 'ROUNDHOUSE_KICK' || type === 'LEFT_ROUNDHOUSE_KICK';
+    const isStomp = type === 'STOMP' || type === 'LEFT_STOMP';
 
     state.punchDuration =
       type === 'JAB'
@@ -111,7 +119,7 @@ export class StrikeExecutionController {
         ? 0.38
         : type === 'RIGHT_HOOK'
         ? 0.40
-        : isLowKick
+        : isLowKick || isStomp
         ? 0.42
         : isPushKick || type === 'LEFT_OVERHAND'
         ? 0.44
@@ -124,7 +132,7 @@ export class StrikeExecutionController {
     state.punchHitStopTimer = 0;
     state.punchComboWindowTimer = 0.90;
     ctx.onClearIdleQuirk();
-    state.attackModeActive = true;
+    state.attackModeActive = canEnterCombatMode(ctx);
     state.combatStrikeId++;
 
     if (state.lockedTargetDummy) {
@@ -186,6 +194,8 @@ export class StrikeExecutionController {
         ? 2.25
         : isKnee
         ? 2.10
+        : isStomp
+        ? 1.75
         : isKickOrKnee
         ? 2.15
         : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
@@ -211,6 +221,7 @@ export class StrikeExecutionController {
         type === 'RIGHT_ELBOW' ||
         type === 'LEFT_ELBOW' ||
         isKnee ||
+        isStomp ||
         type === 'RIGHT_UPPERCUT' ||
         type === 'LEFT_UPPERCUT' ||
         type === 'RIGHT_BODY_HOOK' ||
@@ -233,8 +244,10 @@ export class StrikeExecutionController {
         const kickClose = THREE.MathUtils.clamp(gapDelta * 1.95, 0, 0.75);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? 1.25
-            : Math.min(2.75, baseLunge * (steppingIn ? 1.08 : 0.96) + kickClose);
+            ? isStomp
+              ? 0.75
+              : 1.25
+            : Math.min(isStomp ? 2.15 : 2.75, baseLunge * (steppingIn ? 1.08 : 0.96) + kickClose);
       } else {
         const punchClose = THREE.MathUtils.clamp(gapDelta * 2.55, 0, 0.95);
         lungeSpd =
@@ -244,7 +257,11 @@ export class StrikeExecutionController {
       }
     }
 
-    lungeSpd *= crouchScale;
+    if (!ctx.grounded) {
+      lungeSpd = 0;
+    } else {
+      lungeSpd *= crouchScale;
+    }
     state.punchLungeVelX = fwdX * lungeSpd;
     state.punchLungeVelZ = fwdZ * lungeSpd;
   }
@@ -275,6 +292,7 @@ export class StrikeExecutionController {
       const isLowKick = state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK';
       const isPushKick = state.punchType === 'FRONT_PUSH_KICK' || state.punchType === 'LEFT_FRONT_PUSH_KICK';
       const isRoundhouse = state.punchType === 'ROUNDHOUSE_KICK' || state.punchType === 'LEFT_ROUNDHOUSE_KICK';
+      const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
 
       const hitPeak =
         state.punchType === 'JAB'
@@ -293,7 +311,7 @@ export class StrikeExecutionController {
           ? 0.32
           : isLowKick
           ? 0.33
-          : isPushKick
+          : isPushKick || isStomp
           ? 0.34
           : state.punchType === 'RIGHT_OVERHAND' ||
             state.punchType === 'LEFT_OVERHAND' ||

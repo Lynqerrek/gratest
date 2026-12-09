@@ -262,7 +262,8 @@ export class DummyAndSweeperPhysics {
     worldTime = 0,
     airBangEligible = false,
     airBangOut?: AirBangHit,
-    preAirVy = vel.y
+    preAirVy = vel.y,
+    airKickUnbalanced = false
   ): void {
     const trueVy = Math.min(vel.y, preAirVy);
     for (const dummy of world.dummies) {
@@ -327,7 +328,11 @@ export class DummyAndSweeperPhysics {
         const jumpHorizBang =
           airBangEligible &&
           dist < coreMinDist &&
-          ((inwardSpeed >= 1.25 && dirDot <= -0.25) || (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
+          (airKickUnbalanced
+            ? (inwardSpeed >= 0.85 && dirDot <= -0.15) ||
+              (horizSpeed >= 1.35 && inwardSpeed >= 0.50)
+            : (inwardSpeed >= 1.25 && dirDot <= -0.25) ||
+              (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
         const jumpDropOnTop =
           airBangEligible &&
           dist < minDist * 0.98 &&

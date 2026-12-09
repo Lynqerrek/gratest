@@ -48,9 +48,7 @@ export class CharacterBodyStepper {
         const accel = params.strikeCommitted
           ? 24.0
           : params.hasMoveInput
-          ? params.skidActive
-            ? 13
-            : 18.0
+          ? 18.0
           : 19.0;
         const lungeScale = params.strikeCommitted ? 1.0 : params.hasMoveInput ? 0.35 : 1.0;
         const desiredVx = params.strikeCommitted
@@ -202,9 +200,10 @@ export class CharacterBodyStepper {
     let localSprintMeter = params.sprintMeter;
     let doorBargeEvent: DoorBargeEvent | null = null;
 
+    const airKickUnbalanced = Boolean(params.airKickUnbalanced);
     const airBangEligible =
       !wasGrounded &&
-      (Boolean(params.jumpedIntoAir) || (params.airborneTime ?? 0) > 0.14) &&
+      (airKickUnbalanced || Boolean(params.jumpedIntoAir) || (params.airborneTime ?? 0) > 0.14) &&
       !params.crouching &&
       !params.activeLadder &&
       !params.climbActive &&
@@ -248,7 +247,7 @@ export class CharacterBodyStepper {
         preZ,
         airBangEligible,
         preAirVy,
-        Boolean(params.climbRejectedForRagdoll)
+        Boolean(params.climbRejectedForRagdoll) || airKickUnbalanced
       );
 
       // If horizontal collision pushed a falling player off a wall/trunk edge into open air, restore downward fall speed
@@ -298,7 +297,8 @@ export class CharacterBodyStepper {
         worldTime,
         airBangEligible,
         this.collisions.airBangHit,
-        preAirVy
+        preAirVy,
+        airKickUnbalanced
       );
 
       if (airBangEligible && this.collisions.airBangHit.hit) {

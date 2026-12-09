@@ -8,6 +8,7 @@ import { ActiveHumanoidRagdoll, RagdollEngine } from '../ragdoll';
 import {
   ClimbMode,
   ControllerSettings,
+  isLegStrikeType,
   LadderVolume,
   MovementState,
   RollKind,
@@ -76,8 +77,6 @@ export class MovementEngine implements MovementRuntimeState {
   public crouching = false;
   public jumpLaunchTimer = 0;
   public jumpLaunchPending = false;
-  public skidTimer = 0;
-  public skidTargetYaw = 0;
   public landHardTimer = 0;
   public landHardDuration = 0.72;
   public landRollSpeed = 0;
@@ -93,6 +92,9 @@ export class MovementEngine implements MovementRuntimeState {
   public visualStepOffsetY = 0;
   public airborneTime = 0;
   public jumpedIntoAir = false;
+  public airKickThrownThisJump = false;
+  public airKickWasRoundhouse = false;
+  public airKickSide: 1 | -1 = -1;
   public prevRotation = -Math.PI / 2;
   public lastYawRate = 0;
   public lastResolvedSpeed = 0;
@@ -209,7 +211,6 @@ export class MovementEngine implements MovementRuntimeState {
     this.jumpLaunchTimer = 0;
     this.jumpLaunchPending = false;
     this.climbTimer = 0;
-    this.skidTimer = 0;
     this.landHardTimer = 0;
     this.landHardDuration = 0.72;
     this.landRollSpeed = 0;
@@ -225,6 +226,9 @@ export class MovementEngine implements MovementRuntimeState {
     this.visualStepOffsetY = 0;
     this.airborneTime = 0;
     this.jumpedIntoAir = false;
+    this.airKickThrownThisJump = false;
+    this.airKickWasRoundhouse = false;
+    this.airKickSide = -1;
     this.prevRotation = -Math.PI / 2;
     this.lastYawRate = 0;
     this.ragdollEngine.resetPlayerState(playerRagdoll);
@@ -264,6 +268,7 @@ export class MovementEngine implements MovementRuntimeState {
   public getCombatModeCheckContext(): CombatModeCheckContext {
     return {
       grounded: this.grounded,
+      rollJumpActive: this.rollJumpQueued,
       jumpLaunchPending: this.jumpLaunchPending,
       activeLadder: Boolean(this.activeLadder),
       climbActive: this.climbTimer > 0,
@@ -689,6 +694,34 @@ export class MovementEngine implements MovementRuntimeState {
     });
     this.combat.step(combatCtx, dt);
 
+    if (!this.grounded && this.combat.punchTimer > 0 && isLegStrikeType(this.combat.punchType)) {
+      const isRound =
+        this.combat.punchType === 'ROUNDHOUSE_KICK' ||
+        this.combat.punchType === 'LEFT_ROUNDHOUSE_KICK';
+      const isLeftKick =
+        this.combat.punchType === 'LEFT_ROUNDHOUSE_KICK' ||
+        this.combat.punchType === 'LEFT_CLINCH_KNEE' ||
+        this.combat.punchType === 'LEFT_FRONT_PUSH_KICK' ||
+        this.combat.punchType === 'LEFT_LOW_LEG_KICK' ||
+        this.combat.punchType === 'LEFT_STOMP';
+      if (isRound) this.airKickWasRoundhouse = true;
+      this.airKickSide = isLeftKick ? 1 : -1;
+      if (!this.airKickThrownThisJump) {
+        this.airKickThrownThisJump = true;
+        if (this.vel.y > -3.2 && this.vel.y < 3.8) {
+          this.vel.y = Math.min(4.2, this.vel.y + 1.05);
+        }
+        const fX = Math.sin(this.currentRotation);
+        const fZ = Math.cos(this.currentRotation);
+        const fSpd = this.vel.x * fX + this.vel.z * fZ;
+        if (fSpd < 2.6) {
+          const add = Math.min(1.5, 2.6 - fSpd);
+          this.vel.x += fX * add;
+          this.vel.z += fZ * add;
+        }
+      }
+    }
+
     // 4. Crouch Clearance Enforcement
     this.locomotion.enforceCrouchClearance(this, this.physics);
 
@@ -938,13 +971,17 @@ export class MovementEngine implements MovementRuntimeState {
         ? dir.desiredDirZ
         : this.landRollDirZ
       : desiredDirZ;
+    const airKickUnbalanced =
+      !this.grounded &&
+      (this.airKickThrownThisJump ||
+        (this.combat.punchTimer > 0 && isLegStrikeType(this.combat.punchType)));
+
     this.physics.integrateHorizontalVelocity(
       this.vel,
       {
         grounded: this.grounded,
         blockedAgainstWall,
         hasMoveInput: strikeCommitted ? false : dir.hasMoveInput || rollActive,
-        skidActive: this.skidTimer > 0,
         strikeCommitted,
         desiredDirX: moveDirX,
         desiredDirZ: moveDirZ,
@@ -977,6 +1014,7 @@ export class MovementEngine implements MovementRuntimeState {
         jumpedIntoAir: this.jumpedIntoAir,
         airborneTime: this.airborneTime,
         climbRejectedForRagdoll,
+        airKickUnbalanced,
       },
       dt
     );

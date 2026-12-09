@@ -4,6 +4,7 @@ import {
   FightingDummy,
   HitBodyPart,
   HitBodyPartPoints,
+  isLegStrikeType,
   PunchStrikeType,
 } from '../types';
 import { GuardAndSlipController } from './guardAndSlip';
@@ -148,7 +149,17 @@ export class CombatEngine implements CombatRuntimeState {
   }
 
   public step(ctx: CombatContext, dt: number): void {
-    if (!ctx.grounded || ctx.landHardActive || ctx.doorBargeActive || ctx.wasted) {
+    const activeAirKick =
+      !ctx.grounded &&
+      !ctx.rollJumpActive &&
+      !ctx.activeLadder &&
+      !ctx.climbActive &&
+      !ctx.ragdollActive &&
+      !ctx.wallSlamActive &&
+      this.punchTimer > 0 &&
+      isLegStrikeType(this.punchType);
+
+    if ((!ctx.grounded && !activeAirKick) || ctx.landHardActive || ctx.doorBargeActive || ctx.wasted) {
       this.cancel();
       return;
     }

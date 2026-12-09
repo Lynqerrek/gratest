@@ -53,7 +53,9 @@ export type PunchStrikeType =
   | 'LOW_LEG_KICK'
   | 'LEFT_LOW_LEG_KICK'
   | 'CLINCH_KNEE'
-  | 'LEFT_CLINCH_KNEE';
+  | 'LEFT_CLINCH_KNEE'
+  | 'STOMP'
+  | 'LEFT_STOMP';
 
 export function isLegStrikeType(type: PunchStrikeType): boolean {
   return (
@@ -64,7 +66,9 @@ export function isLegStrikeType(type: PunchStrikeType): boolean {
     type === 'LOW_LEG_KICK' ||
     type === 'LEFT_LOW_LEG_KICK' ||
     type === 'CLINCH_KNEE' ||
-    type === 'LEFT_CLINCH_KNEE'
+    type === 'LEFT_CLINCH_KNEE' ||
+    type === 'STOMP' ||
+    type === 'LEFT_STOMP'
   );
 }
 

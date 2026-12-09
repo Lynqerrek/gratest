@@ -17,7 +17,8 @@ interface StrikeProfile {
     | 'PUSH_KICK'
     | 'ROUNDHOUSE'
     | 'LOW_KICK'
-    | 'KNEE';
+    | 'KNEE'
+    | 'STOMP';
 }
 
 const PUNCH_STRIKES: readonly PunchStrikeType[] = [
@@ -46,6 +47,8 @@ const KICK_STRIKES: readonly PunchStrikeType[] = [
   'LEFT_LOW_LEG_KICK',
   'CLINCH_KNEE',
   'LEFT_CLINCH_KNEE',
+  'STOMP',
+  'LEFT_STOMP',
 ];
 
 const STRIKE_PROFILES: Record<PunchStrikeType, StrikeProfile> = {
@@ -71,12 +74,15 @@ const STRIKE_PROFILES: Record<PunchStrikeType, StrikeProfile> = {
   LEFT_LOW_LEG_KICK: { side: 'L', idealGap: 0.78, level: 'LOW', category: 'LOW_KICK' },
   CLINCH_KNEE: { side: 'R', idealGap: 0.30, level: 'BODY', category: 'KNEE' },
   LEFT_CLINCH_KNEE: { side: 'L', idealGap: 0.30, level: 'BODY', category: 'KNEE' },
+  STOMP: { side: 'R', idealGap: 0.44, level: 'LOW', category: 'STOMP' },
+  LEFT_STOMP: { side: 'L', idealGap: 0.44, level: 'LOW', category: 'STOMP' },
 };
 
 interface TargetSituation {
   edgeGap: number;
   hasDummy: boolean;
   isRagdoll: boolean;
+  isRagdollLimp: boolean;
   isRagdollLayingDown: boolean;
   isLowerTarget: boolean;
   isFlooredTarget: boolean;
@@ -102,15 +108,16 @@ export class StrikeSelector {
     );
     const dummy = state.lockedTargetDummy;
     const dummyRag = dummy?.getActiveRagdoll?.() ?? null;
+    const isRagdollLimp = Boolean(dummyRag && dummyRag.mode === 'LIMP');
     const isRagdoll = Boolean(
       dummyRag && (dummyRag.mode === 'LIMP' || dummyRag.mode === 'GET_UP')
     );
     let isRagdollLayingDown = false;
-    if (dummyRag && isRagdoll) {
+    if (dummyRag && isRagdollLimp) {
       const floorY = dummyRag.getGroundBaseY();
       const headH = state.lockedTargetHeadWorld.y - floorY;
       const chestH = state.lockedTargetChestWorld.y - floorY;
-      isRagdollLayingDown = headH < 0.72 && chestH < 0.56;
+      isRagdollLayingDown = headH < 0.78 && chestH < 0.62;
     }
     const isFlooredTarget = Boolean(
       dummy &&
@@ -123,6 +130,7 @@ export class StrikeSelector {
       edgeGap,
       hasDummy: Boolean(dummy),
       isRagdoll,
+      isRagdollLimp,
       isRagdollLayingDown,
       isLowerTarget,
       isFlooredTarget,
@@ -146,19 +154,35 @@ export class StrikeSelector {
   private isKickAllowed(
     strike: PunchStrikeType,
     sit: TargetSituation,
+    grounded: boolean,
     crouching: boolean
   ): boolean {
     const prof = STRIKE_PROFILES[strike];
+    if (!grounded) {
+      // Airborne kicks are strictly flying knee or jumping roundhouse
+      return prof.category === 'KNEE' || prof.category === 'ROUNDHOUSE';
+    }
+    if (sit.isRagdollLayingDown) {
+      // Laying ragdoll dummies strictly receive ONLY downward stomps
+      return prof.category === 'STOMP';
+    }
+    if (prof.category === 'STOMP') {
+      // Stomp is exclusively for ragdolled laying dummies (never standing, getting-up, or open air)
+      return false;
+    }
     if (crouching && prof.category !== 'LOW_KICK') {
       return false;
     }
-    if (sit.isRagdoll) {
-      if (prof.category === 'ROUNDHOUSE') return false;
-      if (sit.isRagdollLayingDown && prof.category === 'KNEE') return false;
+    if (sit.isRagdollLimp && prof.category === 'ROUNDHOUSE') {
+      return false;
     }
     const gate = STRIKE_RANGE_GATES[strike];
     if (sit.edgeGap > 1.68) {
-      return prof.category === 'PUSH_KICK' || prof.category === 'LOW_KICK' || (!sit.isRagdoll && prof.category === 'ROUNDHOUSE');
+      return (
+        prof.category === 'PUSH_KICK' ||
+        prof.category === 'LOW_KICK' ||
+        (!sit.isRagdollLimp && prof.category === 'ROUNDHOUSE')
+      );
     }
     return sit.edgeGap >= gate.minGap && sit.edgeGap <= gate.maxGap;
   }
@@ -172,15 +196,23 @@ export class StrikeSelector {
     targetLock.findCombatTarget(state, physics, ctx);
     const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
 
-    const eligible = KICK_STRIKES.filter((k) => this.isKickAllowed(k, sit, ctx.crouching));
+    const eligible = KICK_STRIKES.filter((k) =>
+      this.isKickAllowed(k, sit, ctx.grounded, ctx.crouching)
+    );
     const pool =
       eligible.length > 0
         ? eligible
         : KICK_STRIKES.filter((k) => {
             const prof = STRIKE_PROFILES[k];
+            if (!ctx.grounded) {
+              return prof.category === 'KNEE' || prof.category === 'ROUNDHOUSE';
+            }
+            if (sit.isRagdollLayingDown) {
+              return prof.category === 'STOMP';
+            }
+            if (prof.category === 'STOMP') return false;
             if (ctx.crouching && prof.category !== 'LOW_KICK') return false;
-            if (sit.isRagdoll && prof.category === 'ROUNDHOUSE') return false;
-            if (sit.isRagdollLayingDown && prof.category === 'KNEE') return false;
+            if (sit.isRagdollLimp && prof.category === 'ROUNDHOUSE') return false;
             return prof.category === 'LOW_KICK' || prof.category === 'PUSH_KICK';
           });
 
@@ -189,7 +221,7 @@ export class StrikeSelector {
     const preferredKickSide: 'L' | 'R' =
       state.kickOpenerCycle % 2 === 0 ? 'R' : 'L';
 
-    let bestStrike = pool[0] ?? 'LOW_LEG_KICK';
+    let bestStrike = pool[0] ?? (!ctx.grounded ? 'CLINCH_KNEE' : 'LOW_LEG_KICK');
     let bestScore = -Infinity;
 
     for (const strike of pool) {
@@ -198,17 +230,21 @@ export class StrikeSelector {
 
       // 1. Live distance fit
       score += 1.6 - Math.abs(sit.edgeGap - prof.idealGap) * 2.05;
-      if (sit.edgeGap <= 0.45 && prof.category === 'KNEE') score += 0.65;
-      if (sit.edgeGap >= 0.60 && sit.edgeGap <= 1.35 && prof.category === 'LOW_KICK') score += 0.25;
-      if (sit.edgeGap >= 0.85 && prof.category === 'PUSH_KICK') score += 0.45;
-      if (sit.edgeGap >= 0.85 && prof.category === 'ROUNDHOUSE') score += 0.50;
+      if (!ctx.grounded) {
+        if (sit.edgeGap <= 0.72 && prof.category === 'KNEE') score += 0.85;
+        if (sit.edgeGap >= 0.72 && prof.category === 'ROUNDHOUSE') score += 0.80;
+      } else {
+        if (sit.edgeGap <= 0.45 && prof.category === 'KNEE') score += 0.65;
+        if (sit.edgeGap >= 0.60 && sit.edgeGap <= 1.35 && prof.category === 'LOW_KICK') score += 0.25;
+        if (sit.edgeGap >= 0.85 && prof.category === 'PUSH_KICK') score += 0.45;
+        if (sit.edgeGap >= 0.85 && prof.category === 'ROUNDHOUSE') score += 0.50;
+      }
 
       // 2. Target ragdoll / posture / hit-zone fit
-      if (sit.isRagdollLayingDown) {
-        if (prof.category === 'LOW_KICK') score += 1.15;
-        else if (prof.category === 'PUSH_KICK') score += 0.40;
-      } else if (sit.isRagdoll) {
-        // Ragdolled but still upright/falling or getting up: clinch knee & push/low kicks shine
+      if (sit.isRagdollLayingDown && prof.category === 'STOMP') {
+        score += 1.5;
+      } else if (sit.isRagdollLimp) {
+        // Ragdolled but still upright/falling: clinch knee & push/low kicks shine
         if (prof.category === 'KNEE') score += sit.edgeGap <= 0.82 ? 1.10 : 0.20;
         else if (prof.category === 'PUSH_KICK') score += 0.55;
         else if (prof.category === 'LOW_KICK') score += 0.45;
@@ -388,7 +424,7 @@ export class StrikeSelector {
 
   /**
    * During early chamber (before commitment), dynamically adapts a leg strike
-   * if the target just entered ragdoll/floored state so illegal strikes never land on downed ragdolls.
+   * if the target/ground state just changed so illegal strikes never land.
    */
   public adaptEarlyLegStrikeIfNeeded(
     state: CombatRuntimeState,
@@ -399,17 +435,35 @@ export class StrikeSelector {
     if (!isLegStrikeType(state.punchType)) return;
     const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
     const prof = STRIKE_PROFILES[state.punchType];
-    const invalidRagdoll =
-      sit.isRagdoll &&
-      (prof.category === 'ROUNDHOUSE' ||
-        (sit.isRagdollLayingDown && prof.category === 'KNEE'));
-    if (!invalidRagdoll) return;
-
     const isLeft = prof.side === 'L';
-    if (sit.edgeGap >= 0.95 && !ctx.crouching) {
-      state.punchType = isLeft ? 'LEFT_FRONT_PUSH_KICK' : 'FRONT_PUSH_KICK';
-    } else {
-      state.punchType = isLeft ? 'LEFT_LOW_LEG_KICK' : 'LOW_LEG_KICK';
+
+    if (!ctx.grounded) {
+      if (prof.category !== 'KNEE' && prof.category !== 'ROUNDHOUSE') {
+        state.punchType =
+          sit.edgeGap <= 0.75
+            ? isLeft
+              ? 'LEFT_CLINCH_KNEE'
+              : 'CLINCH_KNEE'
+            : isLeft
+            ? 'LEFT_ROUNDHOUSE_KICK'
+            : 'ROUNDHOUSE_KICK';
+      }
+      return;
+    }
+
+    if (sit.isRagdollLayingDown) {
+      if (prof.category !== 'STOMP') {
+        state.punchType = isLeft ? 'LEFT_STOMP' : 'STOMP';
+      }
+      return;
+    }
+
+    if (prof.category === 'STOMP' || (sit.isRagdollLimp && prof.category === 'ROUNDHOUSE')) {
+      if (sit.edgeGap >= 0.95 && !ctx.crouching) {
+        state.punchType = isLeft ? 'LEFT_FRONT_PUSH_KICK' : 'FRONT_PUSH_KICK';
+      } else {
+        state.punchType = isLeft ? 'LEFT_LOW_LEG_KICK' : 'LOW_LEG_KICK';
+      }
     }
   }
 }

@@ -369,7 +369,6 @@ export class LocomotionController {
     state.landRollDirX = rx;
     state.landRollDirZ = rz;
     state.rollJumpQueued = false;
-    state.skidTimer = 0;
     state.crouching = false;
     state.crouchWanted = false;
 
@@ -423,7 +422,6 @@ export class LocomotionController {
     state.landRollDirX = rx;
     state.landRollDirZ = rz;
     state.rollJumpQueued = false;
-    state.skidTimer = 0;
     state.crouching = false;
     state.crouchWanted = false;
     state.landHardDuration = 0.60;
@@ -715,14 +713,9 @@ export class LocomotionController {
       dt,
       animRuntime,
     } = params;
-    let { targetSpeed } = params;
+    const { targetSpeed } = params;
 
-    if (state.skidTimer > 0) {
-      state.skidTimer = Math.max(0, state.skidTimer - dt);
-      const diff = shortestAngleDiff(state.currentRotation, state.skidTargetYaw);
-      state.currentRotation = normalizeAngle(state.currentRotation + diff * Math.min(1, 16 * dt));
-      targetSpeed *= 0.38;
-    } else if (state.landHardTimer > 0) {
+    if (state.landHardTimer > 0) {
       const rollP = THREE.MathUtils.clamp(
         1 - state.landHardTimer / Math.max(0.01, state.landHardDuration),
         0,
@@ -785,33 +778,20 @@ export class LocomotionController {
       state.aimingRotation = desiredYaw;
       const angleDiff = shortestAngleDiff(state.currentRotation, state.aimingRotation);
 
-      if (
-        state.grounded &&
-        !blockedAgainstWall &&
-        !movingBackward &&
-        !combat.attackModeActive &&
-        combat.punchTimer <= 0 &&
-        currentHorizSpeed > 4.2 &&
-        Math.abs(angleDiff) > 2.35
-      ) {
-        state.skidTimer = 0.18;
-        state.skidTargetYaw = state.aimingRotation;
-      } else {
-        const turnRate = !state.grounded
-          ? 12.5
-          : currentHorizSpeed < 1.8
-          ? 20.0
-          : currentHorizSpeed > 4.8
-          ? 15.5
-          : 18.0;
-        state.currentRotation = normalizeAngle(
-          state.currentRotation + angleDiff * Math.min(1, turnRate * dt)
-        );
-        animRuntime.turnLean =
-          blockedAgainstWall || combat.attackModeActive || combat.punchTimer > 0
-            ? THREE.MathUtils.damp(animRuntime.turnLean, 0, 14, dt)
-            : THREE.MathUtils.clamp(angleDiff * 0.65, -1, 1);
-      }
+      const turnRate = !state.grounded
+        ? 12.5
+        : currentHorizSpeed < 1.8
+        ? 20.0
+        : currentHorizSpeed > 4.8
+        ? 15.5
+        : 18.0;
+      state.currentRotation = normalizeAngle(
+        state.currentRotation + angleDiff * Math.min(1, turnRate * dt)
+      );
+      animRuntime.turnLean =
+        blockedAgainstWall || combat.attackModeActive || combat.punchTimer > 0
+          ? THREE.MathUtils.damp(animRuntime.turnLean, 0, 14, dt)
+          : THREE.MathUtils.clamp(angleDiff * 0.65, -1, 1);
     } else if (combat.attackModeActive || combat.punchTimer > 0) {
       // GTA-style Attack Mode with slight soft-lock onto active enemy target
       const desiredYaw = combat.getSoftLockYaw(
@@ -859,20 +839,47 @@ export class LocomotionController {
           floor.surface,
           ctx.onWasted
         );
-        // Floor-only body impact: high-altitude drops (>= ~4.6m) or fatal falls slam into real multi-body ragdoll
-        if (state.wasted || prevVelY <= -13.4) {
+        const entryHorizSpeed = Math.hypot(state.vel.x, state.vel.z);
+        const midAirKickLanding =
+          combat.punchTimer > 0 &&
+          isLegStrikeType(combat.punchType) &&
+          combat.getPunchProgress() < 0.88;
+        const airKickLossFall =
+          state.airKickThrownThisJump &&
+          (midAirKickLanding
+            ? prevVelY <= -1.9 || entryHorizSpeed >= 1.45
+            : state.airKickWasRoundhouse
+            ? prevVelY <= -4.4 || entryHorizSpeed >= 2.4
+            : prevVelY <= -6.4 || (prevVelY <= -4.2 && entryHorizSpeed >= 3.0));
+
+        // Floor-only body impact: high-altitude drops, fatal falls, or off-balance air-kick landings slam into multi-body ragdoll
+        if (state.wasted || prevVelY <= -13.4 || airKickLossFall) {
           state.rollJumpQueued = false;
-          const impactSpeed = Math.max(6.0, Math.abs(prevVelY));
-          const fallVelX = state.vel.x * 0.65;
-          const fallVelY = Math.max(-3.2, prevVelY * 0.22);
-          const fallVelZ = state.vel.z * 0.65;
+          state.airKickThrownThisJump = false;
+          state.airKickWasRoundhouse = false;
+          const impactSpeed = Math.max(
+            airKickLossFall ? 4.8 : 6.0,
+            Math.abs(prevVelY),
+            airKickLossFall ? entryHorizSpeed : 0
+          );
+          const fwdX = Math.sin(state.currentRotation);
+          const fwdZ = Math.cos(state.currentRotation);
+          const fallVelX = airKickLossFall
+            ? state.vel.x * 0.88 + fwdX * 0.75
+            : state.vel.x * 0.65;
+          const fallVelY = airKickLossFall
+            ? Math.max(-2.6, prevVelY * 0.25)
+            : Math.max(-3.2, prevVelY * 0.22);
+          const fallVelZ = airKickLossFall
+            ? state.vel.z * 0.88 + fwdZ * 0.75
+            : state.vel.z * 0.65;
           state.pos.y = floor.y;
           state.vel.y = 0;
-          state.vel.x *= 0.45;
-          state.vel.z *= 0.45;
+          state.vel.x *= airKickLossFall ? 0.62 : 0.45;
+          state.vel.z *= airKickLossFall ? 0.62 : 0.45;
           const moveLen = Math.hypot(state.vel.x, state.vel.z);
-          const dirX = moveLen > 0.15 ? state.vel.x / moveLen : Math.sin(state.currentRotation);
-          const dirZ = moveLen > 0.15 ? state.vel.z / moveLen : Math.cos(state.currentRotation);
+          const dirX = moveLen > 0.15 ? state.vel.x / moveLen : fwdX;
+          const dirZ = moveLen > 0.15 ? state.vel.z / moveLen : fwdZ;
           this.ragdollBridge.startFallRagdoll(
             state,
             ragdollEngine,
@@ -886,7 +893,7 @@ export class LocomotionController {
             true,
             false,
             false,
-            'STANDARD',
+            airKickLossFall && midAirKickLanding ? 'LOW_TRIP' : 'STANDARD',
             1.0,
             undefined,
             combat
@@ -895,9 +902,9 @@ export class LocomotionController {
           ragdollEngine.playerState.impactSpeed = impactSpeed;
           ragdollEngine.playerState.recoverDuration = RAGDOLL_RECOVER_DURATION;
           state.grounded = true;
-          const slamScale = THREE.MathUtils.clamp((impactSpeed - 5.0) / 7.5, 0.72, 1.35);
+          const slamScale = THREE.MathUtils.clamp((impactSpeed - 4.2) / 7.5, 0.68, 1.35);
           ctx.onSpawnImpactFx(state.pos.x, floor.y, state.pos.z, slamScale);
-          ctx.onCameraImpactVel(-THREE.MathUtils.clamp(impactSpeed * 0.34, 3.0, 5.2));
+          ctx.onCameraImpactVel(-THREE.MathUtils.clamp(impactSpeed * 0.34, 2.6, 5.2));
           state.jumpQueued = false;
           return true;
         }
@@ -906,12 +913,12 @@ export class LocomotionController {
           ctx.onCameraImpactVel(-(impact * 3.4));
         }
 
-        const entryHorizSpeed = Math.hypot(state.vel.x, state.vel.z);
         const shouldAutoParkourRoll =
-          state.rollJumpQueued ||
-          (prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
-          prevVelY < -8.6 ||
-          (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward);
+          !state.airKickThrownThisJump &&
+          (state.rollJumpQueued ||
+            (prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
+            prevVelY < -8.6 ||
+            (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward));
 
         if (shouldAutoParkourRoll) {
           const rx =
@@ -928,10 +935,17 @@ export class LocomotionController {
             ctx.settings,
             ctx
           );
+        } else if (state.airKickThrownThisJump) {
+          state.landingImpact = Math.max(state.landingImpact, 1.08);
+          state.landingImpactSide = state.airKickSide;
+          state.vel.x *= 0.52;
+          state.vel.z *= 0.52;
         } else if (prevVelY < -5.6) {
           state.vel.x *= 0.62;
           state.vel.z *= 0.62;
         }
+        state.airKickThrownThisJump = false;
+        state.airKickWasRoundhouse = false;
         state.rollJumpQueued = false;
         state.jumpedIntoAir = false;
         state.airborneTime = 0;
@@ -957,7 +971,9 @@ export class LocomotionController {
       }
     } else {
       state.grounded = false;
-      combat.cancel();
+      if (!(combat.punchTimer > 0 && isLegStrikeType(combat.punchType))) {
+        combat.cancel();
+      }
       state.airborneTime += dt;
       if (
         this.ladder.tryAutoGrabLadderInAir(
@@ -1107,8 +1123,6 @@ export class LocomotionController {
       state.state = state.vel.y > 0.6 ? 'JUMP' : 'FALL';
     } else if (state.landHardTimer > 0) {
       state.state = 'LAND_HARD';
-    } else if (state.skidTimer > 0) {
-      state.state = 'SKID_TURN';
     } else if (combat.punchTimer > 0) {
       state.idleQuirkTimer = 0;
       state.state = state.crouching ? 'CROUCH_IDLE' : 'IDLE';

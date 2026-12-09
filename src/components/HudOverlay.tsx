@@ -69,6 +69,8 @@ const STRIKE_LABELS: Record<PunchStrikeType, string> = {
   LEFT_LOW_LEG_KICK: 'Left Low Kick',
   CLINCH_KNEE: 'Right Knee',
   LEFT_CLINCH_KNEE: 'Left Knee',
+  STOMP: 'Right Stomp',
+  LEFT_STOMP: 'Left Stomp',
 };
 
 const BODY_PART_LABELS: Record<HitBodyPart, string> = {

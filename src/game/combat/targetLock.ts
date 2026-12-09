@@ -126,8 +126,8 @@ export class TargetLockController {
           (dist <= 1.35 && playerDot >= 0.48 && camDot >= 0.45) ||
           (isLowOrRagdoll &&
             Math.min(dist, ptDist) <= 1.95 &&
-            Math.max(playerDot, ptPlayerDot) >= 0.22 &&
-            camDot >= 0.08);
+            Math.max(playerDot, ptPlayerDot) >= 0.14 &&
+            camDot >= (isRagdollLimp && Math.min(dist, ptDist) <= 1.45 ? -0.35 : 0.04));
         if (!inCamCone && !closeFallback) continue;
 
         let partBias = 0;

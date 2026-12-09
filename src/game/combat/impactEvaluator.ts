@@ -45,7 +45,7 @@ export class ImpactEvaluator {
     p: number,
     hitPeak: number
   ): void {
-    if (!ctx.grounded || state.punchHitApplied) return;
+    if (state.punchHitApplied) return;
 
     const hit = this.runStrikeEvaluation(
       state,
@@ -86,8 +86,6 @@ export class ImpactEvaluator {
     const leftX = Math.cos(ctx.currentRotation);
     const leftZ = -Math.sin(ctx.currentRotation);
     const muscleFactor = THREE.MathUtils.clamp(ctx.muscle / 100, 0, 1);
-    const punchHeightBottom = ctx.pos.y - 0.15;
-    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 1.92);
 
     const isElbow = state.punchType === 'RIGHT_ELBOW' || state.punchType === 'LEFT_ELBOW';
     const isJab = state.punchType === 'JAB';
@@ -111,8 +109,12 @@ export class ImpactEvaluator {
       state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK';
     const isClinchKnee =
       state.punchType === 'CLINCH_KNEE' || state.punchType === 'LEFT_CLINCH_KNEE';
-    const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick;
+    const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+    const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isStomp;
     const isLegStrike = isKick || isClinchKnee;
+    const punchHeightBottom =
+      !ctx.grounded || isStomp ? ctx.pos.y - 0.65 : ctx.pos.y - 0.15;
+    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 1.92);
     const isLeftSide =
       isJab ||
       state.punchType === 'LEFT_HOOK' ||
@@ -124,10 +126,13 @@ export class ImpactEvaluator {
       state.punchType === 'LEFT_FRONT_PUSH_KICK' ||
       state.punchType === 'LEFT_ROUNDHOUSE_KICK' ||
       state.punchType === 'LEFT_LOW_LEG_KICK' ||
-      state.punchType === 'LEFT_CLINCH_KNEE';
+      state.punchType === 'LEFT_CLINCH_KNEE' ||
+      state.punchType === 'LEFT_STOMP';
     const strikeSide: 1 | -1 = isLeftSide ? 1 : -1;
 
-    const strikeReachPad = isKick
+    const strikeReachPad = isStomp
+      ? 1.56
+      : isKick
       ? 1.82
       : isElbow
       ? 1.04
@@ -194,9 +199,9 @@ export class ImpactEvaluator {
           const tipZ = isRoundhouseKick ? fwdZ * 0.55 + dirZ * 0.45 : dirZ;
           const tipLen = Math.hypot(tipX, tipZ) || 1;
           this.combatTipWorldTmp.set(
-            this.combatFistWorldTmp.x + (tipX / tipLen) * 0.16,
-            this.combatFistWorldTmp.y + (isFrontPushKick ? 0.02 : 0),
-            this.combatFistWorldTmp.z + (tipZ / tipLen) * 0.16
+            this.combatFistWorldTmp.x + (isStomp ? 0 : (tipX / tipLen) * 0.16),
+            this.combatFistWorldTmp.y + (isStomp ? -0.18 : isFrontPushKick ? 0.02 : 0),
+            this.combatFistWorldTmp.z + (isStomp ? 0 : (tipZ / tipLen) * 0.16)
           );
         }
 
@@ -339,6 +344,8 @@ export class ImpactEvaluator {
         const knockStrength =
           (isJab
             ? 3.8
+            : isStomp
+            ? 7.8
             : isFrontPushKick
             ? 9.2
             : isRoundhouseKick
@@ -381,6 +388,8 @@ export class ImpactEvaluator {
             ? isLeftSide
               ? -2.8
               : 2.8
+            : isStomp
+            ? 0
             : hitBodyPart === 'L_ARM' || hitBodyPart === 'L_LEG'
             ? -1.6
             : hitBodyPart === 'R_ARM' || hitBodyPart === 'R_LEG'
@@ -389,6 +398,8 @@ export class ImpactEvaluator {
 
         const impWorldY = isUppercut
           ? 5.6
+          : isStomp
+          ? -7.2
           : isClinchKnee
           ? 4.2
           : isShovelHook
@@ -409,8 +420,9 @@ export class ImpactEvaluator {
           ? -1.4
           : -0.75;
 
-        const impWorldX = knockDirX * knockStrength + leftX * lateralWhip;
-        const impWorldZ = knockDirZ * knockStrength + leftZ * lateralWhip;
+        const horizScale = isStomp ? 0.28 : 1.0;
+        const impWorldX = knockDirX * knockStrength * horizScale + leftX * lateralWhip;
+        const impWorldZ = knockDirZ * knockStrength * horizScale + leftZ * lateralWhip;
         if (dummy.applyHitImpulse) {
           dummy.applyHitImpulse(
             impWorldX,
@@ -518,8 +530,10 @@ export class ImpactEvaluator {
 
       // 2) At full extension peak, also check expected forward kick reach so 1-frame lag never misses a wall
       if (!obsHit.hit && allowFullRangeDummy) {
-        const reachDist = isClinchKnee ? 0.56 : 0.86;
-        const reachY = isLowLegKick
+        const reachDist = isClinchKnee ? 0.56 : isStomp ? 0.54 : 0.86;
+        const reachY = isStomp
+          ? ctx.pos.y + 0.16
+          : isLowLegKick
           ? ctx.pos.y + 0.44
           : isRoundhouseKick
           ? ctx.pos.y + 1.24
