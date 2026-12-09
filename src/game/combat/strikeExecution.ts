@@ -179,26 +179,26 @@ export class StrikeExecutionController {
 
     const baseLunge =
       type === 'RIGHT_OVERHAND' || type === 'LEFT_OVERHAND'
-        ? 2.25
+        ? 2.85
         : type === 'RIGHT_CROSS' || type === 'RIGHT_BODY_CROSS'
-        ? 1.95
+        ? 2.50
         : isRoundhouse
-        ? 1.62
+        ? 2.25
         : isKnee
-        ? 1.55
+        ? 2.10
         : isKickOrKnee
-        ? 1.48
+        ? 2.15
         : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
-        ? 1.75
+        ? 2.25
         : type === 'RIGHT_HOOK' ||
           type === 'LEFT_HOOK' ||
           type === 'RIGHT_BODY_HOOK' ||
           type === 'LEFT_BODY_HOOK' ||
           type === 'LEFT_SHOVEL_HOOK'
-        ? 1.75
+        ? 2.25
         : type === 'JAB'
-        ? 1.55
-        : 1.45;
+        ? 2.05
+        : 1.95;
 
     let lungeSpd = baseLunge;
     if (state.lockedTargetDummy) {
@@ -229,18 +229,18 @@ export class StrikeExecutionController {
       const steppingIn = ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.25;
 
       if (isKickOrKnee) {
-        // GTA SA committed kick step-in during chamber, then plant on extension
-        const kickClose = THREE.MathUtils.clamp(gapDelta * 1.65, 0, 0.55);
+        // GTA SA committed kick step-in during chamber/drive, then plant on extension
+        const kickClose = THREE.MathUtils.clamp(gapDelta * 1.95, 0, 0.75);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? 0.72
-            : Math.min(2.05, baseLunge * (steppingIn ? 1.05 : 0.95) + kickClose);
+            ? 1.25
+            : Math.min(2.75, baseLunge * (steppingIn ? 1.08 : 0.96) + kickClose);
       } else {
-        const punchClose = THREE.MathUtils.clamp(gapDelta * 2.35, 0, 0.85);
+        const punchClose = THREE.MathUtils.clamp(gapDelta * 2.55, 0, 0.95);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? 0.78
-            : Math.min(2.75, baseLunge * (steppingIn ? 1.06 : 0.95) + punchClose);
+            ? 1.38
+            : Math.min(3.35, baseLunge * (steppingIn ? 1.08 : 0.96) + punchClose);
       }
     }
 
@@ -323,14 +323,14 @@ export class StrikeExecutionController {
         }
       }
 
-      // Step forward crisply during windup/chamber, then plant solidly into impact & follow-through
+      // Step forward decisively during windup/chamber & drive, then plant into follow-through
       const lungeDamp = isKickOrKnee
-        ? p < 0.22
-          ? 4.8
-          : 15.0
-        : p < hitPeak
-        ? 5.2
-        : 14.5;
+        ? p < 0.30
+          ? 3.2
+          : 11.5
+        : p < hitPeak + 0.06
+        ? 3.4
+        : 11.0;
       state.punchLungeVelX = THREE.MathUtils.damp(state.punchLungeVelX, 0, lungeDamp, combatDt);
       state.punchLungeVelZ = THREE.MathUtils.damp(state.punchLungeVelZ, 0, lungeDamp, combatDt);
 
