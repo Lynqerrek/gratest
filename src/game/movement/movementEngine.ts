@@ -301,6 +301,7 @@ export class MovementEngine implements MovementRuntimeState {
       rightElbowJoint: deps.playerRig.joints.rightElbow,
       leftFootJoint: deps.playerRig.joints.leftFoot,
       rightFootJoint: deps.playerRig.joints.rightFoot,
+      leftKneeJoint: deps.playerRig.joints.leftKnee,
       rightKneeJoint: deps.playerRig.joints.rightKnee,
       onSpendStamina: (amount: number) => this.spendCombatStamina(amount, deps.infiniteStamina),
       onClearIdleQuirk: () => {

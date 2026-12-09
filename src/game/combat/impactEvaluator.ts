@@ -103,10 +103,14 @@ export class ImpactEvaluator {
       isShovelHook;
     const isHook =
       state.punchType === 'RIGHT_HOOK' || state.punchType === 'LEFT_HOOK' || isBodyHook;
-    const isFrontPushKick = state.punchType === 'FRONT_PUSH_KICK';
-    const isRoundhouseKick = state.punchType === 'ROUNDHOUSE_KICK';
-    const isLowLegKick = state.punchType === 'LOW_LEG_KICK';
-    const isClinchKnee = state.punchType === 'CLINCH_KNEE';
+    const isFrontPushKick =
+      state.punchType === 'FRONT_PUSH_KICK' || state.punchType === 'LEFT_FRONT_PUSH_KICK';
+    const isRoundhouseKick =
+      state.punchType === 'ROUNDHOUSE_KICK' || state.punchType === 'LEFT_ROUNDHOUSE_KICK';
+    const isLowLegKick =
+      state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK';
+    const isClinchKnee =
+      state.punchType === 'CLINCH_KNEE' || state.punchType === 'LEFT_CLINCH_KNEE';
     const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick;
     const isLegStrike = isKick || isClinchKnee;
     const isLeftSide =
@@ -116,7 +120,11 @@ export class ImpactEvaluator {
       isShovelHook ||
       state.punchType === 'LEFT_OVERHAND' ||
       state.punchType === 'LEFT_UPPERCUT' ||
-      state.punchType === 'LEFT_ELBOW';
+      state.punchType === 'LEFT_ELBOW' ||
+      state.punchType === 'LEFT_FRONT_PUSH_KICK' ||
+      state.punchType === 'LEFT_ROUNDHOUSE_KICK' ||
+      state.punchType === 'LEFT_LOW_LEG_KICK' ||
+      state.punchType === 'LEFT_CLINCH_KNEE';
     const strikeSide: 1 | -1 = isLeftSide ? 1 : -1;
 
     const strikeReachPad = isKick
@@ -137,9 +145,13 @@ export class ImpactEvaluator {
 
     // Sample world coordinates of the actual striking joint (foot, knee, elbow, or fist)
     const strikeJoint = isKick
-      ? ctx.rightFootJoint
+      ? isLeftSide
+        ? ctx.leftFootJoint
+        : ctx.rightFootJoint
       : isClinchKnee
-      ? ctx.rightKneeJoint
+      ? isLeftSide
+        ? ctx.leftKneeJoint
+        : ctx.rightKneeJoint
       : isElbow
       ? isLeftSide
         ? ctx.leftElbowJoint
@@ -150,8 +162,9 @@ export class ImpactEvaluator {
     strikeJoint.updateWorldMatrix(true, false);
     strikeJoint.getWorldPosition(this.combatFistWorldTmp);
     if (isKick) {
-      ctx.rightKneeJoint.updateWorldMatrix(true, false);
-      ctx.rightKneeJoint.getWorldPosition(this.combatKneeWorldTmp);
+      const kickKneeJoint = isLeftSide ? ctx.leftKneeJoint : ctx.rightKneeJoint;
+      kickKneeJoint.updateWorldMatrix(true, false);
+      kickKneeJoint.getWorldPosition(this.combatKneeWorldTmp);
       this.combatShinWorldTmp.lerpVectors(this.combatKneeWorldTmp, this.combatFistWorldTmp, 0.56);
     }
 
@@ -351,18 +364,23 @@ export class ImpactEvaluator {
           state.punchType === 'RIGHT_BODY_HOOK' ||
           state.punchType === 'RIGHT_ELBOW' ||
           state.punchType === 'RIGHT_OVERHAND' ||
-          isRoundhouseKick
-            ? isRoundhouseKick
+          state.punchType === 'ROUNDHOUSE_KICK'
+            ? state.punchType === 'ROUNDHOUSE_KICK'
               ? 4.6
               : 3.2
             : state.punchType === 'LEFT_HOOK' ||
               state.punchType === 'LEFT_BODY_HOOK' ||
               isShovelHook ||
               state.punchType === 'LEFT_ELBOW' ||
-              state.punchType === 'LEFT_OVERHAND'
-            ? -3.2
+              state.punchType === 'LEFT_OVERHAND' ||
+              state.punchType === 'LEFT_ROUNDHOUSE_KICK'
+            ? state.punchType === 'LEFT_ROUNDHOUSE_KICK'
+              ? -4.6
+              : -3.2
             : isLowLegKick
-            ? 2.8
+            ? isLeftSide
+              ? -2.8
+              : 2.8
             : hitBodyPart === 'L_ARM' || hitBodyPart === 'L_LEG'
             ? -1.6
             : hitBodyPart === 'R_ARM' || hitBodyPart === 'R_LEG'

@@ -186,7 +186,10 @@ export class TargetLockController {
 
       if (isFloored) {
         state.lockedTargetWorld.set(bestX, bestY, bestZ);
-      } else if (state.punchTimer > 0 && state.punchType === 'LOW_LEG_KICK') {
+      } else if (
+        state.punchTimer > 0 &&
+        (state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK')
+      ) {
         state.lockedTargetWorld.copy(
           bestPart === 'R_LEG' ? bestParts.R_LEG : bestParts.L_LEG
         );
@@ -197,7 +200,9 @@ export class TargetLockController {
           state.punchType === 'LEFT_SHOVEL_HOOK' ||
           state.punchType === 'RIGHT_BODY_CROSS' ||
           state.punchType === 'CLINCH_KNEE' ||
-          state.punchType === 'FRONT_PUSH_KICK') &&
+          state.punchType === 'LEFT_CLINCH_KNEE' ||
+          state.punchType === 'FRONT_PUSH_KICK' ||
+          state.punchType === 'LEFT_FRONT_PUSH_KICK') &&
         (bestPart === 'HEAD' || bestPart === 'CHEST')
       ) {
         state.lockedTargetWorld.copy(bestParts.STOMACH);
@@ -206,7 +211,9 @@ export class TargetLockController {
         (state.punchType === 'LEFT_UPPERCUT' ||
           state.punchType === 'RIGHT_UPPERCUT' ||
           state.punchType === 'LEFT_OVERHAND' ||
-          state.punchType === 'RIGHT_OVERHAND') &&
+          state.punchType === 'RIGHT_OVERHAND' ||
+          state.punchType === 'ROUNDHOUSE_KICK' ||
+          state.punchType === 'LEFT_ROUNDHOUSE_KICK') &&
         bestPart === 'CHEST'
       ) {
         state.lockedTargetWorld.copy(bestParts.HEAD);

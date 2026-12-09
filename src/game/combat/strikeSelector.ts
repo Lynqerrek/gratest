@@ -1,44 +1,166 @@
 import { PhysicsEngine } from '../physics';
-import { PunchStrikeType } from '../types';
+import { isLegStrikeType, PunchStrikeType } from '../types';
 import { TargetLockController } from './targetLock';
 import { CombatContext, CombatRuntimeState, STRIKE_RANGE_GATES } from './types';
 
+interface StrikeProfile {
+  side: 'L' | 'R';
+  idealGap: number;
+  level: 'HIGH' | 'BODY' | 'LOW';
+  category:
+    | 'STRAIGHT'
+    | 'HOOK'
+    | 'BODY_HOOK'
+    | 'UPPERCUT'
+    | 'OVERHAND'
+    | 'ELBOW'
+    | 'PUSH_KICK'
+    | 'ROUNDHOUSE'
+    | 'LOW_KICK'
+    | 'KNEE';
+}
+
+const PUNCH_STRIKES: readonly PunchStrikeType[] = [
+  'JAB',
+  'RIGHT_CROSS',
+  'RIGHT_BODY_CROSS',
+  'LEFT_HOOK',
+  'RIGHT_HOOK',
+  'LEFT_BODY_HOOK',
+  'RIGHT_BODY_HOOK',
+  'LEFT_SHOVEL_HOOK',
+  'LEFT_UPPERCUT',
+  'RIGHT_UPPERCUT',
+  'LEFT_OVERHAND',
+  'RIGHT_OVERHAND',
+  'LEFT_ELBOW',
+  'RIGHT_ELBOW',
+];
+
+const KICK_STRIKES: readonly PunchStrikeType[] = [
+  'FRONT_PUSH_KICK',
+  'LEFT_FRONT_PUSH_KICK',
+  'ROUNDHOUSE_KICK',
+  'LEFT_ROUNDHOUSE_KICK',
+  'LOW_LEG_KICK',
+  'LEFT_LOW_LEG_KICK',
+  'CLINCH_KNEE',
+  'LEFT_CLINCH_KNEE',
+];
+
+const STRIKE_PROFILES: Record<PunchStrikeType, StrikeProfile> = {
+  JAB: { side: 'L', idealGap: 1.05, level: 'HIGH', category: 'STRAIGHT' },
+  RIGHT_CROSS: { side: 'R', idealGap: 1.08, level: 'HIGH', category: 'STRAIGHT' },
+  RIGHT_BODY_CROSS: { side: 'R', idealGap: 1.02, level: 'BODY', category: 'STRAIGHT' },
+  LEFT_HOOK: { side: 'L', idealGap: 0.66, level: 'HIGH', category: 'HOOK' },
+  RIGHT_HOOK: { side: 'R', idealGap: 0.66, level: 'HIGH', category: 'HOOK' },
+  LEFT_BODY_HOOK: { side: 'L', idealGap: 0.56, level: 'BODY', category: 'BODY_HOOK' },
+  RIGHT_BODY_HOOK: { side: 'R', idealGap: 0.56, level: 'BODY', category: 'BODY_HOOK' },
+  LEFT_SHOVEL_HOOK: { side: 'L', idealGap: 0.54, level: 'BODY', category: 'BODY_HOOK' },
+  LEFT_UPPERCUT: { side: 'L', idealGap: 0.42, level: 'HIGH', category: 'UPPERCUT' },
+  RIGHT_UPPERCUT: { side: 'R', idealGap: 0.42, level: 'HIGH', category: 'UPPERCUT' },
+  LEFT_OVERHAND: { side: 'L', idealGap: 1.02, level: 'HIGH', category: 'OVERHAND' },
+  RIGHT_OVERHAND: { side: 'R', idealGap: 1.02, level: 'HIGH', category: 'OVERHAND' },
+  LEFT_ELBOW: { side: 'L', idealGap: 0.26, level: 'HIGH', category: 'ELBOW' },
+  RIGHT_ELBOW: { side: 'R', idealGap: 0.26, level: 'HIGH', category: 'ELBOW' },
+  FRONT_PUSH_KICK: { side: 'R', idealGap: 0.96, level: 'BODY', category: 'PUSH_KICK' },
+  LEFT_FRONT_PUSH_KICK: { side: 'L', idealGap: 0.96, level: 'BODY', category: 'PUSH_KICK' },
+  ROUNDHOUSE_KICK: { side: 'R', idealGap: 1.04, level: 'HIGH', category: 'ROUNDHOUSE' },
+  LEFT_ROUNDHOUSE_KICK: { side: 'L', idealGap: 1.04, level: 'HIGH', category: 'ROUNDHOUSE' },
+  LOW_LEG_KICK: { side: 'R', idealGap: 0.78, level: 'LOW', category: 'LOW_KICK' },
+  LEFT_LOW_LEG_KICK: { side: 'L', idealGap: 0.78, level: 'LOW', category: 'LOW_KICK' },
+  CLINCH_KNEE: { side: 'R', idealGap: 0.30, level: 'BODY', category: 'KNEE' },
+  LEFT_CLINCH_KNEE: { side: 'L', idealGap: 0.30, level: 'BODY', category: 'KNEE' },
+};
+
+interface TargetSituation {
+  edgeGap: number;
+  hasDummy: boolean;
+  isRagdoll: boolean;
+  isRagdollLayingDown: boolean;
+  isLowerTarget: boolean;
+  isFlooredTarget: boolean;
+}
+
 /**
- * Selects the next punch, elbow, knee, or kick based on capsule edge-gap range gates,
- * lowered-target posture, directional WASD intent, and combo state.
+ * Dynamically scores and selects punches/elbows (LMB) and kicks/knees (KeyF)
+ * from live distance, target ragdoll/posture state, movement vector, and flow.
  */
 export class StrikeSelector {
-  private isStrikeAllowedAtGap(strike: PunchStrikeType, edgeGap: number): boolean {
+  private inspectTargetSituation(
+    state: CombatRuntimeState,
+    targetLock: TargetLockController,
+    physics: PhysicsEngine,
+    ctx: CombatContext
+  ): TargetSituation {
+    const edgeGap = targetLock.getActiveCombatEdgeGap(
+      state,
+      physics,
+      ctx.pos,
+      ctx.currentRotation,
+      ctx.crouching
+    );
+    const dummy = state.lockedTargetDummy;
+    const dummyRag = dummy?.getActiveRagdoll?.() ?? null;
+    const isRagdoll = Boolean(
+      dummyRag && (dummyRag.mode === 'LIMP' || dummyRag.mode === 'GET_UP')
+    );
+    let isRagdollLayingDown = false;
+    if (dummyRag && isRagdoll) {
+      const floorY = dummyRag.getGroundBaseY();
+      const headH = state.lockedTargetHeadWorld.y - floorY;
+      const chestH = state.lockedTargetChestWorld.y - floorY;
+      isRagdollLayingDown = headH < 0.72 && chestH < 0.56;
+    }
+    const isFlooredTarget = Boolean(
+      dummy &&
+        (isRagdollLayingDown ||
+          (state.lockedTargetHeadWorld.y - ctx.pos.y < 0.78 &&
+            state.lockedTargetChestWorld.y - ctx.pos.y < 0.78))
+    );
+    const isLowerTarget = Boolean(dummy && (state.combatTargetLower || isRagdoll));
+    return {
+      edgeGap,
+      hasDummy: Boolean(dummy),
+      isRagdoll,
+      isRagdollLayingDown,
+      isLowerTarget,
+      isFlooredTarget,
+    };
+  }
+
+  private isPunchAllowedAtGap(strike: PunchStrikeType, edgeGap: number): boolean {
     if (edgeGap > 1.62) {
-      // Closing from outer range only permits long-reach straight/overhand/kick gap closers
       return (
         strike === 'JAB' ||
         strike === 'RIGHT_CROSS' ||
         strike === 'RIGHT_BODY_CROSS' ||
         strike === 'LEFT_OVERHAND' ||
-        strike === 'RIGHT_OVERHAND' ||
-        strike === 'FRONT_PUSH_KICK' ||
-        strike === 'ROUNDHOUSE_KICK' ||
-        strike === 'LOW_LEG_KICK'
+        strike === 'RIGHT_OVERHAND'
       );
     }
     const gate = STRIKE_RANGE_GATES[strike];
     return edgeGap >= gate.minGap && edgeGap <= gate.maxGap;
   }
 
-  private pickAllowedStrike(
-    candidates: readonly PunchStrikeType[],
-    edgeGap: number,
-    startIdx: number
-  ): PunchStrikeType | null {
-    const len = candidates.length;
-    for (let i = 0; i < len; i++) {
-      const cand = candidates[(startIdx + i) % len];
-      if (this.isStrikeAllowedAtGap(cand, edgeGap)) {
-        return cand;
-      }
+  private isKickAllowed(
+    strike: PunchStrikeType,
+    sit: TargetSituation,
+    crouching: boolean
+  ): boolean {
+    const prof = STRIKE_PROFILES[strike];
+    if (crouching && prof.category !== 'LOW_KICK') {
+      return false;
     }
-    return null;
+    if (sit.isRagdoll) {
+      if (prof.category === 'ROUNDHOUSE') return false;
+      if (sit.isRagdollLayingDown && prof.category === 'KNEE') return false;
+    }
+    const gate = STRIKE_RANGE_GATES[strike];
+    if (sit.edgeGap > 1.68) {
+      return prof.category === 'PUSH_KICK' || prof.category === 'LOW_KICK' || (!sit.isRagdoll && prof.category === 'ROUNDHOUSE');
+    }
+    return sit.edgeGap >= gate.minGap && sit.edgeGap <= gate.maxGap;
   }
 
   public selectNextKickStrike(
@@ -48,56 +170,114 @@ export class StrikeSelector {
     ctx: CombatContext
   ): PunchStrikeType {
     targetLock.findCombatTarget(state, physics, ctx);
-    const edgeGap = targetLock.getActiveCombatEdgeGap(
-      state,
-      physics,
-      ctx.pos,
-      ctx.currentRotation,
-      ctx.crouching
-    );
-    const isFlooredTarget = Boolean(
-      state.lockedTargetDummy &&
-        state.combatTargetLower &&
-        state.lockedTargetHeadWorld.y < ctx.pos.y + 0.82
-    );
-    if (ctx.crouching) {
-      return 'LOW_LEG_KICK';
-    }
-    if (isFlooredTarget) {
-      if (ctx.hasActiveMoveInput && (ctx.lastMoveFwd < -0.35 || Math.abs(ctx.lastMoveLeft) > 0.35)) {
-        return 'LOW_LEG_KICK';
+    const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
+
+    const eligible = KICK_STRIKES.filter((k) => this.isKickAllowed(k, sit, ctx.crouching));
+    const pool =
+      eligible.length > 0
+        ? eligible
+        : KICK_STRIKES.filter((k) => {
+            const prof = STRIKE_PROFILES[k];
+            if (ctx.crouching && prof.category !== 'LOW_KICK') return false;
+            if (sit.isRagdoll && prof.category === 'ROUNDHOUSE') return false;
+            if (sit.isRagdollLayingDown && prof.category === 'KNEE') return false;
+            return prof.category === 'LOW_KICK' || prof.category === 'PUSH_KICK';
+          });
+
+    const lastWasLeg = isLegStrikeType(state.punchType);
+    const lastSide = STRIKE_PROFILES[state.punchType].side;
+    const preferredKickSide: 'L' | 'R' =
+      state.kickOpenerCycle % 2 === 0 ? 'R' : 'L';
+
+    let bestStrike = pool[0] ?? 'LOW_LEG_KICK';
+    let bestScore = -Infinity;
+
+    for (const strike of pool) {
+      const prof = STRIKE_PROFILES[strike];
+      let score = 0;
+
+      // 1. Live distance fit
+      score += 1.6 - Math.abs(sit.edgeGap - prof.idealGap) * 2.05;
+      if (sit.edgeGap <= 0.45 && prof.category === 'KNEE') score += 0.65;
+      if (sit.edgeGap >= 0.60 && sit.edgeGap <= 1.35 && prof.category === 'LOW_KICK') score += 0.25;
+      if (sit.edgeGap >= 0.85 && prof.category === 'PUSH_KICK') score += 0.45;
+      if (sit.edgeGap >= 0.85 && prof.category === 'ROUNDHOUSE') score += 0.50;
+
+      // 2. Target ragdoll / posture / hit-zone fit
+      if (sit.isRagdollLayingDown) {
+        if (prof.category === 'LOW_KICK') score += 1.15;
+        else if (prof.category === 'PUSH_KICK') score += 0.40;
+      } else if (sit.isRagdoll) {
+        // Ragdolled but still upright/falling or getting up: clinch knee & push/low kicks shine
+        if (prof.category === 'KNEE') score += sit.edgeGap <= 0.82 ? 1.10 : 0.20;
+        else if (prof.category === 'PUSH_KICK') score += 0.55;
+        else if (prof.category === 'LOW_KICK') score += 0.45;
+      } else if (sit.isLowerTarget) {
+        if (prof.category === 'LOW_KICK') score += 0.70;
+        else if (prof.category === 'KNEE' && sit.edgeGap <= 0.75) score += 0.50;
+      } else if (sit.hasDummy) {
+        if (
+          (state.lockedTargetPart === 'L_LEG' || state.lockedTargetPart === 'R_LEG') &&
+          prof.category === 'LOW_KICK'
+        ) {
+          score += 0.65;
+        } else if (state.lockedTargetPart === 'HEAD' && prof.category === 'ROUNDHOUSE') {
+          score += 0.55;
+        } else if (
+          (state.lockedTargetPart === 'STOMACH' || state.lockedTargetPart === 'CHEST') &&
+          (prof.category === 'PUSH_KICK' || prof.category === 'KNEE')
+        ) {
+          score += 0.45;
+        }
       }
-      const flooredKicks: PunchStrikeType[] = ['LOW_LEG_KICK', 'FRONT_PUSH_KICK'];
-      const picked = flooredKicks[state.kickOpenerCycle % flooredKicks.length];
-      state.kickOpenerCycle = (state.kickOpenerCycle + 1) % flooredKicks.length;
-      return picked;
-    }
-    if (ctx.hasActiveMoveInput) {
-      if (ctx.lastMoveFwd < -0.45) {
-        return 'LOW_LEG_KICK';
+
+      // 3. Directional WASD bias (including left vs right leg angles)
+      if (ctx.hasActiveMoveInput) {
+        if (ctx.lastMoveFwd > 0.35) {
+          if (prof.category === 'KNEE' && sit.edgeGap <= 0.75) score += 0.85;
+          if (prof.category === 'PUSH_KICK') score += 0.50;
+        }
+        if (ctx.lastMoveFwd < -0.35) {
+          if (prof.category === 'PUSH_KICK') score += 0.75;
+          if (prof.category === 'LOW_KICK') score += 0.55;
+          if (prof.category === 'KNEE') score -= 0.45;
+        }
+        if (ctx.lastMoveLeft > 0.35) {
+          if (prof.side === 'L') score += 0.68;
+          if (prof.category === 'ROUNDHOUSE' || prof.category === 'LOW_KICK') score += 0.38;
+        }
+        if (ctx.lastMoveLeft < -0.35) {
+          if (prof.side === 'R') score += 0.68;
+          if (prof.category === 'ROUNDHOUSE' || prof.category === 'LOW_KICK') score += 0.38;
+        }
       }
-      if (Math.abs(ctx.lastMoveLeft) > 0.45) {
-        return 'ROUNDHOUSE_KICK';
+
+      // 4. Natural left/right leg alternation & anti-repeat
+      if (lastWasLeg) {
+        if (prof.side !== lastSide) score += 1.05;
+        else score -= 0.45;
+      } else if (state.punchComboWindowTimer > 0) {
+        // Punch-to-kick combo naturally switches sides (e.g. left jab -> right kick, right cross -> left kick)
+        if (prof.side !== lastSide) score += 0.75;
+      } else if (prof.side === preferredKickSide) {
+        score += 0.45;
       }
-      if (ctx.lastMoveFwd > 0.45 && edgeGap <= 0.62) {
-        return 'CLINCH_KNEE';
+
+      if (strike === state.punchType && state.punchComboWindowTimer > 0) {
+        score -= 2.2;
+      }
+
+      // 5. Organic variation so same distance doesn't lock into one repetitive strike
+      score += Math.random() * 0.62;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestStrike = strike;
       }
     }
-    if (edgeGap <= 0.46) {
-      const closeKicks: PunchStrikeType[] = ['CLINCH_KNEE', 'LOW_LEG_KICK', 'FRONT_PUSH_KICK'];
-      const picked = closeKicks[state.kickOpenerCycle % closeKicks.length];
-      state.kickOpenerCycle = (state.kickOpenerCycle + 1) % closeKicks.length;
-      return picked;
-    }
-    const kickRotation: PunchStrikeType[] = [
-      'FRONT_PUSH_KICK',
-      'ROUNDHOUSE_KICK',
-      'LOW_LEG_KICK',
-      'ROUNDHOUSE_KICK',
-    ];
-    const picked = kickRotation[state.kickOpenerCycle % kickRotation.length];
-    state.kickOpenerCycle = (state.kickOpenerCycle + 1) % kickRotation.length;
-    return picked;
+
+    state.kickOpenerCycle = STRIKE_PROFILES[bestStrike].side === 'R' ? 1 : 0;
+    return bestStrike;
   }
 
   public selectNextStrike(
@@ -108,215 +288,128 @@ export class StrikeSelector {
     isComboChain: boolean
   ): PunchStrikeType {
     targetLock.findCombatTarget(state, physics, ctx);
-    const edgeGap = targetLock.getActiveCombatEdgeGap(
-      state,
-      physics,
-      ctx.pos,
-      ctx.currentRotation,
-      ctx.crouching
-    );
-    const upClose = edgeGap <= 0.52;
-    if (!isComboChain || state.punchComboWindowTimer <= 0) {
+    const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
+    const inCombo = isComboChain && state.punchComboWindowTimer > 0;
+    if (!inCombo) {
       state.punchComboStep = 0;
     }
 
-    const fallbackOrder: PunchStrikeType[] =
-      edgeGap <= 0.52
-        ? [
-            'RIGHT_UPPERCUT',
-            'LEFT_SHOVEL_HOOK',
-            'CLINCH_KNEE',
-            'RIGHT_ELBOW',
-            'LEFT_BODY_HOOK',
-            'LEFT_UPPERCUT',
-            'LEFT_ELBOW',
-            'RIGHT_BODY_HOOK',
-            'RIGHT_HOOK',
-            'LEFT_HOOK',
-          ]
-        : edgeGap <= 0.95
-        ? [
-            'RIGHT_HOOK',
-            'LEFT_HOOK',
-            'LEFT_SHOVEL_HOOK',
-            'RIGHT_BODY_CROSS',
-            'RIGHT_BODY_HOOK',
-            'LEFT_BODY_HOOK',
-            'RIGHT_CROSS',
-            'JAB',
-            'LOW_LEG_KICK',
-            'FRONT_PUSH_KICK',
-            'RIGHT_UPPERCUT',
-            'LEFT_UPPERCUT',
-            'RIGHT_OVERHAND',
-            'LEFT_OVERHAND',
-          ]
-        : [
-            'JAB',
-            'RIGHT_CROSS',
-            'FRONT_PUSH_KICK',
-            'RIGHT_BODY_CROSS',
-            'ROUNDHOUSE_KICK',
-            'RIGHT_OVERHAND',
-            'LEFT_OVERHAND',
-            'LOW_LEG_KICK',
-            'RIGHT_HOOK',
-            'LEFT_HOOK',
-          ];
+    const eligible = PUNCH_STRIKES.filter((s) => this.isPunchAllowedAtGap(s, sit.edgeGap));
+    const pool =
+      eligible.length > 0
+        ? eligible
+        : sit.edgeGap < 0.35
+        ? (['LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_UPPERCUT', 'RIGHT_UPPERCUT'] as const)
+        : (['JAB', 'RIGHT_CROSS', 'LEFT_OVERHAND', 'RIGHT_OVERHAND'] as const);
 
-    const resolveValid = (
-      pool: readonly PunchStrikeType[],
-      idx: number,
-      advanceCombo: boolean
-    ): PunchStrikeType => {
-      const picked =
-        this.pickAllowedStrike(pool, edgeGap, idx) ??
-        this.pickAllowedStrike(fallbackOrder, edgeGap, state.punchComboStep) ??
-        'JAB';
-      if (advanceCombo) {
-        state.punchComboStep = (state.punchComboStep + 1) % 12;
-      }
-      return picked;
-    };
+    const lastSide = STRIKE_PROFILES[state.punchType].side;
+    const lastWasPunch = !isLegStrikeType(state.punchType);
 
-    // Lowered / staggered / floored targets invite rising Uppercuts, Shovel Hooks & Low Kicks
-    if (state.combatTargetLower && state.lockedTargetDummy) {
-      const uppercutPattern: PunchStrikeType[] = [
-        'RIGHT_UPPERCUT',
-        'LEFT_SHOVEL_HOOK',
-        'LOW_LEG_KICK',
-        'LEFT_UPPERCUT',
-        'RIGHT_HOOK',
-        'RIGHT_OVERHAND',
-        'JAB',
-      ];
-      return resolveValid(uppercutPattern, state.punchComboStep, true);
-    }
+    let bestStrike = pool[0] ?? 'JAB';
+    let bestScore = -Infinity;
 
-    // Directional WASD boxing intent inside guard (W = linear pressure, A = lead angles, D = rear power, S = inside pocket)
-    if (ctx.hasActiveMoveInput) {
-      if (ctx.lastMoveLeft > 0.45) {
-        const leadAngles: PunchStrikeType[] = [
-          'LEFT_HOOK',
-          'LEFT_SHOVEL_HOOK',
-          'LEFT_BODY_HOOK',
-          'LOW_LEG_KICK',
-          'LEFT_UPPERCUT',
-          'LEFT_ELBOW',
-          'JAB',
-        ];
-        const idx = (state.punchOpenerCycle + state.punchComboStep) % leadAngles.length;
-        state.punchOpenerCycle = (state.punchOpenerCycle + 1) % leadAngles.length;
-        return resolveValid(leadAngles, idx, true);
+    for (const strike of pool) {
+      const prof = STRIKE_PROFILES[strike];
+      let score = 0;
+
+      // 1. Live distance fit
+      score += 1.55 - Math.abs(sit.edgeGap - prof.idealGap) * 1.95;
+
+      // 2. Target posture / height / body-part adaptation
+      if (sit.isFlooredTarget) {
+        if (prof.category === 'OVERHAND') score += 0.95;
+        else if (prof.category === 'BODY_HOOK' || strike === 'RIGHT_BODY_CROSS') score += 0.85;
+        else if (prof.category === 'UPPERCUT') score += 0.45;
+        else if (prof.category === 'ELBOW') score -= 0.45;
+      } else if (sit.isLowerTarget || ctx.crouching) {
+        if (prof.category === 'UPPERCUT') score += 0.78;
+        else if (prof.category === 'BODY_HOOK' || strike === 'RIGHT_BODY_CROSS') score += 0.65;
+        else if (prof.category === 'HOOK') score += 0.30;
+      } else if (sit.hasDummy) {
+        if (state.lockedTargetPart === 'STOMACH') {
+          if (prof.level === 'BODY') score += 0.72;
+        } else if (state.lockedTargetPart === 'HEAD') {
+          if (prof.level === 'HIGH') score += 0.38;
+        }
       }
-      if (ctx.lastMoveLeft < -0.45) {
-        const rearAngles: PunchStrikeType[] = [
-          'RIGHT_HOOK',
-          'RIGHT_BODY_CROSS',
-          'ROUNDHOUSE_KICK',
-          'RIGHT_BODY_HOOK',
-          'RIGHT_OVERHAND',
-          'RIGHT_UPPERCUT',
-          'RIGHT_ELBOW',
-          'RIGHT_CROSS',
-        ];
-        const idx = (state.punchOpenerCycle + state.punchComboStep) % rearAngles.length;
-        state.punchOpenerCycle = (state.punchOpenerCycle + 1) % rearAngles.length;
-        return resolveValid(rearAngles, idx, true);
+
+      // 3. Directional WASD boxing intent
+      if (ctx.hasActiveMoveInput) {
+        if (ctx.lastMoveLeft > 0.35) {
+          if (prof.side === 'L') score += 0.72;
+          if (prof.category === 'HOOK' || prof.category === 'BODY_HOOK') score += 0.35;
+        }
+        if (ctx.lastMoveLeft < -0.35) {
+          if (prof.side === 'R') score += 0.72;
+          if (prof.category === 'HOOK' || prof.category === 'OVERHAND' || strike === 'RIGHT_BODY_CROSS') {
+            score += 0.35;
+          }
+        }
+        if (ctx.lastMoveFwd > 0.35) {
+          if (prof.category === 'STRAIGHT' || prof.category === 'OVERHAND' || strike === 'LEFT_SHOVEL_HOOK') {
+            score += 0.55;
+          }
+        }
+        if (ctx.lastMoveFwd < -0.35) {
+          if (prof.category === 'UPPERCUT' || prof.category === 'ELBOW' || strike === 'JAB') {
+            score += 0.55;
+          }
+        }
       }
-      if (ctx.lastMoveFwd < -0.45) {
-        const insideCounters: PunchStrikeType[] = [
-          'RIGHT_UPPERCUT',
-          'FRONT_PUSH_KICK',
-          'LEFT_SHOVEL_HOOK',
-          'LEFT_UPPERCUT',
-          'RIGHT_ELBOW',
-          'LEFT_ELBOW',
-          'RIGHT_BODY_HOOK',
-        ];
-        return resolveValid(insideCounters, state.punchComboStep, true);
+
+      // 4. Organic left/right combo flow & anti-repetition
+      if (inCombo && lastWasPunch) {
+        if (prof.side !== lastSide) score += 0.92;
+        else score -= 0.32;
+        if (strike === state.punchType) score -= 2.4;
+      } else {
+        // Fresh opener from idle/range naturally favors crisp distance-matched shots without being locked
+        if (sit.edgeGap >= 0.85 && strike === 'JAB') score += 0.42;
+        if (strike === state.punchType) score -= 1.1;
       }
-      if (ctx.lastMoveFwd > 0.45) {
-        const linearPressure: PunchStrikeType[] = [
-          'JAB',
-          'RIGHT_CROSS',
-          'LEFT_SHOVEL_HOOK',
-          'CLINCH_KNEE',
-          'RIGHT_BODY_CROSS',
-          'LEFT_HOOK',
-          'RIGHT_OVERHAND',
-        ];
-        return resolveValid(linearPressure, state.punchComboStep, true);
+
+      // 5. Organic variability
+      score += Math.random() * 0.65;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestStrike = strike;
       }
     }
 
-    if (upClose) {
-      // Close-range pocket: inside shovel/body hooks, clinch knees, rising uppercuts & sharp elbows
-      const elbowPattern: PunchStrikeType[] = [
-        'LEFT_SHOVEL_HOOK',
-        'RIGHT_UPPERCUT',
-        'CLINCH_KNEE',
-        'LEFT_HOOK',
-        'RIGHT_ELBOW',
-        'LEFT_UPPERCUT',
-        'RIGHT_BODY_HOOK',
-        'LEFT_ELBOW',
-      ];
-      return resolveValid(elbowPattern, state.punchComboStep, true);
+    if (inCombo) {
+      state.punchComboStep = (state.punchComboStep + 1) % 12;
+    } else {
+      state.punchComboStep = bestStrike === 'JAB' ? 1 : 2;
     }
 
-    // Outer gap-closing range: crisp stepping Jab, Straight Cross, Body Cross, Overhands & Push Kick
-    if (edgeGap >= 0.85 && state.punchComboStep === 0) {
-      const gapClosers: PunchStrikeType[] = [
-        'JAB',
-        'RIGHT_CROSS',
-        'FRONT_PUSH_KICK',
-        'RIGHT_BODY_CROSS',
-        'RIGHT_OVERHAND',
-        'ROUNDHOUSE_KICK',
-        'LEFT_OVERHAND',
-      ];
-      const idx = state.punchOpenerCycle;
-      state.punchOpenerCycle = (state.punchOpenerCycle + 1) % gapClosers.length;
-      state.punchComboStep = 1;
-      return resolveValid(gapClosers, idx, false);
-    }
+    return bestStrike;
+  }
 
-    // Mid/boxing range: orthodox combination mixing punches with occasional kicks & clinch knees
-    if (state.punchComboStep === 0) {
-      const openerRotation: PunchStrikeType[] = [
-        'JAB',
-        'RIGHT_CROSS',
-        'RIGHT_BODY_CROSS',
-        'LEFT_SHOVEL_HOOK',
-        'LOW_LEG_KICK',
-        'LEFT_HOOK',
-        'RIGHT_OVERHAND',
-        'LEFT_BODY_HOOK',
-        'RIGHT_HOOK',
-        'RIGHT_UPPERCUT',
-      ];
-      const idx = state.punchOpenerCycle;
-      state.punchOpenerCycle = (state.punchOpenerCycle + 1) % openerRotation.length;
-      const opener = resolveValid(openerRotation, idx, false);
-      state.punchComboStep = opener === 'JAB' ? 1 : 2;
-      return opener;
-    }
+  /**
+   * During early chamber (before commitment), dynamically adapts a leg strike
+   * if the target just entered ragdoll/floored state so illegal strikes never land on downed ragdolls.
+   */
+  public adaptEarlyLegStrikeIfNeeded(
+    state: CombatRuntimeState,
+    targetLock: TargetLockController,
+    physics: PhysicsEngine,
+    ctx: CombatContext
+  ): void {
+    if (!isLegStrikeType(state.punchType)) return;
+    const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
+    const prof = STRIKE_PROFILES[state.punchType];
+    const invalidRagdoll =
+      sit.isRagdoll &&
+      (prof.category === 'ROUNDHOUSE' ||
+        (sit.isRagdollLayingDown && prof.category === 'KNEE'));
+    if (!invalidRagdoll) return;
 
-    const comboChain: PunchStrikeType[] = [
-      'RIGHT_CROSS',
-      'LEFT_SHOVEL_HOOK',
-      'LOW_LEG_KICK',
-      'RIGHT_BODY_CROSS',
-      'LEFT_HOOK',
-      'ROUNDHOUSE_KICK',
-      'RIGHT_BODY_HOOK',
-      'LEFT_UPPERCUT',
-      'CLINCH_KNEE',
-      'RIGHT_OVERHAND',
-      'LEFT_BODY_HOOK',
-      'FRONT_PUSH_KICK',
-    ];
-    return resolveValid(comboChain, state.punchComboStep, true);
+    const isLeft = prof.side === 'L';
+    if (sit.edgeGap >= 0.95 && !ctx.crouching) {
+      state.punchType = isLeft ? 'LEFT_FRONT_PUSH_KICK' : 'FRONT_PUSH_KICK';
+    } else {
+      state.punchType = isLeft ? 'LEFT_LOW_LEG_KICK' : 'LOW_LEG_KICK';
+    }
   }
 }

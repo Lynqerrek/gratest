@@ -44,9 +44,13 @@ export const PUNCH_BODY_DAMAGE_TABLE: Record<PunchStrikeType, Record<HitBodyPart
   LEFT_ELBOW: { HEAD: 18, CHEST: 13, STOMACH: 12, L_ARM: 10, R_ARM: 10, L_LEG: 9, R_LEG: 9 },
   RIGHT_ELBOW: { HEAD: 20, CHEST: 15, STOMACH: 13, L_ARM: 11, R_ARM: 11, L_LEG: 10, R_LEG: 10 },
   FRONT_PUSH_KICK: { HEAD: 16, CHEST: 19, STOMACH: 21, L_ARM: 12, R_ARM: 12, L_LEG: 13, R_LEG: 13 },
+  LEFT_FRONT_PUSH_KICK: { HEAD: 15, CHEST: 18, STOMACH: 20, L_ARM: 11, R_ARM: 11, L_LEG: 12, R_LEG: 12 },
   ROUNDHOUSE_KICK: { HEAD: 26, CHEST: 20, STOMACH: 22, L_ARM: 14, R_ARM: 14, L_LEG: 16, R_LEG: 16 },
+  LEFT_ROUNDHOUSE_KICK: { HEAD: 24, CHEST: 19, STOMACH: 21, L_ARM: 13, R_ARM: 13, L_LEG: 15, R_LEG: 15 },
   LOW_LEG_KICK: { HEAD: 10, CHEST: 12, STOMACH: 14, L_ARM: 9, R_ARM: 9, L_LEG: 22, R_LEG: 22 },
+  LEFT_LOW_LEG_KICK: { HEAD: 10, CHEST: 12, STOMACH: 13, L_ARM: 9, R_ARM: 9, L_LEG: 21, R_LEG: 21 },
   CLINCH_KNEE: { HEAD: 22, CHEST: 18, STOMACH: 25, L_ARM: 11, R_ARM: 11, L_LEG: 14, R_LEG: 14 },
+  LEFT_CLINCH_KNEE: { HEAD: 21, CHEST: 17, STOMACH: 24, L_ARM: 11, R_ARM: 11, L_LEG: 13, R_LEG: 13 },
 };
 
 // Distance gates measured on horizontal capsule-to-capsule edgeGap (m)
@@ -54,6 +58,7 @@ export const STRIKE_RANGE_GATES: Record<PunchStrikeType, { minGap: number; maxGa
   LEFT_ELBOW: { minGap: 0.0, maxGap: 0.62 },
   RIGHT_ELBOW: { minGap: 0.0, maxGap: 0.62 },
   CLINCH_KNEE: { minGap: 0.0, maxGap: 0.88 },
+  LEFT_CLINCH_KNEE: { minGap: 0.0, maxGap: 0.88 },
   LEFT_UPPERCUT: { minGap: 0.0, maxGap: 0.88 },
   RIGHT_UPPERCUT: { minGap: 0.0, maxGap: 0.88 },
   LEFT_BODY_HOOK: { minGap: 0.0, maxGap: 1.06 },
@@ -61,14 +66,17 @@ export const STRIKE_RANGE_GATES: Record<PunchStrikeType, { minGap: number; maxGa
   LEFT_SHOVEL_HOOK: { minGap: 0.0, maxGap: 1.08 },
   LEFT_HOOK: { minGap: 0.06, maxGap: 1.24 },
   RIGHT_HOOK: { minGap: 0.06, maxGap: 1.24 },
-  LOW_LEG_KICK: { minGap: 0.12, maxGap: 1.72 },
+  LOW_LEG_KICK: { minGap: 0.06, maxGap: 1.72 },
+  LEFT_LOW_LEG_KICK: { minGap: 0.06, maxGap: 1.72 },
   JAB: { minGap: 0.16, maxGap: 1.72 },
   RIGHT_BODY_CROSS: { minGap: 0.18, maxGap: 1.76 },
   RIGHT_CROSS: { minGap: 0.18, maxGap: 1.78 },
   LEFT_OVERHAND: { minGap: 0.28, maxGap: 1.84 },
   RIGHT_OVERHAND: { minGap: 0.28, maxGap: 1.84 },
-  FRONT_PUSH_KICK: { minGap: 0.20, maxGap: 1.92 },
-  ROUNDHOUSE_KICK: { minGap: 0.24, maxGap: 1.94 },
+  FRONT_PUSH_KICK: { minGap: 0.14, maxGap: 1.92 },
+  LEFT_FRONT_PUSH_KICK: { minGap: 0.14, maxGap: 1.92 },
+  ROUNDHOUSE_KICK: { minGap: 0.22, maxGap: 1.94 },
+  LEFT_ROUNDHOUSE_KICK: { minGap: 0.22, maxGap: 1.94 },
 };
 
 export interface CombatModeCheckContext {
@@ -105,6 +113,7 @@ export interface CombatContext extends CombatModeCheckContext {
   rightElbowJoint: THREE.Object3D;
   leftFootJoint: THREE.Object3D;
   rightFootJoint: THREE.Object3D;
+  leftKneeJoint: THREE.Object3D;
   rightKneeJoint: THREE.Object3D;
   onSpendStamina: (amount: number) => void;
   onClearIdleQuirk: () => void;

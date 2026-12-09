@@ -480,10 +480,14 @@ export class HumanDummyBoxingStance {
     const isShovelHook = strikeType === 'LEFT_SHOVEL_HOOK';
     const isUppercut = strikeType === 'RIGHT_UPPERCUT' || strikeType === 'LEFT_UPPERCUT';
     const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
-    const isFrontPushKick = strikeType === 'FRONT_PUSH_KICK';
-    const isRoundhouseKick = strikeType === 'ROUNDHOUSE_KICK';
-    const isLowLegKick = strikeType === 'LOW_LEG_KICK';
-    const isClinchKnee = strikeType === 'CLINCH_KNEE';
+    const isFrontPushKick =
+      strikeType === 'FRONT_PUSH_KICK' || strikeType === 'LEFT_FRONT_PUSH_KICK';
+    const isRoundhouseKick =
+      strikeType === 'ROUNDHOUSE_KICK' || strikeType === 'LEFT_ROUNDHOUSE_KICK';
+    const isLowLegKick =
+      strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
+    const isClinchKnee =
+      strikeType === 'CLINCH_KNEE' || strikeType === 'LEFT_CLINCH_KNEE';
     const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isClinchKnee;
     const isBodyHook =
       strikeType === 'RIGHT_BODY_HOOK' || strikeType === 'LEFT_BODY_HOOK' || isShovelHook;

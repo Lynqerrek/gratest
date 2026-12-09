@@ -47,9 +47,26 @@ export type PunchStrikeType =
   | 'RIGHT_ELBOW'
   | 'LEFT_ELBOW'
   | 'FRONT_PUSH_KICK'
+  | 'LEFT_FRONT_PUSH_KICK'
   | 'ROUNDHOUSE_KICK'
+  | 'LEFT_ROUNDHOUSE_KICK'
   | 'LOW_LEG_KICK'
-  | 'CLINCH_KNEE';
+  | 'LEFT_LOW_LEG_KICK'
+  | 'CLINCH_KNEE'
+  | 'LEFT_CLINCH_KNEE';
+
+export function isLegStrikeType(type: PunchStrikeType): boolean {
+  return (
+    type === 'FRONT_PUSH_KICK' ||
+    type === 'LEFT_FRONT_PUSH_KICK' ||
+    type === 'ROUNDHOUSE_KICK' ||
+    type === 'LEFT_ROUNDHOUSE_KICK' ||
+    type === 'LOW_LEG_KICK' ||
+    type === 'LEFT_LOW_LEG_KICK' ||
+    type === 'CLINCH_KNEE' ||
+    type === 'LEFT_CLINCH_KNEE'
+  );
+}
 
 export type HitBodyPart =
   | 'HEAD'

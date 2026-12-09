@@ -5,7 +5,7 @@ import {
   PhysicsEngine,
   shortestAngleDiff,
 } from '../physics';
-import { PunchStrikeType } from '../types';
+import { isLegStrikeType, PunchStrikeType } from '../types';
 import { ImpactEvaluator } from './impactEvaluator';
 import { StrikeSelector } from './strikeSelector';
 import { TargetLockController } from './targetLock';
@@ -84,6 +84,12 @@ export class StrikeExecutionController {
     }
 
     state.punchType = type;
+    const isKickOrKnee = isLegStrikeType(type);
+    const isKnee = type === 'CLINCH_KNEE' || type === 'LEFT_CLINCH_KNEE';
+    const isLowKick = type === 'LOW_LEG_KICK' || type === 'LEFT_LOW_LEG_KICK';
+    const isPushKick = type === 'FRONT_PUSH_KICK' || type === 'LEFT_FRONT_PUSH_KICK';
+    const isRoundhouse = type === 'ROUNDHOUSE_KICK' || type === 'LEFT_ROUNDHOUSE_KICK';
+
     state.punchDuration =
       type === 'JAB'
         ? 0.26
@@ -95,7 +101,7 @@ export class StrikeExecutionController {
         ? 0.34
         : type === 'LEFT_BODY_HOOK' || type === 'LEFT_SHOVEL_HOOK'
         ? 0.36
-        : type === 'RIGHT_BODY_HOOK' || type === 'CLINCH_KNEE'
+        : type === 'RIGHT_BODY_HOOK' || isKnee
         ? 0.38
         : type === 'LEFT_UPPERCUT'
         ? 0.37
@@ -105,11 +111,11 @@ export class StrikeExecutionController {
         ? 0.38
         : type === 'RIGHT_HOOK'
         ? 0.40
-        : type === 'LOW_LEG_KICK'
+        : isLowKick
         ? 0.42
-        : type === 'FRONT_PUSH_KICK' || type === 'LEFT_OVERHAND'
+        : isPushKick || type === 'LEFT_OVERHAND'
         ? 0.44
-        : type === 'ROUNDHOUSE_KICK'
+        : isRoundhouse
         ? 0.48
         : 0.46; // RIGHT_OVERHAND
     state.punchTimer = state.punchDuration;
@@ -127,7 +133,7 @@ export class StrikeExecutionController {
         state.lockedTargetChestWorld.y - ctx.pos.y < 0.78;
       if (isFlooredTarget) {
         state.lockedTargetWorld.copy(state.lockedTargetParts[state.lockedTargetPart]);
-      } else if (type === 'LOW_LEG_KICK') {
+      } else if (isLowKick) {
         state.lockedTargetWorld.copy(
           state.lockedTargetPart === 'R_LEG'
             ? state.lockedTargetParts.R_LEG
@@ -138,13 +144,13 @@ export class StrikeExecutionController {
           type === 'RIGHT_BODY_HOOK' ||
           type === 'LEFT_SHOVEL_HOOK' ||
           type === 'RIGHT_BODY_CROSS' ||
-          type === 'CLINCH_KNEE' ||
-          type === 'FRONT_PUSH_KICK') &&
+          isKnee ||
+          isPushKick) &&
         (state.lockedTargetPart === 'HEAD' || state.lockedTargetPart === 'CHEST')
       ) {
         state.lockedTargetWorld.copy(state.lockedTargetParts.STOMACH);
       } else if (
-        type === 'ROUNDHOUSE_KICK' &&
+        isRoundhouse &&
         state.lockedTargetPart === 'CHEST'
       ) {
         state.lockedTargetWorld.copy(state.lockedTargetParts.HEAD);
@@ -160,11 +166,6 @@ export class StrikeExecutionController {
         state.lockedTargetDummy.z - ctx.pos.z
       );
       const yawDiff = shortestAngleDiff(nextRotation, toTargetYaw);
-      const isKickOrKnee =
-        type === 'FRONT_PUSH_KICK' ||
-        type === 'ROUNDHOUSE_KICK' ||
-        type === 'LOW_LEG_KICK' ||
-        type === 'CLINCH_KNEE';
       nextRotation = normalizeAngle(nextRotation + yawDiff * (isKickOrKnee ? 0.94 : 0.86));
     } else {
       const yawDiff = shortestAngleDiff(nextRotation, ctx.camYaw);
@@ -181,10 +182,10 @@ export class StrikeExecutionController {
         ? 2.85
         : type === 'RIGHT_CROSS' || type === 'RIGHT_BODY_CROSS'
         ? 2.45
-        : type === 'ROUNDHOUSE_KICK' || type === 'FRONT_PUSH_KICK' || type === 'LOW_LEG_KICK'
-        ? 2.20
-        : type === 'CLINCH_KNEE'
-        ? 2.35
+        : isKnee
+        ? 0.72
+        : isKickOrKnee
+        ? 0.48
         : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
         ? 2.10
         : type === 'RIGHT_HOOK' ||
@@ -207,7 +208,7 @@ export class StrikeExecutionController {
       const idealPocket =
         type === 'RIGHT_ELBOW' ||
         type === 'LEFT_ELBOW' ||
-        type === 'CLINCH_KNEE' ||
+        isKnee ||
         type === 'RIGHT_UPPERCUT' ||
         type === 'LEFT_UPPERCUT' ||
         type === 'RIGHT_BODY_HOOK' ||
@@ -219,15 +220,20 @@ export class StrikeExecutionController {
             type === 'LEFT_OVERHAND' ||
             type === 'RIGHT_OVERHAND'
           ? 0.48
-          : type === 'FRONT_PUSH_KICK' ||
-            type === 'ROUNDHOUSE_KICK' ||
-            type === 'LOW_LEG_KICK'
+          : isKickOrKnee
           ? 0.68
           : 0.54;
       const gapDelta = Math.max(0, surfaceGap - idealPocket);
       const steppingIn = ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.25;
       const steppingBack = ctx.hasActiveMoveInput && ctx.lastMoveFwd < -0.25;
-      if (steppingIn) {
+      if (isKickOrKnee) {
+        // Planted support foot during kicks/knees: minimal weight transfer, never a forward dash
+        if (steppingBack || surfaceGap <= idealPocket + 0.06) {
+          lungeSpd = isKnee ? 0.16 : 0.08;
+        } else {
+          lungeSpd = THREE.MathUtils.clamp(gapDelta * (isKnee ? 1.4 : 0.9), 0.15, isKnee ? 0.72 : 0.48);
+        }
+      } else if (steppingIn) {
         const targetCloseSpeed = THREE.MathUtils.clamp(gapDelta * 3.8, 0.40, 2.15);
         lungeSpd =
           surfaceGap <= idealPocket + 0.06
@@ -236,7 +242,7 @@ export class StrikeExecutionController {
       } else if (steppingBack) {
         lungeSpd = 0.28;
       } else {
-        // Stationary strike steps into pocket weight-transfer so punches/kicks connect cleanly against backing-up targets
+        // Stationary strike steps into pocket weight-transfer so punches connect cleanly against backing-up targets
         const stationaryClose = THREE.MathUtils.clamp(gapDelta * 3.1, 0.35, 2.25);
         lungeSpd =
           surfaceGap <= idealPocket + 0.06
@@ -268,12 +274,21 @@ export class StrikeExecutionController {
 
       state.punchTimer = Math.max(0, state.punchTimer - combatDt);
       const p = 1 - state.punchTimer / Math.max(0.01, state.punchDuration);
+      if (p < 0.085 && !state.punchHitApplied) {
+        strikeSelector.adaptEarlyLegStrikeIfNeeded(state, targetLock, physics, ctx);
+      }
+      const isKickOrKnee = isLegStrikeType(state.punchType);
+      const isKnee = state.punchType === 'CLINCH_KNEE' || state.punchType === 'LEFT_CLINCH_KNEE';
+      const isLowKick = state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK';
+      const isPushKick = state.punchType === 'FRONT_PUSH_KICK' || state.punchType === 'LEFT_FRONT_PUSH_KICK';
+      const isRoundhouse = state.punchType === 'ROUNDHOUSE_KICK' || state.punchType === 'LEFT_ROUNDHOUSE_KICK';
+
       const hitPeak =
         state.punchType === 'JAB'
           ? 0.24
           : state.punchType === 'RIGHT_ELBOW' || state.punchType === 'LEFT_ELBOW'
           ? 0.29
-          : state.punchType === 'CLINCH_KNEE'
+          : isKnee
           ? 0.30
           : state.punchType === 'RIGHT_CROSS' || state.punchType === 'RIGHT_BODY_CROSS'
           ? 0.28
@@ -283,20 +298,15 @@ export class StrikeExecutionController {
           ? 0.31
           : state.punchType === 'RIGHT_UPPERCUT' || state.punchType === 'LEFT_UPPERCUT'
           ? 0.32
-          : state.punchType === 'LOW_LEG_KICK'
+          : isLowKick
           ? 0.33
-          : state.punchType === 'FRONT_PUSH_KICK'
+          : isPushKick
           ? 0.34
           : state.punchType === 'RIGHT_OVERHAND' ||
             state.punchType === 'LEFT_OVERHAND' ||
-            state.punchType === 'ROUNDHOUSE_KICK'
+            isRoundhouse
           ? 0.37
           : 0.33;
-      const isKickOrKnee =
-        state.punchType === 'FRONT_PUSH_KICK' ||
-        state.punchType === 'ROUNDHOUSE_KICK' ||
-        state.punchType === 'LOW_LEG_KICK' ||
-        state.punchType === 'CLINCH_KNEE';
       if (!state.punchHitApplied && p < hitPeak && state.lockedTargetDummy) {
         const toTargetYaw = Math.atan2(
           state.lockedTargetDummy.x - ctx.pos.x,
@@ -320,8 +330,8 @@ export class StrikeExecutionController {
         }
       }
 
-      // Preserve punch lunge momentum into impact peak, then plant crisply
-      const lungeDamp = p < hitPeak ? 3.8 : 14.0;
+      // Preserve punch lunge momentum into impact peak, then plant crisply; damp kicks heavily so standing leg stays planted
+      const lungeDamp = isKickOrKnee ? (p < hitPeak ? 9.5 : 18.0) : p < hitPeak ? 3.8 : 14.0;
       state.punchLungeVelX = THREE.MathUtils.damp(state.punchLungeVelX, 0, lungeDamp, combatDt);
       state.punchLungeVelZ = THREE.MathUtils.damp(state.punchLungeVelZ, 0, lungeDamp, combatDt);
 

@@ -61,10 +61,14 @@ const STRIKE_LABELS: Record<PunchStrikeType, string> = {
   RIGHT_OVERHAND: 'Right Overhand',
   LEFT_ELBOW: 'Left Elbow',
   RIGHT_ELBOW: 'Right Elbow',
-  FRONT_PUSH_KICK: 'Front Push Kick',
-  ROUNDHOUSE_KICK: 'Roundhouse Kick',
-  LOW_LEG_KICK: 'Low Leg Kick',
-  CLINCH_KNEE: 'Clinch Knee',
+  FRONT_PUSH_KICK: 'Right Push Kick',
+  LEFT_FRONT_PUSH_KICK: 'Left Push Kick',
+  ROUNDHOUSE_KICK: 'Right Roundhouse',
+  LEFT_ROUNDHOUSE_KICK: 'Left Roundhouse',
+  LOW_LEG_KICK: 'Right Low Kick',
+  LEFT_LOW_LEG_KICK: 'Left Low Kick',
+  CLINCH_KNEE: 'Right Knee',
+  LEFT_CLINCH_KNEE: 'Left Knee',
 };
 
 const BODY_PART_LABELS: Record<HitBodyPart, string> = {

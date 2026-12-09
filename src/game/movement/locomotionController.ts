@@ -11,7 +11,7 @@ import {
 import { getPhysiqueModifiers } from '../physique';
 import { AnimRuntimeState } from '../playerAnims';
 import { RAGDOLL_RECOVER_DURATION, RagdollEngine } from '../ragdoll';
-import { ControllerSettings } from '../types';
+import { ControllerSettings, isLegStrikeType } from '../types';
 import { ClimbController } from './climbController';
 import { LadderController } from './ladderController';
 import { RagdollBridgeController } from './ragdollBridge';
@@ -600,13 +600,18 @@ export class LocomotionController {
       return state.landRollSpeed * 0.80 * (1 - decelT);
     }
 
+    const isKickingNow = combat.punchTimer > 0 && isLegStrikeType(combat.punchType);
+    const kickProg = isKickingNow ? combat.getPunchProgress() : 0;
+
     if (!hasMoveInput) {
       state.moveBlendRatio = 0.0;
     } else if (blockedAgainstWall) {
       state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 24, dt);
       if (state.moveBlendRatio < 0.02) state.moveBlendRatio = 0;
     } else {
-      if (state.crouching || state.exhaustedTimer > 0 || walkMod || movingBackward) {
+      if (isKickingNow) {
+        targetBlendRatio = 0.25;
+      } else if (state.crouching || state.exhaustedTimer > 0 || walkMod || movingBackward) {
         targetBlendRatio = 1.0;
       } else if (combat.attackModeActive || combat.punchTimer > 0) {
         targetBlendRatio = 1.38;
@@ -617,7 +622,9 @@ export class LocomotionController {
       }
 
       const maxStep =
-        MOVE_BLEND_RAMP_RATE * dt * (movingBackward && state.moveBlendRatio > 1.0 ? 2.4 : 1.0);
+        MOVE_BLEND_RAMP_RATE *
+        dt *
+        (isKickingNow ? 3.2 : movingBackward && state.moveBlendRatio > 1.0 ? 2.4 : 1.0);
       const delta = targetBlendRatio - state.moveBlendRatio;
       if (Math.abs(delta) <= maxStep) {
         state.moveBlendRatio = targetBlendRatio;
@@ -662,6 +669,14 @@ export class LocomotionController {
         const sprintProgress = Math.max(0, state.sprintMeter / PLAYER_SPRINT_THRESHOLD - 1.0);
         const tapMult = 1.0 + 0.24 * sprintProgress;
         targetSpeed = sprintBase * tapMult * fatSpeedMult;
+      }
+
+      if (isKickingNow) {
+        const kickSlowMult =
+          kickProg < 0.72
+            ? 0.12
+            : THREE.MathUtils.lerp(0.12, 0.65, THREE.MathUtils.smoothstep(kickProg, 0.72, 1.0));
+        targetSpeed *= kickSlowMult;
       }
     }
 

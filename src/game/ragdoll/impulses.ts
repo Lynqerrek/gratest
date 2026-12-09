@@ -26,7 +26,9 @@ const BODY_HOOK_STRIKES = new Set<PunchStrikeType>([
   'RIGHT_BODY_CROSS',
   'LEFT_SHOVEL_HOOK',
   'FRONT_PUSH_KICK',
+  'LEFT_FRONT_PUSH_KICK',
   'CLINCH_KNEE',
+  'LEFT_CLINCH_KNEE',
 ]);
 
 function addStandDeficit(
@@ -38,6 +40,12 @@ function addStandDeficit(
 ): void {
   if (part === 'L_ARM' || part === 'R_ARM') return;
   const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
+  const isLowKick = strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
+  const isPowerKick =
+    strikeType === 'FRONT_PUSH_KICK' ||
+    strikeType === 'LEFT_FRONT_PUSH_KICK' ||
+    strikeType === 'ROUNDHOUSE_KICK' ||
+    strikeType === 'LEFT_ROUNDHOUSE_KICK';
   const deficitAdd = !strikeType
     ? allowHeavyShoveBoost && strength >= 5.55
       ? 1.05
@@ -46,9 +54,9 @@ function addStandDeficit(
       : Math.min(0.32, strength * 0.085)
     : strikeType === 'JAB'
     ? 0.24
-    : strikeType === 'LOW_LEG_KICK' || part === 'L_LEG' || part === 'R_LEG'
+    : isLowKick || part === 'L_LEG' || part === 'R_LEG'
     ? 0.56
-    : strikeType === 'FRONT_PUSH_KICK' || strikeType === 'ROUNDHOUSE_KICK' || isOverhand
+    : isPowerKick || isOverhand
     ? 0.52
     : 0.38;
   ctx.standBalanceDeficit = Math.min(1.5, ctx.standBalanceDeficit + deficitAdd);
@@ -153,11 +161,17 @@ export function tryInterruptGetUp(
   if (strikeType) {
     const { legSweepDrop, heavyHeadDrop, slamDrop } = getDropFlags(ctx.standBalanceDeficit, strength, hitBodyPart);
     const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
+    const isLowKick = strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
+    const isPowerKick =
+      strikeType === 'FRONT_PUSH_KICK' ||
+      strikeType === 'LEFT_FRONT_PUSH_KICK' ||
+      strikeType === 'ROUNDHOUSE_KICK' ||
+      strikeType === 'LEFT_ROUNDHOUSE_KICK';
     if (legSweepDrop || heavyHeadDrop || slamDrop) standingProb = 1.0;
     else if (strikeType === 'JAB') standingProb = ctx.standBalanceDeficit > 0.55 ? 0.1 : 0.0;
-    else if (strikeType === 'LOW_LEG_KICK' || hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG') {
+    else if (isLowKick || hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG') {
       standingProb = ctx.standBalanceDeficit > 0.5 ? 0.32 : 0.14;
-    } else if (strikeType === 'FRONT_PUSH_KICK' || strikeType === 'ROUNDHOUSE_KICK' || isOverhand) {
+    } else if (isPowerKick || isOverhand) {
       standingProb = ctx.standBalanceDeficit > 0.5 ? 0.26 : 0.1;
     } else {
       standingProb = ctx.standBalanceDeficit > 0.55 ? 0.16 : 0.03;
@@ -758,7 +772,8 @@ export function applyStandingImpulse(
   const isShovelHook = strikeType === 'LEFT_SHOVEL_HOOK';
   const isUppercut = strikeType === 'RIGHT_UPPERCUT' || strikeType === 'LEFT_UPPERCUT';
   const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
-  const isLowLegKick = strikeType === 'LOW_LEG_KICK';
+  const isLowLegKick =
+    strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
   const isBodyHook = Boolean(strikeType && BODY_HOOK_STRIKES.has(strikeType));
   const sideSign = strikeType && RIGHT_STRIKES.has(strikeType) ? 1 : -1;
   const part: HitBodyPart = hitBodyPart ?? (isLowLegKick ? 'L_LEG' : isBodyHook || !isHigh ? 'STOMACH' : 'HEAD');
