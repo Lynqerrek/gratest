@@ -341,6 +341,7 @@ export class ImpactEvaluator {
             : hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG'
             ? 1.08
             : 1.0;
+        const isAirborneStrike = !ctx.grounded;
         const knockStrength =
           (isJab
             ? 3.8
@@ -364,7 +365,8 @@ export class ImpactEvaluator {
             ? 6.8
             : 6.0) *
           (0.92 + muscleFactor * 0.30) *
-          partImpactMult;
+          partImpactMult *
+          (isAirborneStrike ? 1.28 : 1.0);
 
         const lateralWhip =
           state.punchType === 'RIGHT_HOOK' ||
@@ -401,7 +403,9 @@ export class ImpactEvaluator {
           : isStomp
           ? -7.2
           : isClinchKnee
-          ? 4.2
+          ? isAirborneStrike
+            ? 4.8
+            : 4.2
           : isShovelHook
           ? 2.2
           : isOverhand
@@ -411,7 +415,9 @@ export class ImpactEvaluator {
           : isFrontPushKick
           ? 0.45
           : isRoundhouseKick
-          ? 1.65
+          ? isAirborneStrike
+            ? 2.4
+            : 1.65
           : isBodyHook || isBodyCross || hitBodyPart === 'STOMACH'
           ? -2.1
           : hitBodyPart === 'HEAD'
@@ -431,7 +437,8 @@ export class ImpactEvaluator {
             hitBodyPart === 'HEAD' || hitBodyPart === 'CHEST',
             impWorldY,
             state.punchType,
-            hitBodyPart
+            hitBodyPart,
+            isAirborneStrike
           );
         } else {
           dummy.tiltVelX += impWorldX;

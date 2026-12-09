@@ -237,7 +237,8 @@ export interface FightingDummy {
     isHigh: boolean,
     impWorldY?: number,
     strikeType?: PunchStrikeType,
-    hitBodyPart?: HitBodyPart
+    hitBodyPart?: HitBodyPart,
+    isAirborneStrike?: boolean
   ) => boolean | void;
   stepArticulation?: (dt: number) => void;
   resetArticulation?: () => void;

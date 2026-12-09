@@ -474,7 +474,8 @@ export class ActiveHumanoidRagdoll {
     _isHigh: boolean,
     _impWorldY = 0,
     _strikeType?: PunchStrikeType,
-    _hitBodyPart?: HitBodyPart
+    _hitBodyPart?: HitBodyPart,
+    _isAirborneStrike = false
   ): void {
     // Punch-triggered ragdoll removed for player; use applyStandingImpulse for active standing ragdolls.
   }
@@ -486,7 +487,8 @@ export class ActiveHumanoidRagdoll {
     strength: number,
     isHigh: boolean,
     strikeType?: PunchStrikeType,
-    hitBodyPart?: HitBodyPart
+    hitBodyPart?: HitBodyPart,
+    isAirborneStrike = false
   ): void {
     applyStandingImpulseFn(
       this.ctx,
@@ -496,7 +498,8 @@ export class ActiveHumanoidRagdoll {
       strength,
       isHigh,
       strikeType,
-      hitBodyPart
+      hitBodyPart,
+      isAirborneStrike
     );
   }
 

@@ -200,10 +200,10 @@ export class CharacterBodyStepper {
     let localSprintMeter = params.sprintMeter;
     let doorBargeEvent: DoorBargeEvent | null = null;
 
-    const airKickUnbalanced = Boolean(params.airKickUnbalanced);
+    const airKickActive = Boolean(params.airKickActive);
     const airBangEligible =
       !wasGrounded &&
-      (airKickUnbalanced || Boolean(params.jumpedIntoAir) || (params.airborneTime ?? 0) > 0.14) &&
+      (Boolean(params.jumpedIntoAir) || (params.airborneTime ?? 0) > 0.14) &&
       !params.crouching &&
       !params.activeLadder &&
       !params.climbActive &&
@@ -247,7 +247,7 @@ export class CharacterBodyStepper {
         preZ,
         airBangEligible,
         preAirVy,
-        Boolean(params.climbRejectedForRagdoll) || airKickUnbalanced
+        Boolean(params.climbRejectedForRagdoll)
       );
 
       // If horizontal collision pushed a falling player off a wall/trunk edge into open air, restore downward fall speed
@@ -298,7 +298,7 @@ export class CharacterBodyStepper {
         airBangEligible,
         this.collisions.airBangHit,
         preAirVy,
-        airKickUnbalanced
+        airKickActive
       );
 
       if (airBangEligible && this.collisions.airBangHit.hit) {

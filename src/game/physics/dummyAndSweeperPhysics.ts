@@ -263,9 +263,10 @@ export class DummyAndSweeperPhysics {
     airBangEligible = false,
     airBangOut?: AirBangHit,
     preAirVy = vel.y,
-    airKickUnbalanced = false
+    airKickActive = false
   ): void {
     const trueVy = Math.min(vel.y, preAirVy);
+    const dummyAirBangEligible = airBangEligible && !airKickActive;
     for (const dummy of world.dummies) {
       const rag = dummy.getActiveRagdoll?.();
       if (rag && (rag.mode === 'LIMP' || rag.mode === 'GET_UP')) {
@@ -275,11 +276,11 @@ export class DummyAndSweeperPhysics {
           PHYSICS_CONSTANTS.PLAYER_RADIUS,
           height,
           dt,
-          airBangEligible,
+          dummyAirBangEligible,
           trueVy
         );
         if (
-          airBangEligible &&
+          dummyAirBangEligible &&
           ragHit &&
           airBangOut &&
           (!airBangOut.hit || ragHit.relInto > airBangOut.inwardSpeed)
@@ -326,15 +327,12 @@ export class DummyAndSweeperPhysics {
             ? minDist * 0.96
             : minDist;
         const jumpHorizBang =
-          airBangEligible &&
+          dummyAirBangEligible &&
           dist < coreMinDist &&
-          (airKickUnbalanced
-            ? (inwardSpeed >= 0.85 && dirDot <= -0.15) ||
-              (horizSpeed >= 1.35 && inwardSpeed >= 0.50)
-            : (inwardSpeed >= 1.25 && dirDot <= -0.25) ||
-              (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
+          ((inwardSpeed >= 1.25 && dirDot <= -0.25) ||
+            (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
         const jumpDropOnTop =
-          airBangEligible &&
+          dummyAirBangEligible &&
           dist < minDist * 0.98 &&
           pos.y >= dummy.baseY + 0.16 &&
           (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.40, dummy.height * 0.34));
@@ -416,7 +414,7 @@ export class DummyAndSweeperPhysics {
         }
 
         // Preserve inward velocity on fast airborne approach inside the 4% outer graze margin so next substep hits coreMinDist
-        if (airBangEligible && (inwardSpeed >= 0.85 || preVy < -0.15)) {
+        if (dummyAirBangEligible && (inwardSpeed >= 0.85 || preVy < -0.15)) {
           continue;
         }
 

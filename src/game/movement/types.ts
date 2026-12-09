@@ -138,9 +138,7 @@ export interface MovementRuntimeState {
   visualStepOffsetY: number;
   airborneTime: number;
   jumpedIntoAir: boolean;
-  airKickThrownThisJump: boolean;
-  airKickWasRoundhouse: boolean;
-  airKickSide: 1 | -1;
+  airKickBoostUsed: boolean;
   prevRotation: number;
   lastYawRate: number;
   lastResolvedSpeed: number;

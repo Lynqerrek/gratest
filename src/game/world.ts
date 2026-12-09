@@ -1032,10 +1032,10 @@ export function createSanAndreasWorld(
         lastDummyMode = deathRagdoll.mode;
         dummyObj.updateHealthBar();
       },
-      applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart) => {
+      applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart, isAirborneStrike = false) => {
         if (isDeadRagdoll) {
           if (dummyObj.health <= 0) isTrippedRagdoll = false;
-          deathRagdoll.applyStandingImpulse(impWorldX, impWorldY, impWorldZ, strength, isHigh, strikeType, hitBodyPart);
+          deathRagdoll.applyStandingImpulse(impWorldX, impWorldY, impWorldZ, strength, isHigh, strikeType, hitBodyPart, isAirborneStrike);
           if (deathRagdoll.mode === 'LIMP') {
             koFloorTimer = 0;
             deathRagdoll.allowAutoGetUp = false;
@@ -1047,7 +1047,7 @@ export function createSanAndreasWorld(
           triggerDummyRagdoll(impWorldX, impWorldY, impWorldZ, strength, isHigh, strikeType, hitBodyPart, false);
           return;
         }
-        if (stance.applyHitImpulse(impWorldX, impWorldZ, strength, isHigh, impWorldY, strikeType, hitBodyPart)) {
+        if (stance.applyHitImpulse(impWorldX, impWorldZ, strength, isHigh, impWorldY, strikeType, hitBodyPart, isAirborneStrike)) {
           triggerDummyRagdoll(impWorldX, impWorldY, impWorldZ, strength, isHigh, strikeType, hitBodyPart ?? (strikeType ? undefined : 'L_LEG'), true);
         }
       },
@@ -1374,7 +1374,7 @@ export function createSanAndreasWorld(
         lastMode = standingRagdoll.mode;
         ragDummyObj.updateHealthBar();
       },
-      applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart) => {
+      applyHitImpulse: (impWorldX, impWorldZ, strength, isHigh, impWorldY = 0, strikeType, hitBodyPart, isAirborneStrike = false) => {
         const prevMode = standingRagdoll.mode;
         standingRagdoll.applyStandingImpulse(
           impWorldX,
@@ -1383,7 +1383,8 @@ export function createSanAndreasWorld(
           strength,
           isHigh,
           strikeType,
-          hitBodyPart
+          hitBodyPart,
+          isAirborneStrike
         );
         if ((prevMode === 'ACTIVE_STAND' || prevMode === 'GET_UP') && standingRagdoll.mode === 'LIMP') {
           knockdowns += 1;

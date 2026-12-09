@@ -840,46 +840,22 @@ export class LocomotionController {
           ctx.onWasted
         );
         const entryHorizSpeed = Math.hypot(state.vel.x, state.vel.z);
-        const midAirKickLanding =
-          combat.punchTimer > 0 &&
-          isLegStrikeType(combat.punchType) &&
-          combat.getPunchProgress() < 0.88;
-        const airKickLossFall =
-          state.airKickThrownThisJump &&
-          (midAirKickLanding
-            ? prevVelY <= -1.9 || entryHorizSpeed >= 1.45
-            : state.airKickWasRoundhouse
-            ? prevVelY <= -4.4 || entryHorizSpeed >= 2.4
-            : prevVelY <= -6.4 || (prevVelY <= -4.2 && entryHorizSpeed >= 3.0));
 
-        // Floor-only body impact: high-altitude drops, fatal falls, or off-balance air-kick landings slam into multi-body ragdoll
-        if (state.wasted || prevVelY <= -13.4 || airKickLossFall) {
+        // Floor-only body impact: high-altitude or fatal falls slam into multi-body ragdoll
+        if (state.wasted || prevVelY <= -13.4) {
           state.rollJumpQueued = false;
-          state.airKickThrownThisJump = false;
-          state.airKickWasRoundhouse = false;
-          const impactSpeed = Math.max(
-            airKickLossFall ? 4.8 : 6.0,
-            Math.abs(prevVelY),
-            airKickLossFall ? entryHorizSpeed : 0
-          );
-          const fwdX = Math.sin(state.currentRotation);
-          const fwdZ = Math.cos(state.currentRotation);
-          const fallVelX = airKickLossFall
-            ? state.vel.x * 0.88 + fwdX * 0.75
-            : state.vel.x * 0.65;
-          const fallVelY = airKickLossFall
-            ? Math.max(-2.6, prevVelY * 0.25)
-            : Math.max(-3.2, prevVelY * 0.22);
-          const fallVelZ = airKickLossFall
-            ? state.vel.z * 0.88 + fwdZ * 0.75
-            : state.vel.z * 0.65;
+          state.airKickBoostUsed = false;
+          const impactSpeed = Math.max(6.0, Math.abs(prevVelY));
+          const fallVelX = state.vel.x * 0.65;
+          const fallVelY = Math.max(-3.2, prevVelY * 0.22);
+          const fallVelZ = state.vel.z * 0.65;
           state.pos.y = floor.y;
           state.vel.y = 0;
-          state.vel.x *= airKickLossFall ? 0.62 : 0.45;
-          state.vel.z *= airKickLossFall ? 0.62 : 0.45;
+          state.vel.x *= 0.45;
+          state.vel.z *= 0.45;
           const moveLen = Math.hypot(state.vel.x, state.vel.z);
-          const dirX = moveLen > 0.15 ? state.vel.x / moveLen : fwdX;
-          const dirZ = moveLen > 0.15 ? state.vel.z / moveLen : fwdZ;
+          const dirX = moveLen > 0.15 ? state.vel.x / moveLen : Math.sin(state.currentRotation);
+          const dirZ = moveLen > 0.15 ? state.vel.z / moveLen : Math.cos(state.currentRotation);
           this.ragdollBridge.startFallRagdoll(
             state,
             ragdollEngine,
@@ -893,7 +869,7 @@ export class LocomotionController {
             true,
             false,
             false,
-            airKickLossFall && midAirKickLanding ? 'LOW_TRIP' : 'STANDARD',
+            'STANDARD',
             1.0,
             undefined,
             combat
@@ -914,11 +890,10 @@ export class LocomotionController {
         }
 
         const shouldAutoParkourRoll =
-          !state.airKickThrownThisJump &&
-          (state.rollJumpQueued ||
-            (prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
-            prevVelY < -8.6 ||
-            (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward));
+          state.rollJumpQueued ||
+          (prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
+          prevVelY < -8.6 ||
+          (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward);
 
         if (shouldAutoParkourRoll) {
           const rx =
@@ -935,17 +910,11 @@ export class LocomotionController {
             ctx.settings,
             ctx
           );
-        } else if (state.airKickThrownThisJump) {
-          state.landingImpact = Math.max(state.landingImpact, 1.08);
-          state.landingImpactSide = state.airKickSide;
-          state.vel.x *= 0.52;
-          state.vel.z *= 0.52;
         } else if (prevVelY < -5.6) {
           state.vel.x *= 0.62;
           state.vel.z *= 0.62;
         }
-        state.airKickThrownThisJump = false;
-        state.airKickWasRoundhouse = false;
+        state.airKickBoostUsed = false;
         state.rollJumpQueued = false;
         state.jumpedIntoAir = false;
         state.airborneTime = 0;

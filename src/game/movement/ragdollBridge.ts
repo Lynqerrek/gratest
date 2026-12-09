@@ -32,8 +32,7 @@ export class RagdollBridgeController {
     state.crouchChordTimer = 0;
     state.crouchPreToggleWanted = false;
     state.sprintRollQueued = false;
-    state.airKickThrownThisJump = false;
-    state.airKickWasRoundhouse = false;
+    state.airKickBoostUsed = false;
     state.landHardTimer = 0;
     state.landRollSpeed = 0;
     state.landRollKind = null;

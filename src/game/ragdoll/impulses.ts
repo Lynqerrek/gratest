@@ -37,7 +37,8 @@ function addStandDeficit(
   strength: number,
   part?: HitBodyPart,
   strikeType?: PunchStrikeType,
-  allowHeavyShoveBoost = false
+  allowHeavyShoveBoost = false,
+  isAirborneStrike = false
 ): void {
   if (part === 'L_ARM' || part === 'R_ARM') return;
   const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
@@ -47,7 +48,7 @@ function addStandDeficit(
     strikeType === 'LEFT_FRONT_PUSH_KICK' ||
     strikeType === 'ROUNDHOUSE_KICK' ||
     strikeType === 'LEFT_ROUNDHOUSE_KICK';
-  const deficitAdd = !strikeType
+  const baseDeficitAdd = !strikeType
     ? allowHeavyShoveBoost && strength >= 5.55
       ? 1.05
       : allowHeavyShoveBoost && strength >= 5.1
@@ -60,16 +61,29 @@ function addStandDeficit(
     : isPowerKick || isOverhand
     ? 0.52
     : 0.38;
+  const deficitAdd =
+    isAirborneStrike && strikeType ? baseDeficitAdd * 1.65 + 0.36 : baseDeficitAdd;
   ctx.standBalanceDeficit = Math.min(1.5, ctx.standBalanceDeficit + deficitAdd);
 }
 
-function getDropFlags(deficit: number, strength: number, part?: HitBodyPart) {
+function getDropFlags(
+  deficit: number,
+  strength: number,
+  part?: HitBodyPart,
+  isAirborneStrike = false
+) {
   if (part === 'L_ARM' || part === 'R_ARM') {
     return { legSweepDrop: false, heavyHeadDrop: false, slamDrop: false };
   }
-  const legSweepDrop = (part === 'L_LEG' || part === 'R_LEG') && deficit >= 0.78 && strength >= 5.6;
-  const heavyHeadDrop = part === 'HEAD' && deficit >= 0.86 && strength >= 6.0;
-  const slamDrop = deficit >= 0.98;
+  const legSweepDrop =
+    (part === 'L_LEG' || part === 'R_LEG') &&
+    deficit >= (isAirborneStrike ? 0.62 : 0.78) &&
+    strength >= (isAirborneStrike ? 5.0 : 5.6);
+  const heavyHeadDrop =
+    part === 'HEAD' &&
+    deficit >= (isAirborneStrike ? 0.68 : 0.86) &&
+    strength >= (isAirborneStrike ? 5.4 : 6.0);
+  const slamDrop = deficit >= (isAirborneStrike ? 0.78 : 0.98);
   return { legSweepDrop, heavyHeadDrop, slamDrop };
 }
 
@@ -149,7 +163,8 @@ export function tryInterruptGetUp(
   impWorldZ: number,
   strength = 2.0,
   hitBodyPart?: HitBodyPart,
-  strikeType?: PunchStrikeType
+  strikeType?: PunchStrikeType,
+  isAirborneStrike = false
 ): boolean {
   if (ctx.mode !== 'GET_UP') return false;
   if (hitBodyPart === 'L_ARM' || hitBodyPart === 'R_ARM') {
@@ -157,10 +172,15 @@ export function tryInterruptGetUp(
     return false;
   }
 
-  addStandDeficit(ctx, strength, hitBodyPart, strikeType, false);
+  addStandDeficit(ctx, strength, hitBodyPart, strikeType, false, isAirborneStrike);
   let standingProb = 0;
   if (strikeType) {
-    const { legSweepDrop, heavyHeadDrop, slamDrop } = getDropFlags(ctx.standBalanceDeficit, strength, hitBodyPart);
+    const { legSweepDrop, heavyHeadDrop, slamDrop } = getDropFlags(
+      ctx.standBalanceDeficit,
+      strength,
+      hitBodyPart,
+      isAirborneStrike
+    );
     const isOverhand = strikeType === 'RIGHT_OVERHAND' || strikeType === 'LEFT_OVERHAND';
     const isLowKick = strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
     const isPowerKick =
@@ -169,6 +189,7 @@ export function tryInterruptGetUp(
       strikeType === 'ROUNDHOUSE_KICK' ||
       strikeType === 'LEFT_ROUNDHOUSE_KICK';
     if (legSweepDrop || heavyHeadDrop || slamDrop) standingProb = 1.0;
+    else if (isAirborneStrike) standingProb = isPowerKick ? 0.82 : 0.65;
     else if (strikeType === 'JAB') standingProb = ctx.standBalanceDeficit > 0.55 ? 0.1 : 0.0;
     else if (isLowKick || hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG') {
       standingProb = ctx.standBalanceDeficit > 0.5 ? 0.32 : 0.14;
@@ -755,7 +776,8 @@ export function applyStandingImpulse(
   strength: number,
   isHigh: boolean,
   strikeType?: PunchStrikeType,
-  hitBodyPart?: HitBodyPart
+  hitBodyPart?: HitBodyPart,
+  isAirborneStrike = false
 ): void {
   if (ctx.mode === 'CALM') return;
 
@@ -922,8 +944,13 @@ export function applyStandingImpulse(
     }
 
     if (part !== 'L_ARM' && part !== 'R_ARM') {
-      addStandDeficit(ctx, strength, part, strikeType, true);
-      const { legSweepDrop, heavyHeadDrop, slamDrop } = getDropFlags(ctx.standBalanceDeficit, strength, part);
+      addStandDeficit(ctx, strength, part, strikeType, true, isAirborneStrike);
+      const { legSweepDrop, heavyHeadDrop, slamDrop } = getDropFlags(
+        ctx.standBalanceDeficit,
+        strength,
+        part,
+        isAirborneStrike
+      );
       if (legSweepDrop || heavyHeadDrop || slamDrop) {
         ctx.bodies[SEG.PELVIS].vel.y += legSweepDrop ? -0.45 : 0.2;
         ctx.bodies[SEG.L_THIGH].angVel.x += -tipAxisX * 2.2 * pwr;
@@ -956,7 +983,8 @@ export function applyStandingImpulse(
           impWorldZ,
           strength,
           hitBodyPart,
-          strikeType
+          strikeType,
+          isAirborneStrike
         );
         if (!interrupted) {
           ctx.limpSettleTimer = 0;

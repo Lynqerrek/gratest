@@ -92,9 +92,7 @@ export class MovementEngine implements MovementRuntimeState {
   public visualStepOffsetY = 0;
   public airborneTime = 0;
   public jumpedIntoAir = false;
-  public airKickThrownThisJump = false;
-  public airKickWasRoundhouse = false;
-  public airKickSide: 1 | -1 = -1;
+  public airKickBoostUsed = false;
   public prevRotation = -Math.PI / 2;
   public lastYawRate = 0;
   public lastResolvedSpeed = 0;
@@ -226,9 +224,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.visualStepOffsetY = 0;
     this.airborneTime = 0;
     this.jumpedIntoAir = false;
-    this.airKickThrownThisJump = false;
-    this.airKickWasRoundhouse = false;
-    this.airKickSide = -1;
+    this.airKickBoostUsed = false;
     this.prevRotation = -Math.PI / 2;
     this.lastYawRate = 0;
     this.ragdollEngine.resetPlayerState(playerRagdoll);
@@ -695,19 +691,8 @@ export class MovementEngine implements MovementRuntimeState {
     this.combat.step(combatCtx, dt);
 
     if (!this.grounded && this.combat.punchTimer > 0 && isLegStrikeType(this.combat.punchType)) {
-      const isRound =
-        this.combat.punchType === 'ROUNDHOUSE_KICK' ||
-        this.combat.punchType === 'LEFT_ROUNDHOUSE_KICK';
-      const isLeftKick =
-        this.combat.punchType === 'LEFT_ROUNDHOUSE_KICK' ||
-        this.combat.punchType === 'LEFT_CLINCH_KNEE' ||
-        this.combat.punchType === 'LEFT_FRONT_PUSH_KICK' ||
-        this.combat.punchType === 'LEFT_LOW_LEG_KICK' ||
-        this.combat.punchType === 'LEFT_STOMP';
-      if (isRound) this.airKickWasRoundhouse = true;
-      this.airKickSide = isLeftKick ? 1 : -1;
-      if (!this.airKickThrownThisJump) {
-        this.airKickThrownThisJump = true;
+      if (!this.airKickBoostUsed) {
+        this.airKickBoostUsed = true;
         if (this.vel.y > -3.2 && this.vel.y < 3.8) {
           this.vel.y = Math.min(4.2, this.vel.y + 1.05);
         }
@@ -971,10 +956,10 @@ export class MovementEngine implements MovementRuntimeState {
         ? dir.desiredDirZ
         : this.landRollDirZ
       : desiredDirZ;
-    const airKickUnbalanced =
+    const airKickActive =
       !this.grounded &&
-      (this.airKickThrownThisJump ||
-        (this.combat.punchTimer > 0 && isLegStrikeType(this.combat.punchType)));
+      this.combat.punchTimer > 0 &&
+      isLegStrikeType(this.combat.punchType);
 
     this.physics.integrateHorizontalVelocity(
       this.vel,
@@ -1014,7 +999,7 @@ export class MovementEngine implements MovementRuntimeState {
         jumpedIntoAir: this.jumpedIntoAir,
         airborneTime: this.airborneTime,
         climbRejectedForRagdoll,
-        airKickUnbalanced,
+        airKickActive,
       },
       dt
     );

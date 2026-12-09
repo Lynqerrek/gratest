@@ -172,7 +172,7 @@ export interface CharacterSweepParams {
   jumpedIntoAir?: boolean;
   airborneTime?: number;
   climbRejectedForRagdoll?: boolean;
-  airKickUnbalanced?: boolean;
+  airKickActive?: boolean;
 }
 
 export interface CharacterSweepResult {

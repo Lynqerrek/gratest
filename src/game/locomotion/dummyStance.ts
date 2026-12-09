@@ -384,7 +384,8 @@ export class HumanDummyBoxingStance {
     isHigh: boolean,
     _impWorldY = 0,
     strikeType?: PunchStrikeType,
-    hitBodyPart?: HitBodyPart
+    hitBodyPart?: HitBodyPart,
+    isAirborneStrike = false
   ): boolean {
     const rawHoriz = Math.hypot(impWorldX, impWorldZ);
     const horizLen = rawHoriz || 1;
@@ -528,13 +529,14 @@ export class HumanDummyBoxingStance {
         ? 5.6
         : 5.2) *
       rockPower *
-      (1 + this.comboHeat * 0.22);
+      (1 + this.comboHeat * 0.22) *
+      (isAirborneStrike ? 1.32 : 1.0);
     this.tiltFwdVel += hitAlongFwd * rockGain;
     this.tiltLeftVel += hitAlongLeft * rockGain;
     // Prevent a single fresh strike from spiking rotational velocity into an instant one-hit topple
     if (this.balanceLoss < 0.48) {
       const tiltVelMag = Math.hypot(this.tiltFwdVel, this.tiltLeftVel);
-      const maxFreshVel = 5.4;
+      const maxFreshVel = isAirborneStrike ? 7.8 : 5.4;
       if (tiltVelMag > maxFreshVel) {
         const s = maxFreshVel / tiltVelMag;
         this.tiltFwdVel *= s;
@@ -562,7 +564,8 @@ export class HumanDummyBoxingStance {
         ? 0.22
         : 0.26) *
       THREE.MathUtils.clamp(0.85 + (power - 0.85) * 0.45, 0.85, 1.32) *
-      (1 + this.comboHeat * 0.12);
+      (1 + this.comboHeat * 0.12) *
+      (isAirborneStrike ? 1.32 : 1.0);
     const backStepImpulse = backStepDist * 9.5;
     this.backStepVelX += wx * backStepImpulse;
     this.backStepVelZ += wz * backStepImpulse;
@@ -750,7 +753,7 @@ export class HumanDummyBoxingStance {
 
     // GTA 5 balance deficit: single punches rock/stagger; 2-3 punches or heavy kicks break balance (arm-only hits whip without dropping)
     const isArmOnlyHit = part === 'L_ARM' || part === 'R_ARM';
-    const balanceHitAdd = isArmOnlyHit
+    const baseBalanceHitAdd = isArmOnlyHit
       ? 0
       : isLowLegKick || part === 'L_LEG' || part === 'R_LEG'
       ? 0.36 * power
@@ -763,6 +766,10 @@ export class HumanDummyBoxingStance {
       : isJab
       ? 0.10 * power
       : 0.18 * power;
+    const balanceHitAdd =
+      isArmOnlyHit || !isAirborneStrike
+        ? baseBalanceHitAdd
+        : baseBalanceHitAdd * 1.45 + 0.44 * power;
     if (balanceHitAdd > 0) {
       this.balanceLoss = THREE.MathUtils.clamp(this.balanceLoss + balanceHitAdd, 0, 1.45);
       if (this.balanceLoss > 0.45) {
@@ -774,10 +781,18 @@ export class HumanDummyBoxingStance {
       return false;
     }
 
-    // Never drop on a single light/fresh hit, but combos, heavy kicks, and over-rotation reliably topple
+    // Never drop on a single light/fresh hit, but combos, airborne kicks, heavy kicks, and over-rotation reliably topple
     let punchTripProb = 0;
     const yawAbs = Math.abs(this.yawOffset);
-    if (this.balanceLoss > 0.46 || tiltAbs > 0.42 || yawAbs > 0.65) {
+    if (isAirborneStrike) {
+      if (this.balanceLoss >= 1.02) {
+        punchTripProb = 1.0;
+      } else if (this.balanceLoss >= 0.78 || tiltAbs > 0.36 || yawAbs > 0.55) {
+        punchTripProb = isRoundhouseKick ? 0.72 : 0.60;
+      } else {
+        punchTripProb = isRoundhouseKick ? 0.44 : 0.34;
+      }
+    } else if (this.balanceLoss > 0.46 || tiltAbs > 0.42 || yawAbs > 0.65) {
       if (isLowLegKick || part === 'L_LEG' || part === 'R_LEG') {
         punchTripProb = tiltAbs > 0.42 || this.balanceLoss > 0.72 || yawAbs > 0.65 ? 0.36 : 0.16;
       } else if (isRoundhouseKick || isFrontPushKick) {
