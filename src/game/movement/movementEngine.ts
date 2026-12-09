@@ -397,12 +397,8 @@ export class MovementEngine implements MovementRuntimeState {
       } else {
         this.crouchPreToggleWanted = this.crouchWanted;
         this.crouchChordTimer = 0.13;
-        const isActivelySprinting = this.state === 'SPRINT' || this.state === 'TAP_SPRINT';
-        if (isActivelySprinting && this.landHardTimer <= 0 && !this.crouching) {
-          this.sprintRollQueued = true;
-        } else if (this.crouchWanted || !isActivelySprinting) {
-          this.crouchWanted = !this.crouchWanted;
-        }
+        this.sprintRollQueued = false;
+        this.crouchWanted = !this.crouchWanted;
       }
     }
 
@@ -747,42 +743,7 @@ export class MovementEngine implements MovementRuntimeState {
       dt,
     });
 
-    if (this.sprintRollQueued) {
-      this.sprintRollQueued = false;
-      // Defer sprint-roll only if Jump is also queued in the exact same frame so Jump+C chords dive cleanly
-      const chordDivePending =
-        this.jumpQueued &&
-        !this.combat.attackModeActive &&
-        (ctx.settings.infiniteStamina || this.exhaustedTimer <= 0) &&
-        this.physics.hasOverheadClearance(
-          this.pos.x,
-          this.pos.y,
-          this.pos.z,
-          PHYSICS_CONSTANTS.STAND_HEIGHT
-        );
-      if (
-        !chordDivePending &&
-        this.grounded &&
-        this.landHardTimer <= 0 &&
-        !this.crouching &&
-        !this.jumpLaunchPending &&
-        (ctx.settings.infiniteStamina || this.exhaustedTimer <= 0)
-      ) {
-        const curSpd = Math.hypot(this.vel.x, this.vel.z);
-        const rx = dir.hasMoveInput ? desiredDirX : Math.sin(this.currentRotation);
-        const rz = dir.hasMoveInput ? desiredDirZ : Math.cos(this.currentRotation);
-        this.locomotion.triggerParkourRoll(
-          this,
-          rx,
-          rz,
-          Math.max(5.1, curSpd),
-          -7.4,
-          this.pos.y,
-          ctx.settings,
-          ctx
-        );
-      }
-    }
+    this.sprintRollQueued = false;
 
     // 6. Space-to-Mount Ladder / Jump / Climb / Combat Roll Trigger
     if (this.spaceMountQueued && this.landHardTimer <= 0 && !this.combat.attackModeActive) {
@@ -935,7 +896,7 @@ export class MovementEngine implements MovementRuntimeState {
       : 0;
     const isCombatRoll = rollActive && this.landRollKind !== null && this.landRollKind !== 'PARKOUR';
     const steerRollExit =
-      rollActive && !isCombatRoll && rollProg >= 0.65 && dir.hasMoveInput && !dir.movingBackward;
+      rollActive && !isCombatRoll && rollProg >= 0.78 && dir.hasMoveInput && !dir.movingBackward;
     const moveDirX = rollActive
       ? steerRollExit
         ? dir.desiredDirX
@@ -1031,13 +992,19 @@ export class MovementEngine implements MovementRuntimeState {
       return;
     }
 
-    // Cancel dive pose immediately if a crate/wall stopped horizontal dive momentum at/near launch
+    // Cancel dive pose immediately if a crate/wall/stair riser stopped horizontal dive momentum
     if (this.rollJumpQueued && !sweep.supported) {
       const airHorizVel = Math.hypot(this.vel.x, this.vel.z);
+      const diveForwardVel =
+        this.vel.x * Math.sin(this.currentRotation) + this.vel.z * Math.cos(this.currentRotation);
       const airDisplacedHoriz =
         Math.hypot(this.pos.x - sweep.preStepX, this.pos.z - sweep.preStepZ) /
         Math.max(0.004, dt);
-      if (airHorizVel < 1.35 || (this.airborneTime < 0.22 && airDisplacedHoriz < 1.35)) {
+      if (
+        airHorizVel < 1.35 ||
+        diveForwardVel < 2.0 ||
+        (this.airborneTime < 0.22 && airDisplacedHoriz < 1.35)
+      ) {
         this.rollJumpQueued = false;
         this.jumpDiveChordQueued = false;
       }

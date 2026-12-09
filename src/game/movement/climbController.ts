@@ -60,11 +60,27 @@ export class ClimbController {
     const probeX = state.pos.x + fwdX * probeDist;
     const probeZ = state.pos.z + fwdZ * probeDist;
 
+    let playerOnStairs = false;
+    for (const s of physics.world.colliders) {
+      if (!s.isStairStep) continue;
+      if (
+        state.pos.x >= s.minX - 0.30 &&
+        state.pos.x <= s.maxX + 0.30 &&
+        state.pos.z >= s.minZ - 0.30 &&
+        state.pos.z <= s.maxZ + 0.30 &&
+        s.maxY >= state.pos.y - (fromAir ? 1.25 : 0.40) &&
+        s.maxY <= state.pos.y + 0.45
+      ) {
+        playerOnStairs = true;
+        break;
+      }
+    }
+
     let best: WorldBoxCollider | null = null;
     let bestTop = -Infinity;
 
     for (const box of physics.world.colliders) {
-      if (!box.climbable) continue;
+      if (!box.climbable || box.isStairStep) continue;
       // Overhead clothesline beams / lintels must bonk instead of magnet-climbing
       if (box.minY >= state.pos.y + 0.84 && box.maxY - box.minY <= 0.78) {
         continue;
@@ -78,6 +94,26 @@ export class ClimbController {
         state.pos.z <= box.maxZ + (SUPPORT_RADIUS + 0.08);
       const relTop = box.maxY - state.pos.y;
       if (alreadyOnBoxXZ && relTop < 0.25) continue;
+
+      // Never trigger a step-up climb onto a staircase's top landing when coming up the stairs
+      if (playerOnStairs && relTop <= 1.25) {
+        let isStairLanding = false;
+        for (const s of physics.world.colliders) {
+          if (!s.isStairStep) continue;
+          if (
+            s.maxY <= box.maxY + 0.05 &&
+            s.maxY >= box.maxY - 0.85 &&
+            s.maxX >= box.minX - 0.20 &&
+            s.minX <= box.maxX + 0.20 &&
+            s.maxZ >= box.minZ - 0.20 &&
+            s.minZ <= box.maxZ + 0.20
+          ) {
+            isStairLanding = true;
+            break;
+          }
+        }
+        if (isStairLanding) continue;
+      }
 
       if (
         probeX >= box.minX - 0.12 &&
@@ -328,7 +364,7 @@ export class ClimbController {
         dropH <= 2.4 &&
         physics.hasOverheadClearance(landX, farFloor.y, landZ, STAND_HEIGHT)
       ) {
-        const isLowVault = relTop <= 0.95;
+        const isLowVault = relTop <= 0.92;
         const hangPos = new THREE.Vector3(
           THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.22, 0.55),
           Math.max(
@@ -366,16 +402,16 @@ export class ClimbController {
       }
     }
 
-    // Allow generous stair-style step-ups up to 1.48m (grounded) / 1.38m (from air)
-    const mode: ClimbMode = relTop > (fromAir ? 1.38 : 1.48) ? 'TALL' : 'LOW';
+    // Only allow leg step-up (LOW) up to realistic hip height; chest-high ledges use two-handed TALL climb
+    const mode: ClimbMode = relTop > (fromAir ? 0.85 : 0.95) ? 'TALL' : 'LOW';
     const baseDuration =
       mode === 'TALL'
         ? fromAir
-          ? THREE.MathUtils.clamp(0.88 + relTop * 0.34, 0.98, 1.52)
-          : 1.52
+          ? THREE.MathUtils.clamp(0.84 + relTop * 0.34, 0.94, 1.50)
+          : THREE.MathUtils.clamp(1.06 + relTop * 0.28, 1.18, 1.52)
         : fromAir
-        ? THREE.MathUtils.clamp(0.56 + Math.max(0, relTop) * 0.32, 0.62, 1.02)
-        : THREE.MathUtils.clamp(0.58 + relTop * 0.38, 0.68, 1.16);
+        ? THREE.MathUtils.clamp(0.54 + Math.max(0, relTop) * 0.30, 0.58, 0.88)
+        : THREE.MathUtils.clamp(0.54 + relTop * 0.34, 0.62, 0.92);
 
     const [endX, endZ] = clampToBoxEdge(edgeX + inX * 0.38, edgeZ + inZ * 0.38, 0.16);
 

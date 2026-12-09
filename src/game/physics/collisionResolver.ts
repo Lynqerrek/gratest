@@ -111,8 +111,15 @@ export class CollisionResolver {
         if (box.maxY <= pos.y + stepAllowance || box.minY >= pos.y + height) {
           continue;
         }
-        if (box.isStairStep && pos.y + Math.max(stepAllowance, 0.28) >= box.maxY && vel.y >= -2.5) {
-          continue;
+        if (box.isStairStep && box.maxY <= pos.y + 0.20 && vel.y >= -2.5) {
+          if (
+            this.queries.circleOverlapsBox(pos.x, pos.z, radius, box) &&
+            this.queries.hasOverheadClearance(world, pos.x, box.maxY, pos.z, height)
+          ) {
+            pos.y = box.maxY;
+            if (vel.y < 0) vel.y = 0;
+            continue;
+          }
         }
 
         const closestX = THREE.MathUtils.clamp(pos.x, box.minX, box.maxX);
@@ -212,6 +219,15 @@ export class CollisionResolver {
               vel.z -= (1 + bounceFactor) * dot * nz;
             }
           } else {
+            if (
+              box.isStairStep &&
+              box.maxY - pos.y <= 0.34 &&
+              this.queries.hasOverheadClearance(world, pos.x, box.maxY, pos.z, height)
+            ) {
+              pos.y = box.maxY;
+              if (vel.y < 0) vel.y = 0;
+              continue;
+            }
             // Center entered collider: always push back toward pre-step approach side, never through thin walls/railings
             const preVx = vel.x;
             const preVz = vel.z;

@@ -215,7 +215,13 @@ export class CharacterBodyStepper {
       const preHorizVelY = vel.y;
       let snappedInSubstep = false;
       floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, Math.max(preY, pos.y), stepAllowance);
-      if ((wasGrounded || vel.y <= 0) && pos.y <= floor.y + (wasGrounded ? 0.08 : 0.0)) {
+      if (pos.y < floor.y) {
+        pos.y = floor.y;
+        if (wasGrounded || vel.y <= 0) {
+          vel.y = 0;
+          snappedInSubstep = true;
+        }
+      } else if ((wasGrounded || vel.y <= 0) && pos.y <= floor.y + (wasGrounded ? 0.08 : 0.0)) {
         pos.y = floor.y;
         vel.y = 0;
         snappedInSubstep = true;

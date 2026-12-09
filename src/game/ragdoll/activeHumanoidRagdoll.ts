@@ -46,6 +46,7 @@ import {
   CylinderObstaclePush,
   PlayerPushAirBangContact,
   resolveCylinderObstacle as resolveCylinderObstacleFn,
+  resolveHorizontalStandClearance,
   resolveStandingPlayerPush as resolveStandingPlayerPushFn,
   sampleBodySupportHeight as sampleBodySupportHeightFn,
   sampleLocalGround,
@@ -718,14 +719,109 @@ export class ActiveHumanoidRagdoll {
       }
     }
 
-    if (maxImpact > 2.4) {
-      if (hitTargetA && ctxA.mode === 'GET_UP' && ctxA.getUpBumpCooldown <= 0) {
-        ctxA.getUpBumpCooldown = 0.25;
-        tryInterruptGetUpFn(ctxA, -impDirX, -impDirY, -impDirZ, maxImpact);
+    if (hadContact) {
+      const aGetUp = ctxA.mode === 'GET_UP';
+      const bGetUp = ctxB.mode === 'GET_UP';
+      if ((aGetUp || bGetUp) && Math.abs(comAy - comBy) < 1.45) {
+        const pelA = ctxA.bodies[SEG.PELVIS].pos;
+        const pelB = ctxB.bodies[SEG.PELVIS].pos;
+        let hdx = (bGetUp ? ctxB.getUpAnchorX : pelB.x) - (aGetUp ? ctxA.getUpAnchorX : pelA.x);
+        let hdz = (bGetUp ? ctxB.getUpAnchorZ : pelB.z) - (aGetUp ? ctxA.getUpAnchorZ : pelA.z);
+        let hDist = Math.hypot(hdx, hdz);
+        if (hDist < 0.02) {
+          hdx = pelB.x - pelA.x;
+          hdz = pelB.z - pelA.z;
+          hDist = Math.hypot(hdx, hdz);
+        }
+        const minGetUpSep = 0.72;
+        if (hDist < minGetUpSep) {
+          const hnx = hDist > 1e-4 ? hdx / hDist : Math.sin(ctxA.currentYaw + 0.65);
+          const hnz = hDist > 1e-4 ? hdz / hDist : Math.cos(ctxA.currentYaw + 0.65);
+          const pushStep = Math.min(0.036, (minGetUpSep - hDist) * 0.32);
+          if (aGetUp && bGetUp) {
+            const [ax, az] = resolveHorizontalStandClearance(
+              ctxA,
+              ctxA.getUpAnchorX - hnx * pushStep * 0.5,
+              ctxA.getUpAnchorZ - hnz * pushStep * 0.5,
+              ctxA.getUpFloorY,
+              0.34,
+              ctxA.returnToActiveStand ? 1.82 : 0.95
+            );
+            ctxA.getUpAnchorX = ax;
+            ctxA.getUpAnchorZ = az;
+
+            const [bx, bz] = resolveHorizontalStandClearance(
+              ctxB,
+              ctxB.getUpAnchorX + hnx * pushStep * 0.5,
+              ctxB.getUpAnchorZ + hnz * pushStep * 0.5,
+              ctxB.getUpFloorY,
+              0.34,
+              ctxB.returnToActiveStand ? 1.82 : 0.95
+            );
+            ctxB.getUpAnchorX = bx;
+            ctxB.getUpAnchorZ = bz;
+          } else if (aGetUp) {
+            const [ax, az] = resolveHorizontalStandClearance(
+              ctxA,
+              ctxA.getUpAnchorX - hnx * pushStep * 0.78,
+              ctxA.getUpAnchorZ - hnz * pushStep * 0.78,
+              ctxA.getUpFloorY,
+              0.34,
+              ctxA.returnToActiveStand ? 1.82 : 0.95
+            );
+            ctxA.getUpAnchorX = ax;
+            ctxA.getUpAnchorZ = az;
+            if (ctxB.mode === 'LIMP') {
+              for (let k = 0; k < SEG_COUNT; k++) {
+                ctxB.bodies[k].pos.x += hnx * 0.012;
+                ctxB.bodies[k].pos.z += hnz * 0.012;
+              }
+            }
+          } else {
+            const [bx, bz] = resolveHorizontalStandClearance(
+              ctxB,
+              ctxB.getUpAnchorX + hnx * pushStep * 0.78,
+              ctxB.getUpAnchorZ + hnz * pushStep * 0.78,
+              ctxB.getUpFloorY,
+              0.34,
+              ctxB.returnToActiveStand ? 1.82 : 0.95
+            );
+            ctxB.getUpAnchorX = bx;
+            ctxB.getUpAnchorZ = bz;
+            if (ctxA.mode === 'LIMP') {
+              for (let k = 0; k < SEG_COUNT; k++) {
+                ctxA.bodies[k].pos.x -= hnx * 0.012;
+                ctxA.bodies[k].pos.z -= hnz * 0.012;
+              }
+            }
+          }
+        }
       }
-      if (hitTargetB && ctxB.mode === 'GET_UP' && ctxB.getUpBumpCooldown <= 0) {
-        ctxB.getUpBumpCooldown = 0.25;
-        tryInterruptGetUpFn(ctxB, impDirX, impDirY, impDirZ, maxImpact);
+    }
+
+    if (maxImpact > 2.4) {
+      const bothGettingUp = ctxA.mode === 'GET_UP' && ctxB.mode === 'GET_UP';
+      const comSpdA = ctxA._comVel.length();
+      const comSpdB = ctxB._comVel.length();
+      if (!bothGettingUp || maxImpact > 6.5) {
+        if (
+          hitTargetA &&
+          ctxA.mode === 'GET_UP' &&
+          ctxA.getUpBumpCooldown <= 0 &&
+          (ctxB.mode === 'ACTIVE_STAND' || comSpdB >= 1.8 || maxImpact > 4.6)
+        ) {
+          ctxA.getUpBumpCooldown = 0.25;
+          tryInterruptGetUpFn(ctxA, -impDirX, -impDirY, -impDirZ, maxImpact);
+        }
+        if (
+          hitTargetB &&
+          ctxB.mode === 'GET_UP' &&
+          ctxB.getUpBumpCooldown <= 0 &&
+          (ctxA.mode === 'ACTIVE_STAND' || comSpdA >= 1.8 || maxImpact > 4.6)
+        ) {
+          ctxB.getUpBumpCooldown = 0.25;
+          tryInterruptGetUpFn(ctxB, impDirX, impDirY, impDirZ, maxImpact);
+        }
       }
     }
 

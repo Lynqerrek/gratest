@@ -307,7 +307,10 @@ export class WorldQuerySolver {
     if (surface === 'asphalt') maxFloor = 0.022;
 
     for (const box of world.colliders) {
-      if (this.circleOverlapsBox(x, z, PHYSICS_CONSTANTS.SUPPORT_RADIUS, box)) {
+      const checkRadius = box.isStairStep
+        ? PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.85
+        : PHYSICS_CONSTANTS.SUPPORT_RADIUS;
+      if (this.circleOverlapsBox(x, z, checkRadius, box)) {
         if (box.maxY <= currentY + stepAllowance + 0.02 && box.maxY > maxFloor) {
           maxFloor = box.maxY;
           surface = box.surface;
@@ -495,14 +498,14 @@ export class WorldQuerySolver {
     }
 
     const probeDists = [0.42, 0.64];
-    const probeHeights = [0.54, 1.05];
+    const probeHeights = [0.36, 0.54, 1.05];
     const pad = 0.2;
 
     for (let d = 0; d < probeDists.length; d++) {
       const px = pos.x + fwdX * probeDists[d];
       const pz = pos.z + fwdZ * probeDists[d];
       for (const box of world.colliders) {
-        if (box.isStairStep && box.maxY <= pos.y + PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED + 0.06) {
+        if (box.isStairStep && box.maxY <= pos.y + PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED + 0.04) {
           continue;
         }
         if (
@@ -512,6 +515,7 @@ export class WorldQuerySolver {
           pz <= box.maxZ + pad
         ) {
           for (let h = 0; h < probeHeights.length; h++) {
+            if (h === 0 && !box.isStairStep) continue;
             const py = pos.y + probeHeights[h];
             if (py >= box.minY && py <= box.maxY) {
               return true;

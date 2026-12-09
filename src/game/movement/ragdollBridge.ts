@@ -544,7 +544,7 @@ export class RagdollBridgeController {
           for (const dummy of physics.world.dummies) {
             if (dummy.health <= 0) continue;
             const dRag = dummy.getActiveRagdoll?.();
-            if (dRag && dRag.mode === 'LIMP') continue;
+            if (dRag && dRag.mode !== 'CALM') continue;
             const dx = state.pos.x - dummy.x;
             const dz = state.pos.z - dummy.z;
             const dist = Math.hypot(dx, dz);

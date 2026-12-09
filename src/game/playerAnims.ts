@@ -2024,9 +2024,9 @@ export function updatePlayerAnimation(
           footIkMode = 'CLIMB_TALL';
         }
       } else {
-        // High-reach stair-style step-up with planted lower foot, upper step plant, follow-up & athletic body sway
-        const needsHands = relTop > 0.95 && !fromAir ? true : relTop > 0.85 && fromAir;
-        const stepHeightRatio = THREE.MathUtils.clamp(relTop / 1.35, 0.26, 1.08);
+        // Realistic hip-height step-up with planted lower foot, upper step plant, follow-up & athletic body sway
+        const needsHands = relTop > 0.72;
+        const stepHeightRatio = THREE.MathUtils.clamp(relTop / 0.92, 0.28, 1.02);
         const hopTilt = fromAir ? 0.14 : 0.0;
         const yawTwist = mir * (0.21 + vary * 0.12);
         const rollSway = mir * (0.17 + stepHeightRatio * 0.08);
@@ -2208,34 +2208,41 @@ export function updatePlayerAnimation(
     }
 
     case 'LAND_HARD': {
-      // GTA V-style diagonal shoulder parkour roll & 8-way tactical combat roll
-      const totalDur = Math.max(0.42, landHardDuration);
+      // Realistic GTA V-style diagonal shoulder parkour roll & grounded tactical combat rolls
+      const totalDur = Math.max(0.46, landHardDuration);
       const p = THREE.MathUtils.clamp(anim.stateTime / totalDur, 0, 1);
       const kind: RollKind = landRollKind ?? 'PARKOUR';
 
-      const u = THREE.MathUtils.clamp(p / 0.88, 0, 1);
+      const u = THREE.MathUtils.clamp(p / 0.92, 0, 1);
       const sU = u * u * (3 - 2 * u);
       const startFrac =
         kind === 'PARKOUR' || kind === 'COMBAT_FWD'
           ? anim.landRollStartPitch / (Math.PI * 2)
           : 0;
-      const baseRollFrac =
+      const rollEase =
         kind === 'COMBAT_BACK'
-          ? THREE.MathUtils.clamp(THREE.MathUtils.lerp(Math.pow(u, 1.18), sU, 0.55), 0, 1)
-          : THREE.MathUtils.clamp(THREE.MathUtils.lerp(u, sU, 0.45) + 0.07 * Math.sin(Math.PI * u), 0, 1);
-      const rollFrac = THREE.MathUtils.lerp(startFrac, 1.0, baseRollFrac);
-      const tiltEnv = Math.sin(Math.pow(u, 0.9) * Math.PI);
+          ? THREE.MathUtils.clamp(THREE.MathUtils.lerp(Math.pow(u, 1.12), sU, 0.62), 0, 1)
+          : THREE.MathUtils.clamp(
+              THREE.MathUtils.lerp(u, sU, 0.58) + 0.045 * Math.sin(Math.PI * u),
+              0,
+              1
+            );
+      const rollFrac = THREE.MathUtils.lerp(startFrac, 1.0, rollEase);
+      const tiltEnv = Math.sin(THREE.MathUtils.clamp((p - 0.04) / 0.84, 0, 1) * Math.PI);
 
       if (kind === 'COMBAT_LEFT' || kind === 'COMBAT_RIGHT') {
         const sideSign = kind === 'COMBAT_LEFT' ? -1 : 1;
-        _rollTiltEuler.set(0.44 * tiltEnv, -sideSign * 0.16 * tiltEnv, 0, 'YXZ');
+        // Forward-curled shoulder-to-shoulder tactical side roll rather than a rigid cartwheel
+        _rollTiltEuler.set(0.58 * tiltEnv, -sideSign * 0.26 * tiltEnv, 0, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisZ, sideSign * rollFrac * Math.PI * 2);
       } else if (kind === 'COMBAT_BACK') {
-        _rollTiltEuler.set(0, -0.22 * tiltEnv, -0.28 * tiltEnv, 'YXZ');
+        // Over-the-right-shoulder breakfall roll (keeps neck clear)
+        _rollTiltEuler.set(0, -0.34 * tiltEnv, -0.44 * tiltEnv, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisX, -rollFrac * Math.PI * 2);
       } else {
-        const diagRoll = kind === 'PARKOUR' ? 0.28 : 0.24;
-        const diagYaw = kind === 'PARKOUR' ? 0.18 : 0.14;
+        // True diagonal parkour roll: right shoulder -> across mid-back -> left hip
+        const diagRoll = kind === 'PARKOUR' ? 0.54 : 0.46;
+        const diagYaw = kind === 'PARKOUR' ? 0.34 : 0.28;
         _rollTiltEuler.set(0, diagYaw * tiltEnv, diagRoll * tiltEnv, 'YXZ');
         _rollSpinQ.setFromAxisAngle(_rollAxisX, rollFrac * Math.PI * 2);
       }
@@ -2244,114 +2251,161 @@ export function updatePlayerAnimation(
       _rollFinalQ.multiplyQuaternions(_rollTiltQ, _rollSpinQ);
       _rollOutEuler.setFromQuaternion(_rollFinalQ, 'XYZ');
 
-      useDirectRagdollOrientation = true;
-      TARGET.rollPivotX = _rollOutEuler.x;
-      TARGET.rollPivotYRot = _rollOutEuler.y;
-      TARGET.rollPivotZ = _rollOutEuler.z;
+      useDirectRagdollOrientation = p < 0.90;
+      TARGET.rollPivotX = p < 0.90 ? _rollOutEuler.x : 0;
+      TARGET.rollPivotYRot = p < 0.90 ? _rollOutEuler.y : 0;
+      TARGET.rollPivotZ = p < 0.90 ? _rollOutEuler.z : 0;
 
-      const tuckHeightEnv =
-        THREE.MathUtils.smoothstep(p, 0.0, 0.22) * (1 - THREE.MathUtils.smoothstep(p, 0.54, 0.90));
-      const preTuck =
-        startFrac > 0.02
-          ? Math.min(0.32, startFrac * 1.35) * (1 - THREE.MathUtils.smoothstep(p, 0.0, 0.20))
-          : 0;
-      TARGET.rollPivotY = 0.94 - 0.48 * Math.pow(Math.max(tuckHeightEnv, preTuck), 0.85);
-      useDirectRagdollHeight = p < 0.94;
-
+      // Grounded vertical arc: compress smoothly into roll contact, stay low across back, uncoil up onto planted feet
+      const dropCompression = THREE.MathUtils.smoothstep(p, 0.0, 0.18);
+      const riseRecover = THREE.MathUtils.smoothstep(p, 0.56, 0.88);
       const fromDive = THREE.MathUtils.clamp(startFrac / 0.16, 0, 1);
-      const reach = Math.sin(THREE.MathUtils.clamp(p / 0.20, 0, 1) * Math.PI) * (1 - fromDive * 0.65);
+      const startDrop = fromDive * 0.18;
+      const rollLowY = kind === 'PARKOUR' ? 0.43 : 0.44;
+      const enterY = THREE.MathUtils.lerp(0.92 - startDrop, rollLowY, dropCompression);
+      const exitRiseY = THREE.MathUtils.lerp(rollLowY, 0.94, riseRecover);
+      TARGET.rollPivotY = p < 0.56 ? enterY : exitRiseY;
+      useDirectRagdollHeight = p < 0.88;
+
+      const reach =
+        Math.sin(THREE.MathUtils.clamp(p / 0.20, 0, 1) * Math.PI) * (1 - fromDive * 0.55);
       const tuck =
-        THREE.MathUtils.smoothstep(p, 0.02, 0.20) *
-        (1 - THREE.MathUtils.smoothstep(p, 0.56, 0.82));
-      const exitLunge =
-        THREE.MathUtils.smoothstep(p, 0.60, 0.80) *
+        THREE.MathUtils.smoothstep(p, 0.06, 0.24) *
+        (1 - THREE.MathUtils.smoothstep(p, 0.54, 0.78));
+      const plant =
+        THREE.MathUtils.smoothstep(p, 0.54, 0.76) *
         (1 - THREE.MathUtils.smoothstep(p, 0.88, 1.0));
-      const settle = THREE.MathUtils.smoothstep(p, 0.82, 1.0);
+      const settle = THREE.MathUtils.smoothstep(p, 0.80, 1.0);
 
       if (kind === 'COMBAT_LEFT' || kind === 'COMBAT_RIGHT') {
         const dirSign = kind === 'COMBAT_LEFT' ? 1 : -1;
         const isLeftLead = kind === 'COMBAT_LEFT';
-        TARGET.spinePitch = 0.72 * tuck + 0.22 * exitLunge + 0.04 * (1 - settle);
-        TARGET.spineYaw = dirSign * 0.22 * tuck;
-        TARGET.chestPitch = 0.54 * tuck + 0.10 * exitLunge;
-        TARGET.chestYaw = dirSign * 0.20 * tuck;
-        TARGET.chestRoll = -dirSign * 0.22 * tuck;
-        TARGET.headPitch = 0.66 * tuck - 0.10 * exitLunge;
-        TARGET.headYaw = -dirSign * 0.42 * tuck;
+        const kneeDrop = Math.sin(THREE.MathUtils.clamp(p / 0.24, 0, 1) * Math.PI);
+        const pushOff = THREE.MathUtils.smoothstep(p, 0.56, 0.80) * (1 - settle);
 
-        TARGET.lShoulderX = (isLeftLead ? -1.28 : -0.82) * tuck - 0.54 * exitLunge;
-        TARGET.lShoulderZ = latFlare + (isLeftLead ? -0.06 : 0.18) * tuck;
-        TARGET.lElbowX = -0.24 - (isLeftLead ? 1.48 : 1.76) * tuck - 0.72 * exitLunge;
-        TARGET.rShoulderX = (isLeftLead ? -0.82 : -1.28) * tuck - 0.54 * exitLunge;
-        TARGET.rShoulderZ = -latFlare + (isLeftLead ? -0.18 : 0.06) * tuck;
-        TARGET.rElbowX = -0.24 - (isLeftLead ? 1.76 : 1.48) * tuck - 0.72 * exitLunge;
+        TARGET.spinePitch = 0.24 * kneeDrop + 0.74 * tuck + 0.28 * plant + 0.08 * (1 - settle);
+        TARGET.spineYaw = dirSign * (0.28 * tuck - 0.12 * plant);
+        TARGET.chestPitch = 0.18 * kneeDrop + 0.56 * tuck + 0.14 * plant;
+        TARGET.chestYaw = dirSign * (0.26 * tuck - 0.18 * plant);
+        TARGET.chestRoll = -dirSign * (0.30 * tuck + 0.08 * plant);
+        TARGET.headPitch = 0.68 * tuck - 0.08 * plant;
+        TARGET.headYaw = -dirSign * (0.56 * tuck - 0.14 * plant);
 
-        TARGET.lHipX = -1.62 * tuck - (isLeftLead ? 0.68 : 0.42) * exitLunge;
-        TARGET.lHipZ = 0.10 * tuck + 0.05 * exitLunge;
-        TARGET.lKneeX = 0.06 + 2.16 * tuck + (isLeftLead ? 1.12 : 0.88) * exitLunge;
-        TARGET.lFootX = 0.24 * tuck - 0.16 * exitLunge;
+        // Lead arm wraps tight across ribs while trailing arm cushions & pushes off floor into guard
+        TARGET.lShoulderX = isLeftLead
+          ? -0.92 * kneeDrop - 1.24 * tuck - 0.68 * plant
+          : -0.62 * kneeDrop - 0.86 * tuck + 0.22 * pushOff - 0.74 * settle;
+        TARGET.lShoulderZ = latFlare + (isLeftLead ? -0.14 : 0.26) * tuck + 0.04 * settle;
+        TARGET.lElbowX = isLeftLead
+          ? -0.82 * kneeDrop - 1.72 * tuck - 1.18 * plant - 1.45 * settle
+          : -0.38 * kneeDrop - 1.54 * tuck - 0.44 * pushOff - 1.38 * settle;
 
-        TARGET.rHipX = -1.62 * tuck - (isLeftLead ? 0.42 : 0.68) * exitLunge;
-        TARGET.rHipZ = -0.10 * tuck - 0.05 * exitLunge;
-        TARGET.rKneeX = 0.06 + 2.16 * tuck + (isLeftLead ? 0.88 : 1.12) * exitLunge;
-        TARGET.rFootX = 0.24 * tuck + 0.12 * exitLunge;
+        TARGET.rShoulderX = !isLeftLead
+          ? -0.92 * kneeDrop - 1.24 * tuck - 0.68 * plant
+          : -0.62 * kneeDrop - 0.86 * tuck + 0.22 * pushOff - 0.74 * settle;
+        TARGET.rShoulderZ = -latFlare + (!isLeftLead ? 0.14 : -0.26) * tuck - 0.04 * settle;
+        TARGET.rElbowX = !isLeftLead
+          ? -0.82 * kneeDrop - 1.72 * tuck - 1.18 * plant - 1.45 * settle
+          : -0.38 * kneeDrop - 1.54 * tuck - 0.44 * pushOff - 1.38 * settle;
+
+        // Asymmetric knee tuck -> wide staggered combat stance plant
+        TARGET.lHipX = -0.58 * kneeDrop - (isLeftLead ? 1.78 : 1.52) * tuck - (isLeftLead ? 0.82 : 0.34) * plant;
+        TARGET.lHipZ = 0.08 + 0.12 * tuck + 0.08 * plant;
+        TARGET.lKneeX = 0.88 * kneeDrop + (isLeftLead ? 2.18 : 1.92) * tuck + (isLeftLead ? 1.26 : 0.68) * plant;
+        TARGET.lFootX = 0.22 * tuck - 0.18 * plant;
+
+        TARGET.rHipX = -0.58 * kneeDrop - (!isLeftLead ? 1.78 : 1.52) * tuck - (!isLeftLead ? 0.82 : 0.34) * plant;
+        TARGET.rHipZ = -0.08 - 0.12 * tuck - 0.08 * plant;
+        TARGET.rKneeX = 0.88 * kneeDrop + (!isLeftLead ? 2.18 : 1.92) * tuck + (!isLeftLead ? 1.26 : 0.68) * plant;
+        TARGET.rFootX = 0.22 * tuck + 0.14 * plant;
       } else if (kind === 'COMBAT_BACK') {
-        const sitDrop = Math.sin(THREE.MathUtils.clamp(p / 0.26, 0, 1) * Math.PI);
-        TARGET.spinePitch = 0.46 * sitDrop + 0.72 * tuck + 0.24 * exitLunge + 0.04 * (1 - settle);
-        TARGET.spineYaw = -0.14 * tuck;
-        TARGET.chestPitch = 0.34 * sitDrop + 0.54 * tuck + 0.12 * exitLunge;
-        TARGET.chestYaw = -0.12 * tuck;
-        TARGET.chestRoll = -0.10 * tuck;
-        TARGET.headPitch = 0.78 * tuck - 0.12 * exitLunge;
-        TARGET.headYaw = -0.32 * tuck;
+        const sitDrop = Math.sin(THREE.MathUtils.clamp(p / 0.24, 0, 1) * Math.PI);
+        const pushRise = THREE.MathUtils.smoothstep(p, 0.56, 0.84) * (1 - settle);
 
-        TARGET.lShoulderX = 0.42 * sitDrop - 1.16 * tuck - 0.52 * exitLunge;
-        TARGET.lShoulderZ = latFlare + 0.24 * sitDrop + 0.12 * tuck;
-        TARGET.lElbowX = -0.26 - 0.52 * sitDrop - 1.64 * tuck - 0.68 * exitLunge;
+        TARGET.spinePitch = 0.42 * sitDrop + 0.78 * tuck + 0.32 * plant + 0.08 * (1 - settle);
+        TARGET.spineYaw = -0.22 * tuck + 0.08 * plant;
+        TARGET.chestPitch = 0.32 * sitDrop + 0.58 * tuck + 0.16 * plant;
+        TARGET.chestYaw = -0.24 * tuck + 0.10 * plant;
+        TARGET.chestRoll = -0.22 * tuck;
+        // Tuck chin sharply over left shoulder during backward shoulder roll
+        TARGET.headPitch = 0.76 * tuck - 0.10 * plant;
+        TARGET.headYaw = -0.58 * tuck + 0.06 * plant;
 
-        TARGET.rShoulderX = -0.32 * sitDrop - 1.16 * tuck - 0.52 * exitLunge;
-        TARGET.rShoulderZ = -latFlare - 0.18 * sitDrop - 0.10 * tuck;
-        TARGET.rElbowX = -0.26 - 0.78 * sitDrop - 1.64 * tuck - 0.68 * exitLunge;
+        // Cushion hand slap on mat then snap up to defensive boxing guard
+        TARGET.lShoulderX = 0.38 * sitDrop - 1.10 * tuck - 0.72 * plant - 0.76 * settle;
+        TARGET.lShoulderZ = latFlare + 0.30 * sitDrop + 0.10 * tuck;
+        TARGET.lElbowX = -0.34 - 0.36 * sitDrop - 1.66 * tuck - 1.15 * plant - 1.44 * settle;
 
-        TARGET.lHipX = -0.68 * sitDrop - 1.84 * tuck - 0.72 * exitLunge;
-        TARGET.lKneeX = 0.06 + 1.05 * sitDrop + 2.24 * tuck + 1.16 * exitLunge;
-        TARGET.lFootX = 0.28 * tuck - 0.18 * exitLunge;
+        TARGET.rShoulderX = -0.26 * sitDrop - 1.18 * tuck + 0.18 * pushRise - 0.74 * settle;
+        TARGET.rShoulderZ = -latFlare - 0.24 * sitDrop - 0.08 * tuck;
+        TARGET.rElbowX = -0.34 - 0.68 * sitDrop - 1.66 * tuck - 0.82 * plant - 1.40 * settle;
 
-        TARGET.rHipX = -0.62 * sitDrop - 1.76 * tuck - 0.44 * exitLunge;
-        TARGET.rKneeX = 0.06 + 0.96 * sitDrop + 2.18 * tuck + 0.92 * exitLunge;
-        TARGET.rFootX = 0.28 * tuck + 0.14 * exitLunge;
+        // Asymmetric breakfall tuck -> staggered back-foot push-up
+        TARGET.lHipX = -0.78 * sitDrop - 1.86 * tuck - 0.86 * plant;
+        TARGET.lHipZ = 0.08 * tuck + 0.05 * plant;
+        TARGET.lKneeX = 0.14 + 1.24 * sitDrop + 2.24 * tuck + 1.32 * plant;
+        TARGET.lFootX = 0.26 * tuck - 0.16 * plant;
+
+        TARGET.rHipX = -0.62 * sitDrop - 1.56 * tuck - 0.28 * plant;
+        TARGET.rHipZ = -0.06 * tuck - 0.05 * plant;
+        TARGET.rKneeX = 0.14 + 0.96 * sitDrop + 1.98 * tuck + 0.72 * plant;
+        TARGET.rFootX = 0.26 * tuck + 0.18 * plant;
       } else {
-        TARGET.spinePitch = 0.90 * tuck + 0.32 * exitLunge + 0.04 * (1 - settle);
-        TARGET.spineYaw = 0.18 * tuck - 0.08 * exitLunge;
-        TARGET.chestPitch = 0.64 * tuck + 0.14 * exitLunge;
-        TARGET.chestYaw = 0.16 * tuck;
-        TARGET.chestRoll = 0.12 * tuck;
-        TARGET.headPitch = 0.82 * tuck - 0.14 * exitLunge;
-        TARGET.headYaw = 0.52 * tuck - 0.08 * exitLunge;
+        // PARKOUR / COMBAT_FWD: Real diagonal shoulder-to-hip roll with rail-arm reach, chin tuck, & staggered step-through
+        const isFwdCombat = kind === 'COMBAT_FWD';
+        const kneeAbsorb = Math.sin(THREE.MathUtils.clamp(p / 0.22, 0, 1) * Math.PI);
 
-        // Right arm cushions/guides entry, then both arms tuck tightly across ribs/shins
-        TARGET.rShoulderX = -1.32 * reach * (1 - tuck * 0.68) - 1.12 * tuck - 0.42 * exitLunge;
-        TARGET.rShoulderZ = -latFlare + 0.16 * reach - 0.08 * tuck - 0.06 * exitLunge;
-        TARGET.rElbowX = -0.22 - 0.28 * reach - 1.68 * tuck - 0.38 * exitLunge;
+        TARGET.spinePitch = 0.32 * kneeAbsorb + 0.88 * tuck + 0.36 * plant + 0.05 * (1 - settle);
+        TARGET.spineYaw = 0.28 * tuck - 0.10 * plant;
+        TARGET.chestPitch = 0.22 * kneeAbsorb + 0.64 * tuck + 0.18 * plant;
+        TARGET.chestYaw = 0.34 * tuck - 0.08 * plant;
+        TARGET.chestRoll = 0.26 * tuck;
+        // Chin tucked firmly into left shoulder so head clears ground completely
+        TARGET.headPitch = 0.84 * tuck - 0.14 * plant;
+        TARGET.headYaw = 0.68 * tuck - 0.08 * plant;
 
-        TARGET.lShoulderX = -0.82 * reach * (1 - tuck * 0.62) - 1.06 * tuck - 0.54 * exitLunge;
-        TARGET.lShoulderZ = latFlare + 0.12 * reach + 0.10 * tuck + 0.06 * exitLunge;
-        TARGET.lElbowX = -0.22 - 1.12 * reach * (1 - tuck * 0.5) - 1.68 * tuck - 0.46 * exitLunge;
+        // Right arm forms diagonal rolling rail ahead, then swings cleanly back as chest rises
+        TARGET.rShoulderX =
+          -1.46 * reach * (1 - tuck * 0.55) -
+          1.18 * tuck +
+          0.26 * plant -
+          (isFwdCombat ? 0.72 * settle : 0);
+        TARGET.rShoulderZ = -latFlare + 0.26 * reach + 0.18 * tuck - 0.08 * plant;
+        TARGET.rElbowX =
+          -0.28 - 0.24 * reach - 1.48 * tuck - 0.42 * plant - (isFwdCombat ? 1.38 * settle : 0);
 
-        // Deep knee tuck into chest, unfurling smoothly into staggered left-foot-forward pop-up
-        TARGET.lHipX = -0.78 * reach * (1 - tuck * 0.7) - 1.84 * tuck - 0.94 * exitLunge;
-        TARGET.lHipZ = 0.08 * tuck + 0.04 * exitLunge;
-        TARGET.lKneeX = 0.06 + 1.32 * reach * (1 - tuck * 0.7) + 2.28 * tuck + 1.42 * exitLunge;
-        TARGET.lFootX = 0.28 * tuck - 0.22 * exitLunge;
+        // Left arm tucks tightly across torso/ribs, then drives forward as lead left leg plants
+        TARGET.lShoulderX =
+          -0.78 * reach * (1 - tuck * 0.6) -
+          1.16 * tuck -
+          0.48 * plant -
+          (isFwdCombat ? 0.74 * settle : 0);
+        TARGET.lShoulderZ = latFlare + 0.14 * reach + 0.10 * tuck + 0.05 * plant;
+        TARGET.lElbowX =
+          -0.28 -
+          1.08 * reach * (1 - tuck * 0.45) -
+          1.76 * tuck -
+          0.56 * plant -
+          (isFwdCombat ? 1.44 * settle : 0);
 
-        TARGET.rHipX = -0.72 * reach * (1 - tuck * 0.7) - 1.72 * tuck - 0.36 * exitLunge;
-        TARGET.rHipZ = -0.06 * tuck - 0.04 * exitLunge;
-        TARGET.rKneeX = 0.06 + 1.20 * reach * (1 - tuck * 0.7) + 2.20 * tuck + 0.92 * exitLunge;
-        TARGET.rFootX = 0.28 * tuck + 0.18 * exitLunge;
+        // Staggered parkour unfurl: left leg plants forward first into athletic lunge while right leg drives through
+        TARGET.lHipX =
+          -0.74 * kneeAbsorb - 1.82 * tuck - 1.06 * plant;
+        TARGET.lHipZ = 0.06 * tuck + 0.05 * plant;
+        TARGET.lKneeX =
+          0.14 + 1.28 * kneeAbsorb + 2.24 * tuck + 1.48 * plant;
+        TARGET.lFootX = 0.26 * tuck - 0.22 * plant;
+
+        TARGET.rHipX =
+          -0.56 * kneeAbsorb - 1.56 * tuck - 0.18 * plant;
+        TARGET.rHipZ = -0.06 * tuck - 0.04 * plant;
+        TARGET.rKneeX =
+          0.14 + 0.98 * kneeAbsorb + 1.98 * tuck + 0.78 * plant;
+        TARGET.rFootX = 0.26 * tuck + 0.24 * plant;
       }
 
-      blendLambda = 32;
-      footIkMode = p >= 0.84 ? 'STAND' : 'NONE';
+      blendLambda = 26;
+      footIkMode = p >= 0.80 ? 'STAND' : 'NONE';
       break;
     }
 
@@ -5258,20 +5312,25 @@ export function updatePlayerAnimation(
     if (!canReachDoor) anim.doorReachWeight = 0;
   }
 
-  // 3b) Post-FK ragdoll & parkour-roll real surface contact solver (prevents underground clipping)
-  if (state === 'RAGDOLL_FALL' || (state === 'LAND_HARD' && footIkMode === 'NONE')) {
+  // 3b) Post-FK ragdoll, dive & parkour-roll real surface contact solver (prevents underground & stair clipping)
+  const isDiveAir = (state === 'JUMP' || state === 'FALL') && rollJumpPrimed;
+  if (state === 'RAGDOLL_FALL' || (state === 'LAND_HARD' && footIkMode === 'NONE') || isDiveAir) {
     joints.root.updateMatrixWorld(true);
     let maxPenetration = -Infinity;
+    const isStairAwareRollOrDive = state === 'LAND_HARD' || isDiveAir;
+    const sampleRefY = isStairAwareRollOrDive ? physicsWorldY + 0.78 : physicsWorldY + 0.35;
     const floorRefY = sampleSurfaceHeight
       ? sampleSurfaceHeight(joints.root.position.x, joints.root.position.z, physicsWorldY + 0.35)
       : physicsWorldY;
+    const maxStepLift = isStairAwareRollOrDive ? 0.95 : 0.45;
     for (let i = 0; i < RAGDOLL_CONTACT_PARTS.length; i++) {
       const [key, pad] = RAGDOLL_CONTACT_PARTS[i];
+      if (state === 'LAND_HARD' && i >= 5) continue;
       joints[key].getWorldPosition(_lTargetWorld);
       let surfY = floorRefY;
       if (sampleSurfaceHeight) {
-        const s = sampleSurfaceHeight(_lTargetWorld.x, _lTargetWorld.z, physicsWorldY + 0.35);
-        if (Math.abs(s - floorRefY) <= 0.45) surfY = s;
+        const s = sampleSurfaceHeight(_lTargetWorld.x, _lTargetWorld.z, sampleRefY);
+        if (s >= floorRefY - 0.45 && s <= floorRefY + maxStepLift) surfY = s;
       }
       const pen = surfY - (_lTargetWorld.y - pad);
       if (pen > maxPenetration) maxPenetration = pen;
@@ -5282,7 +5341,12 @@ export function updatePlayerAnimation(
       ragdollOnGround &&
       ragdollRecoverTime / Math.max(0.5, ragdollRecoverDuration) < 0.44;
     if (maxPenetration > 0 || forceGroundSnap) {
-      joints.rollPivot.position.y += maxPenetration;
+      const appliedLift = isDiveAir
+        ? Math.min(maxPenetration, 0.42)
+        : state === 'LAND_HARD'
+        ? Math.min(maxPenetration, 0.24)
+        : maxPenetration;
+      joints.rollPivot.position.y += appliedLift;
       joints.root.updateMatrixWorld(true);
     }
   }

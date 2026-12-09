@@ -341,10 +341,10 @@ export function resolveStandingPlayerPush(
     const b = ctx.bodies[coreIndices[k]];
     const dx = pos.x - b.pos.x;
     const dz = pos.z - b.pos.z;
-    const overRadius = playerRadius + b.radius + 0.12;
+    const overRadius = playerRadius + b.radius + (airborne ? 0.12 : 0.03);
     if (
       dx * dx + dz * dz <= overRadius * overRadius &&
-      pos.y >= b.pos.y - 0.05 &&
+      pos.y >= b.pos.y - (airborne ? 0.05 : 0.01) &&
       pos.y <= b.pos.y + b.radius + 0.45 &&
       pos.y + playerHeight >= minCoreY - 0.12
     ) {
@@ -619,10 +619,10 @@ function solveProbeWorldContact(
       }
 
       if (box.isStairStep && ny > 0.25 && curBottomY < box.maxY - 0.04) {
-        // Keep stair riser contacts horizontal & non-launching while never clipping into steps
-        ny = 0;
         const hL = Math.hypot(nx, nz);
         if (hL > 1e-4) {
+          // Keep stair riser contacts horizontal & non-launching while never clipping into steps
+          ny = 0;
           nx /= hL;
           nz /= hL;
         }

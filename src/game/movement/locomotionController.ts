@@ -407,36 +407,21 @@ export class LocomotionController {
       settings.infiniteStamina
     );
 
-    const targetYaw = combat.getSoftLockYaw(state.pos, state.currentRotation, camYaw, true);
-    state.aimingRotation = targetYaw;
-    state.currentRotation = targetYaw;
+    const rx = dir.hasMoveInput ? dir.desiredDirX : Math.sin(state.currentRotation);
+    const rz = dir.hasMoveInput ? dir.desiredDirZ : Math.cos(state.currentRotation);
+    const rollYaw = Math.atan2(rx, rz);
 
-    const rx = dir.hasMoveInput ? dir.desiredDirX : Math.sin(targetYaw);
-    const rz = dir.hasMoveInput ? dir.desiredDirZ : Math.cos(targetYaw);
-
-    const fwdX = Math.sin(targetYaw);
-    const fwdZ = Math.cos(targetYaw);
-    const leftX = fwdZ;
-    const leftZ = -fwdX;
-    const localFwd = rx * fwdX + rz * fwdZ;
-    const localLeft = rx * leftX + rz * leftZ;
-
-    if (Math.abs(localLeft) > Math.abs(localFwd) * 1.15) {
-      state.landRollKind = localLeft >= 0 ? 'COMBAT_LEFT' : 'COMBAT_RIGHT';
-    } else if (localFwd < -0.35) {
-      state.landRollKind = 'COMBAT_BACK';
-    } else {
-      state.landRollKind = 'COMBAT_FWD';
-    }
-
+    state.aimingRotation = rollYaw;
+    state.currentRotation = rollYaw;
+    state.landRollKind = 'COMBAT_FWD';
     state.landRollDirX = rx;
     state.landRollDirZ = rz;
     state.rollJumpQueued = false;
     state.skidTimer = 0;
     state.crouching = false;
     state.crouchWanted = false;
-    state.landHardDuration = 0.56;
-    state.landHardTimer = 0.56;
+    state.landHardDuration = 0.60;
+    state.landHardTimer = state.landHardDuration;
     state.landRollSpeed = 5.25 * phys.moveSpeedMult;
     state.vel.x = rx * state.landRollSpeed;
     state.vel.z = rz * state.landRollSpeed;
@@ -554,28 +539,28 @@ export class LocomotionController {
       }
       const isCombatRoll = state.landRollKind !== null && state.landRollKind !== 'PARKOUR';
       if (isCombatRoll) {
-        if (p < 0.14) {
+        if (p < 0.16) {
           state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 1.38, 12, dt);
-          return state.landRollSpeed * THREE.MathUtils.lerp(1.0, 1.10, p / 0.14);
+          return state.landRollSpeed * THREE.MathUtils.lerp(0.92, 1.12, p / 0.16);
         }
-        if (p < 0.72) {
+        if (p < 0.68) {
           state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 1.38, 12, dt);
-          const midT = (p - 0.14) / 0.58;
-          return state.landRollSpeed * THREE.MathUtils.lerp(1.10, 0.80, midT);
+          const midT = (p - 0.16) / 0.52;
+          return state.landRollSpeed * THREE.MathUtils.lerp(1.12, 0.74, midT * midT * (3 - 2 * midT));
         }
-        const exitT = THREE.MathUtils.smoothstep(p, 0.72, 1.0);
+        const exitT = THREE.MathUtils.smoothstep(p, 0.68, 1.0);
         const exitBlend = hasMoveInput ? 1.38 : 0.0;
         const exitSpeed = hasMoveInput ? 2.0 * fatSpeedMult : 0.0;
         state.moveBlendRatio = THREE.MathUtils.lerp(state.moveBlendRatio, exitBlend, exitT);
-        return THREE.MathUtils.lerp(state.landRollSpeed * 0.80, exitSpeed, exitT);
+        return THREE.MathUtils.lerp(state.landRollSpeed * 0.74, exitSpeed, exitT);
       }
 
-      if (p < 0.14) {
+      if (p < 0.16) {
         state.moveBlendRatio =
           hasMoveInput && !movingBackward
             ? THREE.MathUtils.damp(state.moveBlendRatio, 1.55, 10, dt)
             : 0.0;
-        const burst = 1.04 + 0.10 * Math.sin((p / 0.14) * Math.PI * 0.5);
+        const burst = 1.0 + 0.14 * Math.sin((p / 0.16) * Math.PI * 0.5);
         return state.landRollSpeed * burst;
       }
       if (p < 0.62) {
@@ -583,8 +568,8 @@ export class LocomotionController {
           hasMoveInput && !movingBackward
             ? THREE.MathUtils.damp(state.moveBlendRatio, 1.65, 10, dt)
             : 0.0;
-        const glideT = (p - 0.14) / 0.48;
-        return state.landRollSpeed * THREE.MathUtils.lerp(1.14, 0.84, glideT);
+        const glideT = (p - 0.16) / 0.46;
+        return state.landRollSpeed * THREE.MathUtils.lerp(1.14, 0.80, glideT * glideT * (3 - 2 * glideT));
       }
       if (hasMoveInput && !movingBackward) {
         const exitBlend = state.crouching
@@ -601,11 +586,11 @@ export class LocomotionController {
           : (isSprintingActive ? 4.85 : 3.45) * fatSpeedMult;
         const tExit = THREE.MathUtils.smoothstep(p, 0.62, 0.96);
         state.moveBlendRatio = THREE.MathUtils.lerp(state.moveBlendRatio, exitBlend, tExit);
-        return THREE.MathUtils.lerp(state.landRollSpeed * 0.84, exitSpeed, tExit);
+        return THREE.MathUtils.lerp(state.landRollSpeed * 0.80, exitSpeed, tExit);
       }
-      const decelT = THREE.MathUtils.smoothstep(p, 0.62, 0.94);
+      const decelT = THREE.MathUtils.smoothstep(p, 0.62, 0.96);
       state.moveBlendRatio = 0.0;
-      return state.landRollSpeed * 0.84 * (1 - decelT);
+      return state.landRollSpeed * 0.80 * (1 - decelT);
     }
 
     if (!hasMoveInput) {
@@ -717,25 +702,17 @@ export class LocomotionController {
         1
       );
       const isCombatRoll = state.landRollKind !== null && state.landRollKind !== 'PARKOUR';
-      if (isCombatRoll) {
-        const desiredYaw = combat.getSoftLockYaw(
-          state.pos,
-          state.currentRotation,
-          camYaw,
-          true
-        );
-        state.aimingRotation = desiredYaw;
-        const angleDiff = shortestAngleDiff(state.currentRotation, desiredYaw);
-        state.currentRotation = normalizeAngle(
-          state.currentRotation + angleDiff * Math.min(1, 14.0 * dt)
-        );
-      } else if (rollP >= 0.65 && hasMoveInput && !movingBackward) {
-        state.aimingRotation = camYaw;
-        const angleDiff = shortestAngleDiff(state.currentRotation, state.aimingRotation);
-        state.currentRotation = normalizeAngle(
-          state.currentRotation + angleDiff * Math.min(1, 8.5 * dt)
-        );
-      }
+      const rollYaw = Math.atan2(state.landRollDirX, state.landRollDirZ);
+      const desiredYaw =
+        !isCombatRoll && rollP >= 0.78 && hasMoveInput && !movingBackward
+          ? Math.atan2(desiredDirX, desiredDirZ)
+          : rollYaw;
+      state.aimingRotation = desiredYaw;
+      const angleDiff = shortestAngleDiff(state.currentRotation, desiredYaw);
+      const turnRate = rollP < 0.78 ? 20.0 : 9.0;
+      state.currentRotation = normalizeAngle(
+        state.currentRotation + angleDiff * Math.min(1, turnRate * dt)
+      );
       animRuntime.turnLean = THREE.MathUtils.damp(animRuntime.turnLean, 0, 14, dt);
     } else if (!state.grounded && state.rollJumpQueued) {
       const airSpd = Math.hypot(state.vel.x, state.vel.z);
@@ -924,16 +901,18 @@ export class LocomotionController {
       state.jumpedIntoAir = false;
       state.airborneTime = 0;
 
-      // Feed step-height jump into visualStepOffsetY so torso glides up/down steps instead of snapping
-      if (wasGrounded) {
+      // Feed step-height jump into visualStepOffsetY smoothly without sinking pelvis into stairs
+      if (wasGrounded && state.landHardTimer <= 0) {
         const stepDeltaY = state.pos.y - preStepY;
         if (Math.abs(stepDeltaY) > 0.002 && Math.abs(stepDeltaY) <= 0.42) {
           state.visualStepOffsetY = THREE.MathUtils.clamp(
-            state.visualStepOffsetY - stepDeltaY,
-            -0.48,
-            0.48
+            state.visualStepOffsetY - stepDeltaY * 0.65,
+            -0.14,
+            0.14
           );
         }
+      } else if (state.landHardTimer > 0) {
+        state.visualStepOffsetY = THREE.MathUtils.damp(state.visualStepOffsetY, 0, 28, dt);
       }
     } else {
       state.grounded = false;
@@ -999,6 +978,7 @@ export class LocomotionController {
     // 12. Head Look IK
     let targetHeadLook = 0;
     if (
+      state.landHardTimer <= 0 &&
       !isSprintingActive &&
       !ctx.lookBehind &&
       !combat.attackModeActive &&
