@@ -253,6 +253,9 @@ export class LocomotionController {
     state.grounded = false;
     state.jumpedIntoAir = true;
     state.airborneTime = 0;
+    state.crouching = false;
+    state.crouchWanted = false;
+    state.rollJumpQueued = false;
 
     if (blocked) {
       state.vel.x = 0;
@@ -290,16 +293,20 @@ export class LocomotionController {
     physics: PhysicsEngine,
     desiredDirX: number,
     desiredDirZ: number,
-    settings: ControllerSettings
+    settings: ControllerSettings,
+    staminaAlreadySpent = 0
   ): void {
     const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
     const statModifier = phys.jumpMult;
-    this.staminaSprint.spendActionStamina(
-      state,
-      ROLL_JUMP_STAMINA_COST,
-      phys.staminaDrainMult,
-      settings.infiniteStamina
-    );
+    const netStaminaCost = Math.max(0, ROLL_JUMP_STAMINA_COST - staminaAlreadySpent);
+    if (netStaminaCost > 0) {
+      this.staminaSprint.spendActionStamina(
+        state,
+        netStaminaCost,
+        phys.staminaDrainMult,
+        settings.infiniteStamina
+      );
+    }
 
     const dirLen = Math.hypot(desiredDirX, desiredDirZ);
     const jx = dirLen > 1e-4 ? desiredDirX / dirLen : Math.sin(state.currentRotation);
@@ -317,7 +324,10 @@ export class LocomotionController {
     state.crouching = false;
     state.crouchWanted = false;
     state.landHardTimer = 0;
+    state.landRollKind = null;
     state.rollJumpQueued = true;
+    state.jumpDiveChordQueued = false;
+    state.crouchChordTimer = 0;
 
     if (blocked) {
       state.vel.x = 0;
@@ -447,6 +457,19 @@ export class LocomotionController {
     if (!state.jumpLaunchPending) return false;
 
     combat.cancel();
+    if (
+      state.jumpDiveChordQueued &&
+      !combat.attackModeActive &&
+      (ctx.settings.infiniteStamina || state.exhaustedTimer <= 0) &&
+      physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
+    ) {
+      state.jumpLaunchPending = false;
+      state.jumpLaunchTimer = 0;
+      state.jumpQueued = false;
+      this.executeRollJumpLaunch(state, physics, desiredDirX, desiredDirZ, ctx.settings);
+      return true;
+    }
+
     state.jumpLaunchTimer -= dt;
     state.state = 'JUMP_LAUNCH';
     if (state.jumpLaunchTimer <= 0) {
@@ -467,11 +490,13 @@ export class LocomotionController {
   }
 
   public enforceCrouchClearance(state: MovementRuntimeState, physics: PhysicsEngine): void {
-    if (state.crouchWanted) {
+    if (state.grounded && state.crouchWanted) {
       state.crouching = true;
     } else if (state.crouching) {
       if (physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)) {
-        state.crouching = false;
+        if (!state.grounded || !state.crouchWanted) {
+          state.crouching = false;
+        }
       }
     }
   }

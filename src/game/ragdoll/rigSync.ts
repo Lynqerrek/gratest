@@ -196,7 +196,8 @@ export function snapBodiesToIdleStand(
 
 export function restoreProceduralRigFrame(
   ctx: RagdollInternalContext,
-  preserveCurrentRotations = false
+  preserveCurrentRotations = false,
+  floorY?: number
 ): void {
   const j = ctx.joints;
   const nodeLookup: Record<string, THREE.Object3D> = {
@@ -232,12 +233,15 @@ export function restoreProceduralRigFrame(
 
   if (preserveCurrentRotations) {
     // Strip world yaw from pelvis quaternion so pelvis stays local under root.rotation.y = currentYaw
+    const pelWorldY = ctx.bodies[SEG.PELVIS].pos.y;
+    const refFloorY = floorY ?? ctx.lastGroundCheckY ?? ctx.getUpFloorY;
+    const pelLocalY = THREE.MathUtils.clamp(pelWorldY - refFloorY - 0.94, -0.64, 0.14);
     ctx._q1.setFromAxisAngle(ctx._axisUp, ctx.currentYaw).invert();
     j.pelvis.quaternion.premultiply(ctx._q1);
     j.rollPivot.position.set(0, 0.94, 0);
     j.rollPivot.rotation.set(0, 0, 0);
     j.rollPivot.quaternion.identity();
-    j.pelvis.position.set(0, -0.002, 0);
+    j.pelvis.position.set(0, pelLocalY, 0);
   }
 
   ctx.getUpFinishedFlag = false;

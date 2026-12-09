@@ -19,7 +19,7 @@ import {
 import { getPhysiqueModifiers } from './physique';
 import { AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './playerAnims';
 import { createPlayerRig, PlayerRig } from './playerModel';
-import { ActiveHumanoidRagdoll, RagdollEngine } from './ragdoll';
+import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from './ragdoll';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import { ControllerSettings, HudTelemetry, MovementState, SurfaceType } from './types';
 import { createSanAndreasWorld, WorldEnvironment } from './world';
@@ -618,11 +618,32 @@ export class SanAndreasController {
     return this.physics.sampleSurfaceAtFoot(x, z, refY);
   };
 
-  private resetAnimRuntime = (nextState: MovementState): void => {
+  private resetAnimRuntime = (
+    nextState: MovementState,
+    preservedPelvisY?: number,
+    recoveryIk?: RecoveryIkState
+  ): void => {
+    const startPelvisY = preservedPelvisY ?? this.playerRig.joints.pelvis.position.y;
     this.animRuntime = createAnimRuntime();
-    this.animRuntime.basePelvisY = -0.002;
-    this.animRuntime.transitionDuration = 0.28;
-    this.animRuntime.transitionTimer = 0.28;
+    if (recoveryIk) {
+      this.animRuntime.basePelvisY = recoveryIk.basePelvisY;
+      this.animRuntime.pelvisIkDrop = recoveryIk.pelvisIkDrop;
+      this.animRuntime.lFootSurfaceY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rFootSurfaceY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.lFootTargetY = recoveryIk.lFootTargetY;
+      this.animRuntime.rFootTargetY = recoveryIk.rFootTargetY;
+      this.animRuntime.lFootIkBlend = recoveryIk.lFootIkBlend;
+      this.animRuntime.rFootIkBlend = recoveryIk.rFootIkBlend;
+      this.animRuntime.lSwingStartSurfY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rSwingStartSurfY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.lStanceLockSurfY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rStanceLockSurfY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.ikInitialized = true;
+    } else {
+      this.animRuntime.basePelvisY = THREE.MathUtils.clamp(startPelvisY, -0.64, 0.14);
+    }
+    this.animRuntime.transitionDuration = 0.34;
+    this.animRuntime.transitionTimer = 0.34;
     this.animRuntime.lastState = nextState;
   };
 
@@ -653,13 +674,20 @@ export class SanAndreasController {
 
     const effectiveYaw = this.lookBehind ? normalizeAngle(this.camYaw + Math.PI) : this.camYaw;
 
-    const targetHeight = this.ragdollEngine.playerState.onGround
-      ? 0.70
-      : this.movement.state === 'LAND_HARD'
-      ? 1.04
-      : this.movement.crouching
-      ? 0.98
-      : 1.68;
+    let targetHeight = 1.68;
+    if (this.ragdollEngine.playerState.onGround) {
+      if (this.playerRagdoll.mode === 'GET_UP') {
+        const recoverT = THREE.MathUtils.smoothstep(this.playerRagdoll.getGetUpProgress(), 0.22, 0.98);
+        const endCamHeight = this.playerRagdoll.isGetUpLowRoof() ? 0.98 : 1.68;
+        targetHeight = THREE.MathUtils.lerp(0.70, endCamHeight, recoverT);
+      } else {
+        targetHeight = 0.70;
+      }
+    } else if (this.movement.state === 'LAND_HARD') {
+      targetHeight = 1.04;
+    } else if (this.movement.grounded && this.movement.crouching) {
+      targetHeight = 0.98;
+    }
     this.camHeightOffset = THREE.MathUtils.damp(this.camHeightOffset, targetHeight, 12, dt);
 
     const camImpactAcc = -165 * this.camImpactY - 15.5 * this.camImpactVel;

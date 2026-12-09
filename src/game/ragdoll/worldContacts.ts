@@ -547,13 +547,19 @@ function solveProbeWorldContact(
       b === ctx.bodies[SEG.R_SHIN] ||
       b === ctx.bodies[SEG.L_FOOT] ||
       b === ctx.bodies[SEG.R_FOOT]);
+  const isGetUpIkFoot =
+    ctx.mode === 'GET_UP' &&
+    ctx.standStaggerTimer <= 0 &&
+    ctx.pinnedByPlayerTimer <= 0 &&
+    ctx.getUpTimer >= ctx.getUpDuration * 0.24 &&
+    (b === ctx.bodies[SEG.L_FOOT] || b === ctx.bodies[SEG.R_FOOT]);
   const floorY = sampleLocalGround(
     ctx,
     wx,
     wz,
     Math.max(curBottomY, prevBottomY) + 0.04,
-    isStandFoot ? 0.30 : 0.06,
-    isStandFoot ? 0.08 : Math.min(rad * 0.88, 0.11),
+    isStandFoot ? 0.30 : isGetUpIkFoot ? 0.36 : 0.06,
+    isStandFoot || isGetUpIkFoot ? 0.08 : Math.min(rad * 0.88, 0.11),
     ctx._floorNormalTmp
   );
   const distAboveFloorPlane = wy - floorY;

@@ -10,4 +10,5 @@ export {
   type PlayerRagdollState,
   type PlayerRagdollStepCallbacks,
   type PlayerRagdollStepResult,
+  type RecoveryIkState,
 } from './types';

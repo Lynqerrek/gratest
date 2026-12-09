@@ -450,23 +450,30 @@ export class RagdollBridgeController {
             ctx.onSpawnImpactFx(x, floorY, z, slapScale);
             ctx.onCameraImpactVel(-(slapScale * 3.2));
           },
-          onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw) => {
+          onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw, recoveryIk) => {
             if (state.wasted) return;
             state.currentRotation = recoveredYaw;
+            const preservedPelvisY = ctx.playerRig.joints.pelvis.position.y;
             ctx.playerRig.applyBodyStats(ctx.settings.muscle, ctx.settings.fat);
             state.pos.set(pelvisX, floorY, pelvisZ);
             state.vel.set(0, 0, 0);
             state.grounded = true;
             state.moveBlendRatio = 0;
-            if (!physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)) {
+            if (
+              ctx.playerRagdoll.isGetUpLowRoof() ||
+              !physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
+            ) {
               state.crouching = true;
+              state.crouchWanted = false;
+            } else {
+              state.crouching = false;
               state.crouchWanted = false;
             }
             const nextState: MovementState = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
             state.state = nextState;
             ctx.playerRig.joints.root.position.copy(state.pos);
             ctx.playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
-            ctx.resetAnimRuntime(nextState);
+            ctx.resetAnimRuntime(nextState, preservedPelvisY, recoveryIk);
           },
         }
       );

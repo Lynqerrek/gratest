@@ -36,6 +36,7 @@ import {
   GroundHeightSampler,
   LimpEntryStyle,
   RagdollInternalContext,
+  RecoveryIkState,
   SEG,
   SEG_COUNT,
 } from './types';
@@ -257,12 +258,33 @@ export class ActiveHumanoidRagdoll {
     syncBonesToRigFn(this.ctx);
   }
 
-  public restoreProceduralRigFrame(preserveCurrentRotations = false): void {
-    restoreProceduralRigFrameFn(this.ctx, preserveCurrentRotations);
+  public restoreProceduralRigFrame(preserveCurrentRotations = false, floorY?: number): void {
+    restoreProceduralRigFrameFn(this.ctx, preserveCurrentRotations, floorY);
   }
 
   public hasFinishedRecovery(): boolean {
     return this.ctx.getUpFinishedFlag;
+  }
+
+  public isGetUpLowRoof(): boolean {
+    return this.ctx.getUpLowRoof;
+  }
+
+  public getRecoveryIkState(floorY: number): RecoveryIkState {
+    const pelWorldY = this.ctx.bodies[SEG.PELVIS].pos.y;
+    const totalPelLocalY = THREE.MathUtils.clamp(pelWorldY - floorY - 0.94, -0.64, 0.14);
+    const pelvisIkDrop = this.ctx.getUpPelvisIkDrop;
+    const basePelvisY = THREE.MathUtils.clamp(totalPelLocalY - pelvisIkDrop, -0.64, 0.14);
+    return {
+      basePelvisY,
+      pelvisIkDrop,
+      lFootSurfaceY: this.ctx.getUpLFootSurfaceY,
+      rFootSurfaceY: this.ctx.getUpRFootSurfaceY,
+      lFootTargetY: this.ctx.getUpLFootTargetY,
+      rFootTargetY: this.ctx.getUpRFootTargetY,
+      lFootIkBlend: this.ctx.getUpLFootIkBlend,
+      rFootIkBlend: this.ctx.getUpRFootIkBlend,
+    };
   }
 
   public getGetUpProgress(): number {

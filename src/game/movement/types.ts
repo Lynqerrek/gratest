@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PlayerRig } from '../playerModel';
 import { AnimRuntimeState, DoorReachInfo } from '../playerAnims';
-import { ActiveHumanoidRagdoll } from '../ragdoll';
+import { ActiveHumanoidRagdoll, RecoveryIkState } from '../ragdoll';
 import {
   ClimbMode,
   ControllerSettings,
@@ -57,7 +57,11 @@ export interface MovementStepContext {
   playerRig: PlayerRig;
   playerRagdoll: ActiveHumanoidRagdoll;
   animRuntime: AnimRuntimeState;
-  resetAnimRuntime: (nextState: MovementState) => void;
+  resetAnimRuntime: (
+    nextState: MovementState,
+    preservedPelvisY?: number,
+    recoveryIk?: RecoveryIkState
+  ) => void;
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
   onCameraImpactVel: (delta: number) => void;
   onWasted: () => void;
@@ -128,6 +132,9 @@ export interface MovementRuntimeState {
   landRollDirX: number;
   landRollDirZ: number;
   rollJumpQueued: boolean;
+  jumpDiveChordQueued: boolean;
+  crouchChordTimer: number;
+  crouchPreToggleWanted: boolean;
   landingImpact: number;
   landingImpactSide: number;
   visualStepOffsetY: number;

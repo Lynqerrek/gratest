@@ -559,26 +559,133 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     return;
   }
 
-  // === GET_UP MODE (early physics muscle drive toward evaluated prone/supine target pose) ===
-  const p = THREE.MathUtils.clamp(ctx.getUpTimer / ctx.getUpDuration, 0, 1);
-  const muscleDrive = THREE.MathUtils.smoothstep(p, 0.02, 0.55);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.PELVIS], ctx.getUpTargetQuat[SEG.PELVIS], 85 * muscleDrive, 9.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.SPINE], ctx.getUpTargetQuat[SEG.SPINE], 88 * muscleDrive, 9.8, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.CHEST], ctx.getUpTargetQuat[SEG.CHEST], 95 * muscleDrive, 10.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.NECK], ctx.getUpTargetQuat[SEG.NECK], 54 * muscleDrive, 7.2, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.HEAD], ctx.getUpTargetQuat[SEG.HEAD], 48 * muscleDrive, 7.0, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_THIGH], ctx.getUpTargetQuat[SEG.L_THIGH], 62 * muscleDrive, 7.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_SHIN], ctx.getUpTargetQuat[SEG.L_SHIN], 55 * muscleDrive, 7.0, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FOOT], ctx.getUpTargetQuat[SEG.L_FOOT], 46 * muscleDrive, 6.2, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_THIGH], ctx.getUpTargetQuat[SEG.R_THIGH], 62 * muscleDrive, 7.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_SHIN], ctx.getUpTargetQuat[SEG.R_SHIN], 55 * muscleDrive, 7.0, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FOOT], ctx.getUpTargetQuat[SEG.R_FOOT], 46 * muscleDrive, 6.2, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_UPPER_ARM], ctx.getUpTargetQuat[SEG.L_UPPER_ARM], 44 * muscleDrive, 6.0, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FORE_ARM], ctx.getUpTargetQuat[SEG.L_FORE_ARM], 40 * muscleDrive, 5.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_HAND], ctx.getUpTargetQuat[SEG.L_HAND], 34 * muscleDrive, 4.8, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_UPPER_ARM], ctx.getUpTargetQuat[SEG.R_UPPER_ARM], 44 * muscleDrive, 6.0, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FORE_ARM], ctx.getUpTargetQuat[SEG.R_FORE_ARM], 40 * muscleDrive, 5.5, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_HAND], ctx.getUpTargetQuat[SEG.R_HAND], 34 * muscleDrive, 4.8, dt);
+  // === GET_UP MODE (physical active floor-push, COM lift spring, and full-body muscle drives) ===
+  const p = THREE.MathUtils.clamp(ctx.getUpTimer / Math.max(0.05, ctx.getUpDuration), 0, 1);
+  const muscleDrive = THREE.MathUtils.smoothstep(p, 0.02, 0.48);
+  const lateSettle = THREE.MathUtils.smoothstep(p, 0.62, 1.0);
+  const staggerScale =
+    ctx.standStaggerTimer > 0
+      ? THREE.MathUtils.lerp(0.32, 0.85, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))
+      : 1.0;
+  const pinScale = ctx.pinnedByPlayerTimer > 0 ? 0.36 : 1.0;
+  const drive = muscleDrive * staggerScale * pinScale;
+
+  const coreK = THREE.MathUtils.lerp(82, 145, lateSettle) * drive;
+  const legK = THREE.MathUtils.lerp(66, 128, lateSettle) * drive;
+  const footK = THREE.MathUtils.lerp(52, 110, lateSettle) * drive;
+  const armK = THREE.MathUtils.lerp(52, 92, lateSettle) * drive;
+  const coreD = THREE.MathUtils.lerp(9.5, 13.5, lateSettle);
+  const limbD = THREE.MathUtils.lerp(6.8, 10.5, lateSettle);
+
+  orientBodyToQuat(ctx, ctx.bodies[SEG.PELVIS], ctx.getUpTargetQuat[SEG.PELVIS], coreK, coreD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.SPINE], ctx.getUpTargetQuat[SEG.SPINE], coreK * 1.05, coreD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.CHEST], ctx.getUpTargetQuat[SEG.CHEST], coreK * 1.12, coreD + 0.8, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.NECK], ctx.getUpTargetQuat[SEG.NECK], 68 * drive, 8.2, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.HEAD], ctx.getUpTargetQuat[SEG.HEAD], 62 * drive, 8.0, dt);
+
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_THIGH], ctx.getUpTargetQuat[SEG.L_THIGH], legK, limbD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_SHIN], ctx.getUpTargetQuat[SEG.L_SHIN], legK * 0.92, limbD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FOOT], ctx.getUpTargetQuat[SEG.L_FOOT], footK, limbD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_THIGH], ctx.getUpTargetQuat[SEG.R_THIGH], legK, limbD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_SHIN], ctx.getUpTargetQuat[SEG.R_SHIN], legK * 0.92, limbD, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FOOT], ctx.getUpTargetQuat[SEG.R_FOOT], footK, limbD, dt);
+
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_UPPER_ARM], ctx.getUpTargetQuat[SEG.L_UPPER_ARM], armK, limbD * 0.85, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FORE_ARM], ctx.getUpTargetQuat[SEG.L_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.L_HAND], ctx.getUpTargetQuat[SEG.L_HAND], armK * 0.72, limbD * 0.75, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_UPPER_ARM], ctx.getUpTargetQuat[SEG.R_UPPER_ARM], armK, limbD * 0.85, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FORE_ARM], ctx.getUpTargetQuat[SEG.R_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
+  orientBodyToQuat(ctx, ctx.bodies[SEG.R_HAND], ctx.getUpTargetQuat[SEG.R_HAND], armK * 0.72, limbD * 0.75, dt);
+
+  // Physical floor-push lift & balance springs (yields to contacts, doors, walls, & low roofs)
+  const pel = ctx.bodies[SEG.PELVIS];
+  const chest = ctx.bodies[SEG.CHEST];
+  const anySupport =
+    ctx.anyGroundTouched ||
+    ctx.bodies[SEG.L_FOOT].touchedGround ||
+    ctx.bodies[SEG.R_FOOT].touchedGround ||
+    ctx.bodies[SEG.L_SHIN].touchedGround ||
+    ctx.bodies[SEG.R_SHIN].touchedGround ||
+    ctx.bodies[SEG.L_THIGH].touchedGround ||
+    ctx.bodies[SEG.R_THIGH].touchedGround ||
+    ctx.bodies[SEG.L_HAND].touchedGround ||
+    ctx.bodies[SEG.R_HAND].touchedGround ||
+    ctx.bodies[SEG.L_FORE_ARM].touchedGround ||
+    ctx.bodies[SEG.R_FORE_ARM].touchedGround ||
+    pel.touchedGround ||
+    chest.touchedGround;
+  const supportGain = anySupport ? 1.0 : 0.22;
+  const liftDrive = THREE.MathUtils.smoothstep(p, 0.08, 0.56) * staggerScale * pinScale * supportGain;
+
+  if (liftDrive > 0.001) {
+    const pelTgt = ctx.getUpTargetPos[SEG.PELVIS];
+    const spineTgt = ctx.getUpTargetPos[SEG.SPINE];
+    const chestTgt = ctx.getUpTargetPos[SEG.CHEST];
+    const maxPelY = ctx.getUpLowRoof
+      ? ctx.getUpFloorY + Math.max(0.28, ctx.getUpHeadroom - 0.62)
+      : pelTgt.y;
+    const maxChestY = ctx.getUpLowRoof
+      ? ctx.getUpFloorY + Math.max(0.40, ctx.getUpHeadroom - 0.34)
+      : chestTgt.y;
+    const targetPelY = Math.min(pelTgt.y, maxPelY);
+    const targetChestY = Math.min(chestTgt.y, maxChestY);
+    const targetSpineY = Math.min(spineTgt.y, (targetPelY + targetChestY) * 0.52);
+
+    const kPelY = THREE.MathUtils.lerp(76, 150, lateSettle) * liftDrive;
+    const cPelY = THREE.MathUtils.lerp(13.0, 17.5, lateSettle);
+    const pelAccY = GRAVITY * 1.25 * liftDrive + kPelY * (targetPelY - pel.pos.y) - cPelY * pel.vel.y;
+    pel.vel.y += THREE.MathUtils.clamp(pelAccY, -28, 48) * dt;
+
+    const kPelXZ = THREE.MathUtils.lerp(28, 68, lateSettle) * liftDrive;
+    const cPelXZ = THREE.MathUtils.lerp(6.0, 10.5, lateSettle);
+    pel.vel.x += THREE.MathUtils.clamp(kPelXZ * (pelTgt.x - pel.pos.x) - cPelXZ * pel.vel.x, -24, 24) * dt;
+    pel.vel.z += THREE.MathUtils.clamp(kPelXZ * (pelTgt.z - pel.pos.z) - cPelXZ * pel.vel.z, -24, 24) * dt;
+
+    const spine = ctx.bodies[SEG.SPINE];
+    const kSpineY = THREE.MathUtils.lerp(52, 108, lateSettle) * liftDrive;
+    const spineAccY = GRAVITY * 1.05 * liftDrive + kSpineY * (targetSpineY - spine.pos.y) - 12.0 * spine.vel.y;
+    spine.vel.y += THREE.MathUtils.clamp(spineAccY, -24, 38) * dt;
+
+    const kChestY = THREE.MathUtils.lerp(56, 118, lateSettle) * liftDrive;
+    const cChestY = THREE.MathUtils.lerp(10.5, 15.0, lateSettle);
+    const chestAccY =
+      GRAVITY * 1.12 * liftDrive + kChestY * (targetChestY - chest.pos.y) - cChestY * chest.vel.y;
+    chest.vel.y += THREE.MathUtils.clamp(chestAccY, -24, 40) * dt;
+
+    const kChestXZ = THREE.MathUtils.lerp(18, 44, lateSettle) * liftDrive;
+    chest.vel.x +=
+      THREE.MathUtils.clamp(kChestXZ * (chestTgt.x - chest.pos.x) - 6.8 * chest.vel.x, -20, 20) * dt;
+    chest.vel.z +=
+      THREE.MathUtils.clamp(kChestXZ * (chestTgt.z - chest.pos.z) - 6.8 * chest.vel.z, -20, 20) * dt;
+
+    // Counteract head/arm hang sag slightly during late upright/crouch stabilization
+    ctx.bodies[SEG.HEAD].vel.y += GRAVITY * 0.72 * liftDrive * dt;
+    ctx.bodies[SEG.L_THIGH].vel.y += GRAVITY * 0.45 * liftDrive * dt;
+    ctx.bodies[SEG.R_THIGH].vel.y += GRAVITY * 0.45 * liftDrive * dt;
+
+    // Planted foot traction & push-hand guidance so stance anchors physically on stairs/ramps/floor
+    if (p > 0.28) {
+      const footGain = THREE.MathUtils.smoothstep(p, 0.28, 0.72) * liftDrive;
+      const kFoot = 38 * footGain;
+      for (const fIdx of [SEG.L_FOOT, SEG.R_FOOT]) {
+        const fb = ctx.bodies[fIdx];
+        const ft = ctx.getUpTargetPos[fIdx];
+        fb.vel.x += THREE.MathUtils.clamp(kFoot * (ft.x - fb.pos.x) - 6.5 * fb.vel.x, -16, 16) * dt;
+        fb.vel.z += THREE.MathUtils.clamp(kFoot * (ft.z - fb.pos.z) - 6.5 * fb.vel.z, -16, 16) * dt;
+      }
+    }
+    if (p > 0.14 && p < 0.74) {
+      const handPushGain = Math.sin(THREE.MathUtils.clamp((p - 0.14) / 0.60, 0, 1) * Math.PI) * liftDrive;
+      const kHand = 24 * handPushGain;
+      for (const hIdx of [SEG.L_HAND, SEG.R_HAND]) {
+        const hb = ctx.bodies[hIdx];
+        const ht = ctx.getUpTargetPos[hIdx];
+        hb.vel.x += THREE.MathUtils.clamp(kHand * (ht.x - hb.pos.x) - 5.2 * hb.vel.x, -14, 14) * dt;
+        hb.vel.y += THREE.MathUtils.clamp(kHand * (ht.y - hb.pos.y) - 5.2 * hb.vel.y, -14, 14) * dt;
+        hb.vel.z += THREE.MathUtils.clamp(kHand * (ht.z - hb.pos.z) - 5.2 * hb.vel.z, -14, 14) * dt;
+      }
+    }
+  }
 }
 
 export function stepActiveStandPostPhysics(

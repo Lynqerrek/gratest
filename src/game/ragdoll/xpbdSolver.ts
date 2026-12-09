@@ -522,7 +522,9 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
     if (b.touchedGround) {
       // GTA 5 velocity-dependent ground friction: fast impacts slide & tumble before Coulomb friction settles
       const maxBounce =
-        ctx.mode === 'LIMP' && ctx.limpTimer < 0.06
+        ctx.mode === 'GET_UP' && b.preVel.y > 0.04
+          ? Math.min(b.preVel.y + 0.08, 3.2)
+          : ctx.mode === 'LIMP' && ctx.limpTimer < 0.06
           ? Math.max(b.preVel.y, 0.05)
           : ctx.mode === 'LIMP' && b.preVel.y < -6.5
           ? Math.min(0.22, -b.preVel.y * 0.025)

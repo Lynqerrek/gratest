@@ -24,6 +24,7 @@ import {
   isBackwardInputHeld,
   isJumpControlCode,
   isSprintControlCode,
+  JUMP_STAMINA_COST,
   MAX_STAMINA,
   MovementRuntimeState,
   MovementStepContext,
@@ -84,6 +85,9 @@ export class MovementEngine implements MovementRuntimeState {
   public landRollDirX = -1;
   public landRollDirZ = 0;
   public rollJumpQueued = false;
+  public jumpDiveChordQueued = false;
+  public crouchChordTimer = 0;
+  public crouchPreToggleWanted = false;
   public landingImpact = 0;
   public landingImpactSide = 0;
   public visualStepOffsetY = 0;
@@ -213,6 +217,9 @@ export class MovementEngine implements MovementRuntimeState {
     this.landRollDirX = -1;
     this.landRollDirZ = 0;
     this.rollJumpQueued = false;
+    this.jumpDiveChordQueued = false;
+    this.crouchChordTimer = 0;
+    this.crouchPreToggleWanted = false;
     this.landingImpact = 0;
     this.landingImpactSide = 0;
     this.visualStepOffsetY = 0;
@@ -349,6 +356,9 @@ export class MovementEngine implements MovementRuntimeState {
 
     if (isJumpControlCode(code, settings) && !this.ragdollEngine.playerState.active) {
       this.jumpQueued = true;
+      if (this.crouchChordTimer > 0) {
+        this.jumpDiveChordQueued = true;
+      }
     }
 
     if (code === 'KeyC') {
@@ -356,7 +366,19 @@ export class MovementEngine implements MovementRuntimeState {
         this.ladderDropQueued = true;
       } else if (!this.grounded && this.climbTimer <= 0 && !this.ragdollEngine.playerState.active) {
         this.rollJumpQueued = true;
+        if (this.jumpedIntoAir && this.airborneTime < 0.16 && this.vel.y > 1.5 && !this.combat.attackModeActive) {
+          this.jumpDiveChordQueued = true;
+        }
+      } else if (!this.ragdollEngine.playerState.active && (this.jumpQueued || this.jumpLaunchPending)) {
+        // Simultaneous Jump+C (Jump arrived first or during 65ms jump windup): queue dive instead of toggling crouch
+        this.jumpDiveChordQueued = true;
+        this.rollJumpQueued = true;
+        this.sprintRollQueued = false;
+        this.crouchWanted = false;
+        this.crouching = false;
       } else {
+        this.crouchPreToggleWanted = this.crouchWanted;
+        this.crouchChordTimer = 0.13;
         const isActivelySprinting = this.state === 'SPRINT' || this.state === 'TAP_SPRINT';
         if (isActivelySprinting && this.landHardTimer <= 0 && !this.crouching) {
           this.sprintRollQueued = true;
@@ -430,6 +452,9 @@ export class MovementEngine implements MovementRuntimeState {
     }
     if (this.doorBargeCooldown > 0) {
       this.doorBargeCooldown = Math.max(0, this.doorBargeCooldown - dt);
+    }
+    if (this.crouchChordTimer > 0) {
+      this.crouchChordTimer = Math.max(0, this.crouchChordTimer - dt);
     }
     this.combat.tickTimers(dt);
 
@@ -573,6 +598,35 @@ export class MovementEngine implements MovementRuntimeState {
       return;
     }
 
+    // 3a. Immediate early-air Jump+C chord conversion into full forward dive
+    if (!this.grounded && this.jumpDiveChordQueued) {
+      this.jumpDiveChordQueued = false;
+      if (
+        this.jumpedIntoAir &&
+        this.airborneTime < 0.16 &&
+        this.vel.y > 1.5 &&
+        !this.combat.attackModeActive &&
+        this.climbTimer <= 0 &&
+        !this.activeLadder &&
+        (ctx.settings.infiniteStamina || this.exhaustedTimer <= 0) &&
+        this.physics.hasOverheadClearance(
+          this.pos.x,
+          this.pos.y,
+          this.pos.z,
+          PHYSICS_CONSTANTS.STAND_HEIGHT
+        )
+      ) {
+        this.locomotion.executeRollJumpLaunch(
+          this,
+          this.physics,
+          desiredDirX,
+          desiredDirZ,
+          ctx.settings,
+          JUMP_STAMINA_COST
+        );
+      }
+    }
+
     // 3b. GTA-Style Grounded Attack Mode & Boxing Punch Stepping (delegated to CombatEngine)
     const combatCtx = this.createCombatContext({
       camYaw: ctx.camYaw,
@@ -669,7 +723,19 @@ export class MovementEngine implements MovementRuntimeState {
 
     if (this.sprintRollQueued) {
       this.sprintRollQueued = false;
+      // Defer sprint-roll only if Jump is also queued in the exact same frame so Jump+C chords dive cleanly
+      const chordDivePending =
+        this.jumpQueued &&
+        !this.combat.attackModeActive &&
+        (ctx.settings.infiniteStamina || this.exhaustedTimer <= 0) &&
+        this.physics.hasOverheadClearance(
+          this.pos.x,
+          this.pos.y,
+          this.pos.z,
+          PHYSICS_CONSTANTS.STAND_HEIGHT
+        );
       if (
+        !chordDivePending &&
         this.grounded &&
         this.landHardTimer <= 0 &&
         !this.crouching &&
@@ -703,6 +769,7 @@ export class MovementEngine implements MovementRuntimeState {
       );
       if (mounted) {
         this.jumpQueued = false;
+        this.jumpDiveChordQueued = false;
         this.state = 'LADDER_CLIMB';
         return;
       }
@@ -716,22 +783,32 @@ export class MovementEngine implements MovementRuntimeState {
         this.landHardTimer > 0
           ? 1 - this.landHardTimer / Math.max(0.01, this.landHardDuration)
           : 1;
-      const canExitRollJump = this.landHardTimer <= 0 || rollProgCur >= 0.80;
+      const isIncipientChordRoll =
+        this.crouchChordTimer > 0 &&
+        this.landRollKind === 'PARKOUR' &&
+        this.landHardTimer > 0 &&
+        rollProgCur < 0.24;
+      const canExitRollJump =
+        this.landHardTimer <= 0 || rollProgCur >= 0.80 || isIncipientChordRoll;
 
       if (this.grounded && canExitRollJump) {
         const canActionStamina = ctx.settings.infiniteStamina || this.exhaustedTimer <= 0;
+        const hasStandClearance = this.physics.hasOverheadClearance(
+          this.pos.x,
+          this.pos.y,
+          this.pos.z,
+          PHYSICS_CONSTANTS.STAND_HEIGHT
+        );
+        const chordDive = this.jumpDiveChordQueued || this.crouchChordTimer > 0;
+
         if (this.combat.attackModeActive && canActionStamina) {
+          this.jumpDiveChordQueued = false;
+          this.crouchChordTimer = 0;
           this.locomotion.triggerCombatRoll(this, dir, this.combat, ctx.settings, ctx.camYaw, ctx);
         } else if (
-          this.crouching &&
-          dir.hasMoveInput &&
+          ((this.crouching && dir.hasMoveInput) || chordDive) &&
           canActionStamina &&
-          this.physics.hasOverheadClearance(
-            this.pos.x,
-            this.pos.y,
-            this.pos.z,
-            PHYSICS_CONSTANTS.STAND_HEIGHT
-          )
+          hasStandClearance
         ) {
           this.locomotion.executeRollJumpLaunch(
             this,
@@ -741,19 +818,12 @@ export class MovementEngine implements MovementRuntimeState {
             ctx.settings
           );
         } else {
+          this.jumpDiveChordQueued = false;
           if (this.landHardTimer > 0) {
             this.landHardTimer = 0;
             this.landRollKind = null;
           }
-          if (
-            this.crouching &&
-            this.physics.hasOverheadClearance(
-              this.pos.x,
-              this.pos.y,
-              this.pos.z,
-              PHYSICS_CONSTANTS.STAND_HEIGHT
-            )
-          ) {
+          if (this.crouching && hasStandClearance) {
             this.crouching = false;
             this.crouchWanted = false;
           }

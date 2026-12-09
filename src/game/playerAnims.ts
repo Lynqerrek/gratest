@@ -417,7 +417,7 @@ const _rKinetic: FootKineticSample = {
 const _flatFloorSampler = (_x: number, _z: number, refY: number) => refY;
 const _travelDirWorld = new THREE.Vector3();
 
-interface FootprintSampleResult {
+export interface FootprintSampleResult {
   surfaceY: number;
   hardFloorY: number;
   nudgeFwd: number;
@@ -458,7 +458,7 @@ const RAGDOLL_CONTACT_PARTS: readonly [RagdollContactKey, number][] = [
   ['rightFoot', 0.052],
 ];
 
-function sampleStairAwareFootprint(
+export function sampleStairAwareFootprint(
   sampleSurfaceHeight: (x: number, z: number, refY: number) => number,
   footPos: THREE.Vector3,
   fwdVec: THREE.Vector3,
@@ -535,7 +535,7 @@ function sampleStairAwareFootprint(
   return out;
 }
 
-function getRequiredAnkleClearance(footPitch: number): number {
+export function getRequiredAnkleClearance(footPitch: number): number {
   const toeDrop = footPitch > 0 ? 0.19 * Math.sin(Math.min(footPitch, 1.1)) : 0;
   const heelDrop = footPitch < 0 ? 0.065 * Math.sin(Math.min(-footPitch, 1.1)) : 0;
   return FOOT_SOLE_HEIGHT + Math.max(toeDrop, heelDrop) + 0.004;
@@ -622,6 +622,55 @@ function applyTwoBoneArmIK(
   hand.rotation.x = THREE.MathUtils.lerp(hand.rotation.x, handPitchTarget, weight);
   hand.rotation.y = THREE.MathUtils.lerp(hand.rotation.y, handYawTarget, weight);
   hand.rotation.z = THREE.MathUtils.lerp(hand.rotation.z, handRollTarget, weight);
+}
+
+export function computeTwoBoneLegLocalIK(
+  pelvisPos: THREE.Vector3,
+  pelvisQuat: THREE.Quaternion,
+  hipLocalPos: THREE.Vector3,
+  targetAnkleWorld: THREE.Vector3,
+  sideSign: 1 | -1,
+  clampAboveHip: boolean,
+  poleOutward: number,
+  outHipLocalQuat: THREE.Quaternion,
+  thighLen = THIGH_LEN,
+  shinLen = SHIN_LEN,
+  poleLocalOverride?: THREE.Vector3 | null
+): number | null {
+  _hipWorld.copy(hipLocalPos).applyQuaternion(pelvisQuat).add(pelvisPos);
+  const safeTargetY = clampAboveHip
+    ? Math.min(targetAnkleWorld.y, _hipWorld.y - 0.18)
+    : targetAnkleWorld.y;
+
+  _pelvisInvQ.copy(pelvisQuat).invert();
+  _ikLocalT
+    .set(targetAnkleWorld.x, safeTargetY, targetAnkleWorld.z)
+    .sub(pelvisPos)
+    .applyQuaternion(_pelvisInvQ);
+
+  _ikDir.subVectors(_ikLocalT, hipLocalPos);
+  const rawDist = _ikDir.length();
+  if (rawDist < 1e-4) return null;
+  _ikDir.divideScalar(rawDist);
+
+  const dist = THREE.MathUtils.clamp(rawDist, 0.16, thighLen + shinLen - 0.006);
+
+  if (poleLocalOverride && poleLocalOverride.lengthSq() > 1e-5) {
+    _ikPole.copy(poleLocalOverride).normalize();
+  } else {
+    const highLift = THREE.MathUtils.clamp((_ikDir.y + 0.25) / 1.1, 0, 1);
+    _ikPole
+      .set(
+        sideSign * (poleOutward + highLift * 0.04),
+        0.22 + highLift * 0.92,
+        Math.max(0.18, 0.98 - highLift * 0.72)
+      )
+      .normalize();
+  }
+
+  const kneeFlex = solveTwoBoneBasis(dist, thighLen, shinLen, -1, sideSign * 0.05, 0.98, 0.08);
+  outHipLocalQuat.copy(_ikQuat);
+  return kneeFlex;
 }
 
 export function applyTwoBoneLegIK(
@@ -3367,28 +3416,34 @@ export function updatePlayerAnimation(
 
   joints.spine.rotation.x = d(joints.spine.rotation.x, TARGET.spinePitch);
   joints.spine.rotation.y = d(joints.spine.rotation.y, TARGET.spineYaw);
+  joints.spine.rotation.z = d(joints.spine.rotation.z, 0);
   joints.chest.rotation.x = d(joints.chest.rotation.x, TARGET.chestPitch);
   joints.chest.rotation.y = d(joints.chest.rotation.y, TARGET.chestYaw);
   joints.chest.rotation.z = d(joints.chest.rotation.z, TARGET.chestRoll);
 
+  joints.neck.rotation.x = d(joints.neck.rotation.x, 0);
+  joints.neck.rotation.y = d(joints.neck.rotation.y, 0);
+  joints.neck.rotation.z = d(joints.neck.rotation.z, 0);
+
   joints.head.rotation.x = d(joints.head.rotation.x, TARGET.headPitch);
   joints.head.rotation.y = d(joints.head.rotation.y, TARGET.headYaw);
+  joints.head.rotation.z = d(joints.head.rotation.z, 0);
 
   const dampRot = (e: THREE.Euler, x: number, y = 0, z = 0) => e.set(d(e.x, x), d(e.y, y), d(e.z, z));
   dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ);
-  joints.leftElbow.rotation.x = d(joints.leftElbow.rotation.x, TARGET.lElbowX);
+  dampRot(joints.leftElbow.rotation, TARGET.lElbowX);
   dampRot(joints.leftHand.rotation, TARGET.lHandX);
 
   dampRot(joints.rightShoulder.rotation, TARGET.rShoulderX, 0, TARGET.rShoulderZ);
-  joints.rightElbow.rotation.x = d(joints.rightElbow.rotation.x, TARGET.rElbowX);
+  dampRot(joints.rightElbow.rotation, TARGET.rElbowX);
   dampRot(joints.rightHand.rotation, TARGET.rHandX);
 
   dampRot(joints.leftHip.rotation, TARGET.lHipX, TARGET.lHipY, TARGET.lHipZ);
-  joints.leftKnee.rotation.x = d(joints.leftKnee.rotation.x, TARGET.lKneeX);
+  dampRot(joints.leftKnee.rotation, TARGET.lKneeX);
   dampRot(joints.leftFoot.rotation, TARGET.lFootX);
 
   dampRot(joints.rightHip.rotation, TARGET.rHipX, TARGET.rHipY, TARGET.rHipZ);
-  joints.rightKnee.rotation.x = d(joints.rightKnee.rotation.x, TARGET.rKneeX);
+  dampRot(joints.rightKnee.rotation, TARGET.rKneeX);
   dampRot(joints.rightFoot.rotation, TARGET.rFootX);
 
   // 1) Precision 4-Limb Rung Grabbing IK on Ladder

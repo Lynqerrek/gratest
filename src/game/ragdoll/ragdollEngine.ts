@@ -265,10 +265,10 @@ export class RagdollEngine {
     rotationRef.grounded = this.playerState.onGround;
 
     // Track pelvis smoothly without jarring camera height snaps
-    const targetAnchorY = Math.max(
-      ragFloor.y,
-      this.pelvisTmp.y - (playerRagdoll.mode === 'GET_UP' ? 0.88 : 0.28)
-    );
+    const getUpAnchorOffset = playerRagdoll.mode === 'GET_UP'
+      ? (playerRagdoll.isGetUpLowRoof() ? 0.43 : 0.88)
+      : 0.28;
+    const targetAnchorY = Math.max(ragFloor.y, this.pelvisTmp.y - getUpAnchorOffset);
     pos.x = this.pelvisTmp.x;
     pos.z = this.pelvisTmp.z;
     pos.y = THREE.MathUtils.damp(pos.y, targetAnchorY, 14, dt);
@@ -283,12 +283,19 @@ export class RagdollEngine {
     if (!this.playerState.onGround) {
       this.playerState.airTime += dt;
     } else if (!wastedNow && playerRagdoll.hasFinishedRecovery()) {
+      const recoveryIk = playerRagdoll.getRecoveryIkState(ragFloor.y);
       this.playerState.active = false;
       this.playerState.onGround = false;
       const recoveredYaw = normalizeAngleRad(playerRagdoll.getCurrentYaw());
       playerRagdoll.mode = 'CALM';
-      playerRagdoll.restoreProceduralRigFrame(true);
-      callbacks.onRecovered(this.pelvisTmp.x, ragFloor.y, this.pelvisTmp.z, recoveredYaw);
+      playerRagdoll.restoreProceduralRigFrame(true, ragFloor.y);
+      callbacks.onRecovered(
+        this.pelvisTmp.x,
+        ragFloor.y,
+        this.pelvisTmp.z,
+        recoveredYaw,
+        recoveryIk
+      );
       return 'RECOVERED';
     }
 

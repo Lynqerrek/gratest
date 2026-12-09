@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FootprintSampleResult } from '../playerAnims';
 import { PlayerJoints } from '../playerModel';
 import {
   SurfaceType,
@@ -138,11 +139,28 @@ export interface PlayerRagdollStepCallbacks {
   getFloorHeightUnder: (x: number, z: number, currentY: number) => { y: number; surface: SurfaceType };
   onFallDamage: (impactSpeed: number, surface: SurfaceType) => void;
   onFloorImpact: (x: number, floorY: number, z: number, slapScale: number) => void;
-  onRecovered: (pelvisX: number, floorY: number, pelvisZ: number, recoveredYaw: number) => void;
+  onRecovered: (
+    pelvisX: number,
+    floorY: number,
+    pelvisZ: number,
+    recoveredYaw: number,
+    recoveryIk: RecoveryIkState
+  ) => void;
   isWasted?: () => boolean;
 }
 
 export type PlayerRagdollStepResult = 'ACTIVE' | 'RECOVERED';
+
+export interface RecoveryIkState {
+  basePelvisY: number;
+  pelvisIkDrop: number;
+  lFootSurfaceY: number;
+  rFootSurfaceY: number;
+  lFootTargetY: number;
+  rFootTargetY: number;
+  lFootIkBlend: number;
+  rFootIkBlend: number;
+}
 
 export interface RagdollInternalContext {
   readonly joints: PlayerJoints;
@@ -187,6 +205,18 @@ export interface RagdollInternalContext {
   getUpAnchorX: number;
   getUpAnchorZ: number;
   getUpFloorY: number;
+  getUpHeadroom: number;
+  getUpLowRoof: boolean;
+  getUpIkInitialized: boolean;
+  getUpPelFloorY: number;
+  getUpPelvisIkDrop: number;
+  getUpBasePelvisY: number;
+  getUpLFootSurfaceY: number;
+  getUpRFootSurfaceY: number;
+  getUpLFootTargetY: number;
+  getUpRFootTargetY: number;
+  getUpLFootIkBlend: number;
+  getUpRFootIkBlend: number;
   currentYaw: number;
   impactPeakSpeed: number;
   airbornePeakSpeed: number;
@@ -300,6 +330,26 @@ export interface RagdollInternalContext {
   readonly _ptFootHeel: THREE.Vector3;
   readonly _ptFootToe: THREE.Vector3;
   readonly _floorNormalTmp: { ny: number; nz: number };
+
+  // Scratch buffers for GET_UP Two-Bone Foot IK
+  readonly _ikFwdVec: THREE.Vector3;
+  readonly _ikSideVec: THREE.Vector3;
+  readonly _ikLFootTarget: THREE.Vector3;
+  readonly _ikRFootTarget: THREE.Vector3;
+  readonly _ikLHipWorld: THREE.Vector3;
+  readonly _ikRHipWorld: THREE.Vector3;
+  readonly _ikLAnkleWorld: THREE.Vector3;
+  readonly _ikRAnkleWorld: THREE.Vector3;
+  readonly _ikFootprintL: FootprintSampleResult;
+  readonly _ikFootprintR: FootprintSampleResult;
+  readonly _ikPelInvQ: THREE.Quaternion;
+  readonly _ikHipLocalQ: THREE.Quaternion;
+  readonly _ikFkHipLocalQ: THREE.Quaternion;
+  readonly _ikShinLocalQ: THREE.Quaternion;
+  readonly _ikFootDesiredQ: THREE.Quaternion;
+  readonly _ikFkAnkleLocalQ: THREE.Quaternion;
+  readonly _ikRootYawQ: THREE.Quaternion;
+  readonly _ikFootEuler: THREE.Euler;
 }
 
 export function createRagdollContext(
@@ -400,13 +450,25 @@ export function createRagdollContext(
     impactStunTimer: 0,
     postStunTimer: 0,
     getUpTimer: 0,
-    getUpDuration: 1.58,
+    getUpDuration: 1.38,
     getUpFinishedFlag: false,
     getUpSupine: true,
     getUpRollSide: 1,
     getUpAnchorX: 0,
     getUpAnchorZ: 0,
     getUpFloorY: 0.022,
+    getUpHeadroom: Infinity,
+    getUpLowRoof: false,
+    getUpIkInitialized: false,
+    getUpPelFloorY: 0.022,
+    getUpPelvisIkDrop: 0,
+    getUpBasePelvisY: 0,
+    getUpLFootSurfaceY: 0.022,
+    getUpRFootSurfaceY: 0.022,
+    getUpLFootTargetY: 0.104,
+    getUpRFootTargetY: 0.104,
+    getUpLFootIkBlend: 0,
+    getUpRFootIkBlend: 0,
     currentYaw: spawnYaw,
     impactPeakSpeed: 0,
     airbornePeakSpeed: 0,
@@ -520,5 +582,24 @@ export function createRagdollContext(
     _ptFootHeel: new THREE.Vector3(0, -0.008, -BONE_DIM.FOOT_COM_Z),
     _ptFootToe: new THREE.Vector3(0, -0.008, 0.105),
     _floorNormalTmp: { ny: 1, nz: 0 },
+
+    _ikFwdVec: new THREE.Vector3(),
+    _ikSideVec: new THREE.Vector3(),
+    _ikLFootTarget: new THREE.Vector3(),
+    _ikRFootTarget: new THREE.Vector3(),
+    _ikLHipWorld: new THREE.Vector3(),
+    _ikRHipWorld: new THREE.Vector3(),
+    _ikLAnkleWorld: new THREE.Vector3(),
+    _ikRAnkleWorld: new THREE.Vector3(),
+    _ikFootprintL: { surfaceY: 0, hardFloorY: 0, nudgeFwd: 0 },
+    _ikFootprintR: { surfaceY: 0, hardFloorY: 0, nudgeFwd: 0 },
+    _ikPelInvQ: new THREE.Quaternion(),
+    _ikHipLocalQ: new THREE.Quaternion(),
+    _ikFkHipLocalQ: new THREE.Quaternion(),
+    _ikShinLocalQ: new THREE.Quaternion(),
+    _ikFootDesiredQ: new THREE.Quaternion(),
+    _ikFkAnkleLocalQ: new THREE.Quaternion(),
+    _ikRootYawQ: new THREE.Quaternion(),
+    _ikFootEuler: new THREE.Euler(0, 0, 0, 'YXZ'),
   };
 }
