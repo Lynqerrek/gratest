@@ -97,6 +97,8 @@ export class StrikeExecutionController {
     const isPushKick = type === 'FRONT_PUSH_KICK' || type === 'LEFT_FRONT_PUSH_KICK';
     const isRoundhouse = type === 'ROUNDHOUSE_KICK' || type === 'LEFT_ROUNDHOUSE_KICK';
     const isStomp = type === 'STOMP' || type === 'LEFT_STOMP';
+    const isDownBackfist =
+      type === 'RIGHT_DOWN_BACKFIST' || type === 'LEFT_DOWN_BACKFIST';
 
     state.punchDuration =
       type === 'JAB'
@@ -123,6 +125,8 @@ export class StrikeExecutionController {
         ? 0.42
         : isPushKick || type === 'LEFT_OVERHAND'
         ? 0.44
+        : isDownBackfist
+        ? 0.54
         : isRoundhouse
         ? 0.48
         : 0.46; // RIGHT_OVERHAND
@@ -169,12 +173,11 @@ export class StrikeExecutionController {
 
     let nextRotation = ctx.currentRotation;
     if (state.lockedTargetDummy) {
-      const toTargetYaw = Math.atan2(
-        state.lockedTargetDummy.x - ctx.pos.x,
-        state.lockedTargetDummy.z - ctx.pos.z
-      );
+      const aimX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
+      const aimZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
+      const toTargetYaw = Math.atan2(aimX - ctx.pos.x, aimZ - ctx.pos.z);
       const yawDiff = shortestAngleDiff(nextRotation, toTargetYaw);
-      nextRotation = normalizeAngle(nextRotation + yawDiff * (isKickOrKnee ? 0.94 : 0.86));
+      nextRotation = normalizeAngle(nextRotation + yawDiff * (isKickOrKnee ? 0.94 : isDownBackfist ? 0.92 : 0.86));
     } else {
       const yawDiff = shortestAngleDiff(nextRotation, ctx.camYaw);
       nextRotation = normalizeAngle(nextRotation + yawDiff * 0.65);
@@ -196,6 +199,8 @@ export class StrikeExecutionController {
         ? 2.10
         : isStomp
         ? 1.75
+        : isDownBackfist
+        ? 1.85
         : isKickOrKnee
         ? 2.15
         : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
@@ -222,6 +227,7 @@ export class StrikeExecutionController {
         type === 'LEFT_ELBOW' ||
         isKnee ||
         isStomp ||
+        isDownBackfist ||
         type === 'RIGHT_UPPERCUT' ||
         type === 'LEFT_UPPERCUT' ||
         type === 'RIGHT_BODY_HOOK' ||
@@ -248,6 +254,18 @@ export class StrikeExecutionController {
               ? 0.75
               : 1.25
             : Math.min(isStomp ? 2.15 : 2.75, baseLunge * (steppingIn ? 1.08 : 0.96) + kickClose);
+      } else if (isDownBackfist) {
+        const partDist = Math.hypot(
+          state.lockedTargetWorld.x - ctx.pos.x,
+          state.lockedTargetWorld.z - ctx.pos.z
+        );
+        const downIdealPocket = 0.54;
+        const downGapDelta = Math.max(0, partDist - downIdealPocket);
+        const downClose = THREE.MathUtils.clamp(downGapDelta * 2.75, 0, 1.45);
+        lungeSpd =
+          partDist <= downIdealPocket + 0.05
+            ? 0.45
+            : Math.min(3.35, baseLunge * (steppingIn ? 1.08 : 0.96) + downClose);
       } else {
         const punchClose = THREE.MathUtils.clamp(gapDelta * 2.55, 0, 0.95);
         lungeSpd =
@@ -293,6 +311,9 @@ export class StrikeExecutionController {
       const isPushKick = state.punchType === 'FRONT_PUSH_KICK' || state.punchType === 'LEFT_FRONT_PUSH_KICK';
       const isRoundhouse = state.punchType === 'ROUNDHOUSE_KICK' || state.punchType === 'LEFT_ROUNDHOUSE_KICK';
       const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+      const isDownBackfist =
+        state.punchType === 'RIGHT_DOWN_BACKFIST' ||
+        state.punchType === 'LEFT_DOWN_BACKFIST';
 
       const hitPeak =
         state.punchType === 'JAB'
@@ -313,18 +334,19 @@ export class StrikeExecutionController {
           ? 0.33
           : isPushKick || isStomp
           ? 0.34
+          : isDownBackfist
+          ? 0.36
           : state.punchType === 'RIGHT_OVERHAND' ||
             state.punchType === 'LEFT_OVERHAND' ||
             isRoundhouse
           ? 0.37
           : 0.33;
       if (!state.punchHitApplied && p < hitPeak && state.lockedTargetDummy) {
-        const toTargetYaw = Math.atan2(
-          state.lockedTargetDummy.x - ctx.pos.x,
-          state.lockedTargetDummy.z - ctx.pos.z
-        );
+        const trackX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
+        const trackZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
+        const toTargetYaw = Math.atan2(trackX - ctx.pos.x, trackZ - ctx.pos.z);
         const trackYawDiff = shortestAngleDiff(ctx.currentRotation, toTargetYaw);
-        const trackRate = isKickOrKnee ? 11.5 : 5.5;
+        const trackRate = isKickOrKnee ? 11.5 : isDownBackfist ? 9.0 : 5.5;
         ctx.setRotation(
           normalizeAngle(
             ctx.currentRotation + trackYawDiff * Math.min(1, combatDt * trackRate)
@@ -347,17 +369,23 @@ export class StrikeExecutionController {
           ? 3.2
           : 11.5
         : p < hitPeak + 0.06
-        ? 3.4
+        ? isDownBackfist
+          ? 2.6
+          : 3.4
         : 11.0;
       state.punchLungeVelX = THREE.MathUtils.damp(state.punchLungeVelX, 0, lungeDamp, combatDt);
       state.punchLungeVelZ = THREE.MathUtils.damp(state.punchLungeVelZ, 0, lungeDamp, combatDt);
 
-      // Prevent lunging inward through locked target capsule
+      // Prevent lunging inward through locked target capsule (or past laying target part)
       if (state.lockedTargetDummy) {
-        const dx = state.lockedTargetDummy.x - ctx.pos.x;
-        const dz = state.lockedTargetDummy.z - ctx.pos.z;
+        const blockX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
+        const blockZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
+        const dx = blockX - ctx.pos.x;
+        const dz = blockZ - ctx.pos.z;
         const dist = Math.hypot(dx, dz);
-        const minPocket = PLAYER_RADIUS + state.lockedTargetDummy.radius + 0.06;
+        const minPocket = isDownBackfist
+          ? 0.48
+          : PLAYER_RADIUS + state.lockedTargetDummy.radius + 0.06;
         if (dist <= minPocket && dist > 1e-4) {
           const nx = dx / dist;
           const nz = dz / dist;

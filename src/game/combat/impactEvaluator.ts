@@ -110,10 +110,13 @@ export class ImpactEvaluator {
     const isClinchKnee =
       state.punchType === 'CLINCH_KNEE' || state.punchType === 'LEFT_CLINCH_KNEE';
     const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+    const isDownBackfist =
+      state.punchType === 'RIGHT_DOWN_BACKFIST' ||
+      state.punchType === 'LEFT_DOWN_BACKFIST';
     const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isStomp;
     const isLegStrike = isKick || isClinchKnee;
     const punchHeightBottom =
-      !ctx.grounded || isStomp ? ctx.pos.y - 0.65 : ctx.pos.y - 0.15;
+      !ctx.grounded || isStomp || isDownBackfist ? ctx.pos.y - 0.65 : ctx.pos.y - 0.15;
     const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 1.92);
     const isLeftSide =
       isJab ||
@@ -121,6 +124,7 @@ export class ImpactEvaluator {
       state.punchType === 'LEFT_BODY_HOOK' ||
       isShovelHook ||
       state.punchType === 'LEFT_OVERHAND' ||
+      state.punchType === 'LEFT_DOWN_BACKFIST' ||
       state.punchType === 'LEFT_UPPERCUT' ||
       state.punchType === 'LEFT_ELBOW' ||
       state.punchType === 'LEFT_FRONT_PUSH_KICK' ||
@@ -132,6 +136,8 @@ export class ImpactEvaluator {
 
     const strikeReachPad = isStomp
       ? 1.56
+      : isDownBackfist
+      ? 1.58
       : isKick
       ? 1.82
       : isElbow
@@ -210,6 +216,8 @@ export class ImpactEvaluator {
         const isStandingDummy = dummy.height >= 1.0;
         const strikeReachPad3D = isKick
           ? 0.36
+          : isDownBackfist
+          ? 0.34
           : isClinchKnee
           ? 0.24
           : isElbow
@@ -347,6 +355,8 @@ export class ImpactEvaluator {
             ? 3.8
             : isStomp
             ? 7.8
+            : isDownBackfist
+            ? 7.6
             : isFrontPushKick
             ? 9.2
             : isRoundhouseKick
@@ -386,6 +396,10 @@ export class ImpactEvaluator {
             ? state.punchType === 'LEFT_ROUNDHOUSE_KICK'
               ? -4.6
               : -3.2
+            : isDownBackfist
+            ? isLeftSide
+              ? -1.6
+              : 1.6
             : isLowLegKick
             ? isLeftSide
               ? -2.8
@@ -402,6 +416,8 @@ export class ImpactEvaluator {
           ? 5.6
           : isStomp
           ? -7.2
+          : isDownBackfist
+          ? -6.8
           : isClinchKnee
           ? isAirborneStrike
             ? 4.8
@@ -426,7 +442,7 @@ export class ImpactEvaluator {
           ? -1.4
           : -0.75;
 
-        const horizScale = isStomp ? 0.28 : 1.0;
+        const horizScale = isStomp ? 0.28 : isDownBackfist ? 0.36 : 1.0;
         const impWorldX = knockDirX * knockStrength * horizScale + leftX * lateralWhip;
         const impWorldZ = knockDirZ * knockStrength * horizScale + leftZ * lateralWhip;
         if (dummy.applyHitImpulse) {
@@ -456,8 +472,8 @@ export class ImpactEvaluator {
           contactZ,
           isJab
             ? 0.45
-            : isRoundhouseKick || isFrontPushKick || isOverhand
-            ? 0.96
+            : isRoundhouseKick || isFrontPushKick || isOverhand || isDownBackfist
+            ? 0.94
             : isElbow || isUppercut || isClinchKnee
             ? 0.88
             : isBodyHook || isBodyCross || isLowLegKick
@@ -473,6 +489,8 @@ export class ImpactEvaluator {
           ? 0.65
           : isRoundhouseKick || isFrontPushKick || isOverhand
           ? 1.55
+          : isDownBackfist
+          ? 1.45
           : isUppercut || isShovelHook || isClinchKnee
           ? 1.35
           : 1.15;
@@ -481,6 +499,8 @@ export class ImpactEvaluator {
           ? 0.018
           : isOverhand || isElbow || isRoundhouseKick || isFrontPushKick
           ? 0.048
+          : isDownBackfist
+          ? 0.044
           : isUppercut || isBodyHook || isBodyCross || isClinchKnee || isLowLegKick
           ? 0.040
           : 0.032;
@@ -490,6 +510,8 @@ export class ImpactEvaluator {
             ? 1.1
             : isOverhand || isRoundhouseKick || isFrontPushKick
             ? 2.6
+            : isDownBackfist
+            ? 2.35
             : isUppercut || isBodyHook || isBodyCross || isClinchKnee
             ? 2.2
             : 1.95)
@@ -498,11 +520,14 @@ export class ImpactEvaluator {
           ? 0.9
           : isOverhand || isRoundhouseKick || isFrontPushKick
           ? 2.4
+          : isDownBackfist
+          ? 2.1
           : isUppercut || isBodyHook || isBodyCross || isClinchKnee
           ? 1.9
           : 1.6;
         state.camPunchRollVel +=
-          strikeSide * (isJab ? 0.14 : isOverhand || isRoundhouseKick ? 0.38 : 0.26);
+          strikeSide *
+          (isJab ? 0.14 : isOverhand || isRoundhouseKick ? 0.38 : isDownBackfist ? 0.30 : 0.26);
         hitSomething = true;
       }
     }
@@ -644,7 +669,7 @@ export class ImpactEvaluator {
       if (doorOrWallHit) {
         staminaSpent = isJab ? 4 : 6;
       } else if (allowWhiffStamina) {
-        staminaSpent = isJab ? 2.5 : isOverhand ? 5.5 : 4.0;
+        staminaSpent = isJab ? 2.5 : isOverhand ? 5.5 : isDownBackfist ? 4.5 : 4.0;
       }
     }
 

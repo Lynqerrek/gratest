@@ -41,6 +41,8 @@ export const PUNCH_BODY_DAMAGE_TABLE: Record<PunchStrikeType, Record<HitBodyPart
   RIGHT_UPPERCUT: { HEAD: 22, CHEST: 13, STOMACH: 16, L_ARM: 8, R_ARM: 8, L_LEG: 9, R_LEG: 9 },
   LEFT_OVERHAND: { HEAD: 21, CHEST: 14, STOMACH: 10, L_ARM: 10, R_ARM: 11, L_LEG: 10, R_LEG: 10 },
   RIGHT_OVERHAND: { HEAD: 24, CHEST: 15, STOMACH: 11, L_ARM: 12, R_ARM: 10, L_LEG: 11, R_LEG: 11 },
+  LEFT_DOWN_BACKFIST: { HEAD: 21, CHEST: 18, STOMACH: 19, L_ARM: 12, R_ARM: 12, L_LEG: 14, R_LEG: 14 },
+  RIGHT_DOWN_BACKFIST: { HEAD: 23, CHEST: 19, STOMACH: 20, L_ARM: 13, R_ARM: 13, L_LEG: 15, R_LEG: 15 },
   LEFT_ELBOW: { HEAD: 18, CHEST: 13, STOMACH: 12, L_ARM: 10, R_ARM: 10, L_LEG: 9, R_LEG: 9 },
   RIGHT_ELBOW: { HEAD: 20, CHEST: 15, STOMACH: 13, L_ARM: 11, R_ARM: 11, L_LEG: 10, R_LEG: 10 },
   FRONT_PUSH_KICK: { HEAD: 16, CHEST: 19, STOMACH: 21, L_ARM: 12, R_ARM: 12, L_LEG: 13, R_LEG: 13 },
@@ -81,6 +83,8 @@ export const STRIKE_RANGE_GATES: Record<PunchStrikeType, { minGap: number; maxGa
   LEFT_ROUNDHOUSE_KICK: { minGap: 0.22, maxGap: 1.94 },
   STOMP: { minGap: 0.0, maxGap: 1.80 },
   LEFT_STOMP: { minGap: 0.0, maxGap: 1.80 },
+  RIGHT_DOWN_BACKFIST: { minGap: 0.0, maxGap: 1.80 },
+  LEFT_DOWN_BACKFIST: { minGap: 0.0, maxGap: 1.80 },
 };
 
 export interface CombatModeCheckContext {

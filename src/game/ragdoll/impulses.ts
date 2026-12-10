@@ -15,6 +15,7 @@ const RIGHT_STRIKES = new Set<PunchStrikeType>([
   'RIGHT_HOOK',
   'RIGHT_BODY_HOOK',
   'RIGHT_OVERHAND',
+  'RIGHT_DOWN_BACKFIST',
   'RIGHT_UPPERCUT',
   'RIGHT_ELBOW',
   'ROUNDHOUSE_KICK',
@@ -798,6 +799,8 @@ export function applyStandingImpulse(
   const isLowLegKick =
     strikeType === 'LOW_LEG_KICK' || strikeType === 'LEFT_LOW_LEG_KICK';
   const isStomp = strikeType === 'STOMP' || strikeType === 'LEFT_STOMP';
+  const isDownBackfist =
+    strikeType === 'RIGHT_DOWN_BACKFIST' || strikeType === 'LEFT_DOWN_BACKFIST';
   const isBodyHook = Boolean(strikeType && BODY_HOOK_STRIKES.has(strikeType));
   const sideSign = strikeType && RIGHT_STRIKES.has(strikeType) ? 1 : -1;
   const part: HitBodyPart = hitBodyPart ?? (isLowLegKick ? 'L_LEG' : isBodyHook || !isHigh ? 'STOMACH' : 'HEAD');
@@ -822,26 +825,35 @@ export function applyStandingImpulse(
     ctx.bodies[SEG.CHEST].angVel.z += tipAxisZ * 2.6 * pwr;
     ctx.bodies[SEG.HEAD].angVel.x += tipAxisX * 2.8 * pwr;
     ctx.bodies[SEG.HEAD].angVel.z += tipAxisZ * 2.8 * pwr;
-  } else if (isStomp) {
-    // Heavy downward heel stomp onto downed ragdoll: drives struck zone into the floor with minimal horizontal launch
-    const slamVy = -Math.max(4.5, Math.abs(impWorldY) * 0.72) * Math.min(1.4, pwr);
-    ctx.bodies[SEG.PELVIS].vel.y += slamVy * 0.55;
-    ctx.bodies[SEG.CHEST].vel.y += slamVy * 0.75;
+  } else if (isStomp || isDownBackfist) {
+    // Heavy downward strike onto downed ragdoll: drives struck zone into the floor with minimal horizontal launch
+    const slamScale = isStomp ? 0.72 : 0.66;
+    const slamVy = -Math.max(isStomp ? 4.5 : 4.0, Math.abs(impWorldY) * slamScale) * Math.min(1.4, pwr);
+    ctx.bodies[SEG.PELVIS].vel.y += slamVy * 0.50;
+    ctx.bodies[SEG.CHEST].vel.y += slamVy * 0.72;
     if (part === 'HEAD') {
       ctx.bodies[SEG.HEAD].vel.y += slamVy * 1.15;
-      ctx.bodies[SEG.HEAD].vel.x += dx * 1.2 * pwr;
-      ctx.bodies[SEG.HEAD].vel.z += dz * 1.2 * pwr;
-      ctx.bodies[SEG.HEAD].angVel.y += sideSign * 3.8 * pwr;
+      ctx.bodies[SEG.HEAD].vel.x += dx * (isDownBackfist ? 1.85 : 1.2) * pwr;
+      ctx.bodies[SEG.HEAD].vel.z += dz * (isDownBackfist ? 1.85 : 1.2) * pwr;
+      ctx.bodies[SEG.HEAD].angVel.y += sideSign * (isDownBackfist ? 5.2 : 3.8) * pwr;
     } else if (part === 'L_LEG' || part === 'R_LEG') {
       const thigh = part === 'L_LEG' ? SEG.L_THIGH : SEG.R_THIGH;
       const shin = part === 'L_LEG' ? SEG.L_SHIN : SEG.R_SHIN;
       ctx.bodies[thigh].vel.y += slamVy;
       ctx.bodies[shin].vel.y += slamVy * 1.1;
+    } else if (part === 'L_ARM' || part === 'R_ARM') {
+      const ua = part === 'L_ARM' ? SEG.L_UPPER_ARM : SEG.R_UPPER_ARM;
+      const fa = part === 'L_ARM' ? SEG.L_FORE_ARM : SEG.R_FORE_ARM;
+      ctx.bodies[ua].vel.y += slamVy * 0.9;
+      ctx.bodies[fa].vel.y += slamVy * 1.05;
+      ctx.bodies[fa].vel.x += dx * 1.6 * pwr;
+      ctx.bodies[fa].vel.z += dz * 1.6 * pwr;
     } else {
       ctx.bodies[SEG.SPINE].vel.y += slamVy * 0.95;
       ctx.bodies[SEG.CHEST].vel.y += slamVy;
       ctx.bodies[SEG.PELVIS].vel.y += slamVy * 0.85;
       ctx.bodies[SEG.CHEST].angVel.x += tipAxisX * 3.6 * pwr;
+      ctx.bodies[SEG.CHEST].angVel.y += sideSign * (isDownBackfist ? 3.2 : 1.2) * pwr;
       ctx.bodies[SEG.CHEST].angVel.z += tipAxisZ * 3.6 * pwr;
     }
   } else {

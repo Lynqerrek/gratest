@@ -13,6 +13,7 @@ interface StrikeProfile {
     | 'BODY_HOOK'
     | 'UPPERCUT'
     | 'OVERHAND'
+    | 'DOWN_BACKFIST'
     | 'ELBOW'
     | 'PUSH_KICK'
     | 'ROUNDHOUSE'
@@ -34,6 +35,8 @@ const PUNCH_STRIKES: readonly PunchStrikeType[] = [
   'RIGHT_UPPERCUT',
   'LEFT_OVERHAND',
   'RIGHT_OVERHAND',
+  'LEFT_DOWN_BACKFIST',
+  'RIGHT_DOWN_BACKFIST',
   'LEFT_ELBOW',
   'RIGHT_ELBOW',
 ];
@@ -64,6 +67,8 @@ const STRIKE_PROFILES: Record<PunchStrikeType, StrikeProfile> = {
   RIGHT_UPPERCUT: { side: 'R', idealGap: 0.42, level: 'HIGH', category: 'UPPERCUT' },
   LEFT_OVERHAND: { side: 'L', idealGap: 1.02, level: 'HIGH', category: 'OVERHAND' },
   RIGHT_OVERHAND: { side: 'R', idealGap: 1.02, level: 'HIGH', category: 'OVERHAND' },
+  LEFT_DOWN_BACKFIST: { side: 'L', idealGap: 0.50, level: 'LOW', category: 'DOWN_BACKFIST' },
+  RIGHT_DOWN_BACKFIST: { side: 'R', idealGap: 0.50, level: 'LOW', category: 'DOWN_BACKFIST' },
   LEFT_ELBOW: { side: 'L', idealGap: 0.26, level: 'HIGH', category: 'ELBOW' },
   RIGHT_ELBOW: { side: 'R', idealGap: 0.26, level: 'HIGH', category: 'ELBOW' },
   FRONT_PUSH_KICK: { side: 'R', idealGap: 0.96, level: 'BODY', category: 'PUSH_KICK' },
@@ -137,8 +142,17 @@ export class StrikeSelector {
     };
   }
 
-  private isPunchAllowedAtGap(strike: PunchStrikeType, edgeGap: number): boolean {
-    if (edgeGap > 1.62) {
+  private isPunchAllowed(strike: PunchStrikeType, sit: TargetSituation): boolean {
+    const prof = STRIKE_PROFILES[strike];
+    if (sit.isRagdollLayingDown) {
+      // Laying ragdoll dummies receive downward falling backfist punches
+      return prof.category === 'DOWN_BACKFIST';
+    }
+    if (prof.category === 'DOWN_BACKFIST') {
+      // Downward backfist drop is exclusively for laying ragdolled dummies
+      return false;
+    }
+    if (sit.edgeGap > 1.62) {
       return (
         strike === 'JAB' ||
         strike === 'RIGHT_CROSS' ||
@@ -148,7 +162,7 @@ export class StrikeSelector {
       );
     }
     const gate = STRIKE_RANGE_GATES[strike];
-    return edgeGap >= gate.minGap && edgeGap <= gate.maxGap;
+    return sit.edgeGap >= gate.minGap && sit.edgeGap <= gate.maxGap;
   }
 
   private isKickAllowed(
@@ -330,10 +344,12 @@ export class StrikeSelector {
       state.punchComboStep = 0;
     }
 
-    const eligible = PUNCH_STRIKES.filter((s) => this.isPunchAllowedAtGap(s, sit.edgeGap));
+    const eligible = PUNCH_STRIKES.filter((s) => this.isPunchAllowed(s, sit));
     const pool =
       eligible.length > 0
         ? eligible
+        : sit.isRagdollLayingDown
+        ? (['RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
         : sit.edgeGap < 0.35
         ? (['LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_UPPERCUT', 'RIGHT_UPPERCUT'] as const)
         : (['JAB', 'RIGHT_CROSS', 'LEFT_OVERHAND', 'RIGHT_OVERHAND'] as const);
@@ -352,7 +368,9 @@ export class StrikeSelector {
       score += 1.55 - Math.abs(sit.edgeGap - prof.idealGap) * 1.95;
 
       // 2. Target posture / height / body-part adaptation
-      if (sit.isFlooredTarget) {
+      if (sit.isRagdollLayingDown && prof.category === 'DOWN_BACKFIST') {
+        score += 1.5;
+      } else if (sit.isFlooredTarget) {
         if (prof.category === 'OVERHAND') score += 0.95;
         else if (prof.category === 'BODY_HOOK' || strike === 'RIGHT_BODY_CROSS') score += 0.85;
         else if (prof.category === 'UPPERCUT') score += 0.45;

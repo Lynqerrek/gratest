@@ -500,6 +500,7 @@ export class HumanDummyBoxingStance {
       strikeType === 'RIGHT_HOOK' ||
       strikeType === 'RIGHT_BODY_HOOK' ||
       strikeType === 'RIGHT_OVERHAND' ||
+      strikeType === 'RIGHT_DOWN_BACKFIST' ||
       strikeType === 'RIGHT_UPPERCUT' ||
       strikeType === 'RIGHT_ELBOW' ||
       strikeType === 'ROUNDHOUSE_KICK' ||

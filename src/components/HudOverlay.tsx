@@ -59,6 +59,8 @@ const STRIKE_LABELS: Record<PunchStrikeType, string> = {
   RIGHT_UPPERCUT: 'Right Uppercut',
   LEFT_OVERHAND: 'Left Overhand',
   RIGHT_OVERHAND: 'Right Overhand',
+  LEFT_DOWN_BACKFIST: 'Left Backfist Drop',
+  RIGHT_DOWN_BACKFIST: 'Right Backfist Drop',
   LEFT_ELBOW: 'Left Elbow',
   RIGHT_ELBOW: 'Right Elbow',
   FRONT_PUSH_KICK: 'Right Push Kick',
