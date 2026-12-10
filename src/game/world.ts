@@ -207,7 +207,7 @@ export function createSanAndreasWorld(
     for (const side of [-1, 1]) {
       const curbX = centerX + side * (width * 0.5 + 0.09);
       addMesh(new THREE.BoxGeometry(0.16, topH + 0.14, totalRun), concreteMat, group, curbX, baseY + (topH + 0.14) * 0.5, curbCenterZ);
-      addCol(curbX - 0.08, curbX + 0.08, baseY, baseY + topH + 0.14, curbMinZ, curbMaxZ);
+      addCol(curbX - 0.08, curbX + 0.08, baseY, baseY + topH + 0.14, curbMinZ, curbMaxZ, true, 'concrete');
     }
     if (!openLandingBack) {
       // Optional visual stop-curb only omitted when open plunge balcony is requested

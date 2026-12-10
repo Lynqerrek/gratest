@@ -1,6 +1,7 @@
 export { CharacterBodyStepper } from './characterBodyStepper';
 export { CollisionResolver } from './collisionResolver';
 export { DoorPhysicsSolver } from './doorPhysics';
+export { DuffelBagPhysics } from './duffelPhysics';
 export { DummyAndSweeperPhysics } from './dummyAndSweeperPhysics';
 export { PhysicsEngine } from './physicsEngine';
 export {

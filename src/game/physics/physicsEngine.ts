@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { PlayerRig } from '../playerModel';
 import { FightingDummy, SurfaceType, WorldBoxCollider } from '../types';
 import { CharacterBodyStepper } from './characterBodyStepper';
 import { CollisionResolver } from './collisionResolver';
 import { DoorPhysicsSolver } from './doorPhysics';
+import { DuffelBagPhysics } from './duffelPhysics';
 import { DummyAndSweeperPhysics } from './dummyAndSweeperPhysics';
 import {
   CameraObstacleHit,
@@ -29,6 +31,7 @@ export class PhysicsEngine {
   private readonly queries = new WorldQuerySolver();
   private readonly collisions = new CollisionResolver(this.queries);
   private readonly doors = new DoorPhysicsSolver();
+  private readonly duffel = new DuffelBagPhysics(this.queries);
   private readonly dummiesAndSweepers = new DummyAndSweeperPhysics();
   private readonly bodyStepper = new CharacterBodyStepper(
     this.queries,
@@ -285,5 +288,19 @@ export class PhysicsEngine {
       dt,
       this.worldTime
     );
+  }
+
+  public stepDuffelBag(
+    rig: PlayerRig,
+    dt: number,
+    playerVel?: THREE.Vector3,
+    yawRate = 0,
+    isRagdoll = false
+  ): void {
+    this.duffel.step(this.world, rig, dt, playerVel, yawRate, isRagdoll);
+  }
+
+  public resetDuffelBag(): void {
+    this.duffel.reset();
   }
 }

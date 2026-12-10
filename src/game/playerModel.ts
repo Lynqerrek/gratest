@@ -29,13 +29,15 @@ export interface PlayerRig {
   skeleton: THREE.Skeleton;
   skinnedMeshes: THREE.SkinnedMesh[];
   applyBodyStats: (muscle: number, fat: number) => void;
+  getDuffelRestOffset: (out: THREE.Vector3) => void;
   updateDuffelPhysics: (
     pitch: number,
     roll: number,
     yaw: number,
     bounceY: number,
     swayX: number,
-    swayZ: number
+    swayZ: number,
+    worldResolved?: boolean
   ) => void;
   dispose: () => void;
 }
@@ -555,10 +557,13 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
   const capMat = stdMat({ color: 0x193d2d, roughness: 0.82, metalness: 0.02 });
   const capBrimUnderMat = stdMat({ color: 0x10271d, roughness: 0.88, metalness: 0.0 });
   const capLogoMat = stdMat({ map: textures.capBack, color: 0xffffff, roughness: 0.82, metalness: 0.02 });
-  const duffelMat = stdMat({ map: textures.duffel, bumpMap: textures.duffelBump, bumpScale: 0.0045, color: 0xffffff, roughness: 0.58, metalness: 0.06 });
-  const duffelLeatherMat = stdMat({ color: 0x261f19, roughness: 0.44, metalness: 0.08 });
-  const brassMat = stdMat({ color: 0xc99f45, roughness: 0.26, metalness: 0.88 });
-  const strapMat = stdMat({ color: 0x201d19, roughness: 0.68, metalness: 0.05 });
+  const duffelMat = stdMat({ map: textures.duffel, bumpMap: textures.duffelBump, bumpScale: 0.0075, color: 0xffffff, roughness: 0.74, metalness: 0.05 });
+  const duffelLeatherMat = stdMat({ color: 0x0e1013, roughness: 0.42, metalness: 0.08 });
+  const duffelWebbingMat = stdMat({ color: 0x090a0c, roughness: 0.84, metalness: 0.03 });
+  const duffelRubberMat = stdMat({ color: 0x111215, roughness: 0.9, metalness: 0.02 });
+  const brassMat = stdMat({ color: 0x2d323a, roughness: 0.28, metalness: 0.86 });
+  const zipperPullMat = stdMat({ color: 0x626872, roughness: 0.24, metalness: 0.9 });
+  const strapMat = stdMat({ color: 0x101216, roughness: 0.78, metalness: 0.04 });
   const hairMat = stdMat({ color: 0x161210, roughness: 0.92, metalness: 0.0 });
 
   // Pelvis / Jeans Seat / Belt / Boxer Waistband
@@ -638,7 +643,7 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
     { name: 'UpperTraps', scale: [1.0, 0.88, 0.72], pos: [0, 0.248, -0.004], cast: true }
   );
 
-  // Duffel Bag + Crossbody Strap
+  // Duffel Bag + Crossbody Strap (Realistic Matte-Black Tactical Duffel)
   const duffelGroup = new THREE.Group();
   duffelGroup.name = 'DuffelGroup';
   chest.add(duffelGroup);
@@ -650,55 +655,76 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
   duffelGroup.add(bagPivot);
 
   const bagBarrelProfile: ProfilePt[] = [
-    [0.0, -0.228], [0.068, -0.225], [0.096, -0.214], [0.105, -0.188], [0.109, -0.11],
-    [0.111, 0.0], [0.109, 0.11], [0.105, 0.188], [0.096, 0.214], [0.068, 0.225], [0.0, 0.228],
+    [0.0, -0.232], [0.072, -0.228], [0.098, -0.214], [0.107, -0.186], [0.114, -0.115],
+    [0.117, 0.0], [0.114, 0.115], [0.107, 0.186], [0.098, 0.214], [0.072, 0.228], [0.0, 0.232],
   ];
-  addMesh(bagPivot, makeClosedLathe(bagBarrelProfile, 24), duffelMat, {
-    name: 'DuffelBody', rot: [0, 0, Math.PI / 2], scale: [1, 1, 0.88], cast: true, receive: true,
+  addMesh(bagPivot, makeClosedLathe(bagBarrelProfile, 28), duffelMat, {
+    name: 'DuffelBody', rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], cast: true, receive: true,
   });
 
+  // Top storm-flap welt & dual zipper sliders
+  addMesh(bagPivot, new THREE.BoxGeometry(0.36, 0.012, 0.032), duffelLeatherMat, {
+    pos: [0, 0.109, -0.004], cast: true,
+  });
   for (const side of [-1, 1] as const) {
-    addMesh(bagPivot, new THREE.CylinderGeometry(0.102, 0.095, 0.028, 20), duffelLeatherMat, {
-      rot: [0, 0, Math.PI / 2], scale: [1, 1, 0.88], pos: [side * 0.222, 0, 0], cast: true,
+    // Reinforced endcap panels & double piping rings
+    addMesh(bagPivot, new THREE.CylinderGeometry(0.102, 0.094, 0.026, 22), duffelLeatherMat, {
+      rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], pos: [side * 0.224, 0, 0], cast: true,
     });
-    addMesh(bagPivot, new THREE.TorusGeometry(0.105, 0.006, 8, 22), duffelLeatherMat, {
-      rot: [0, Math.PI / 2, 0], scale: [0.88, 1, 1], pos: [side * 0.204, 0, 0],
+    addMesh(bagPivot, new THREE.CylinderGeometry(0.068, 0.068, 0.014, 18), duffelWebbingMat, {
+      rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], pos: [side * 0.234, 0, 0], cast: true,
     });
-    addMesh(bagPivot, new THREE.TorusGeometry(0.108, 0.0082, 6, 22), duffelLeatherMat, {
-      rot: [0, Math.PI / 2, 0], scale: [0.88, 1, 0.55], pos: [side * 0.102, 0, 0], cast: true,
+    addMesh(bagPivot, new THREE.TorusGeometry(0.106, 0.0065, 8, 24), duffelLeatherMat, {
+      rot: [0, Math.PI / 2, 0], scale: [0.90, 0.96, 1], pos: [side * 0.208, 0, 0],
     });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.022, 0.018, 0.012), brassMat, {
-      pos: [side * 0.102, 0.028, -0.097], rot: [-0.22, 0, 0],
+    // Cinch webbing wrap bands + side-release buckles
+    addMesh(bagPivot, new THREE.TorusGeometry(0.114, 0.0086, 6, 24), duffelWebbingMat, {
+      rot: [0, Math.PI / 2, 0], scale: [0.90, 0.96, 0.56], pos: [side * 0.104, 0, 0], cast: true,
     });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.026, 0.026, 0.012), duffelLeatherMat, {
-      pos: [side * 0.195, 0.044, 0.076], rot: [0, side * 0.45, 0],
+    addMesh(bagPivot, new THREE.BoxGeometry(0.024, 0.020, 0.014), brassMat, {
+      pos: [side * 0.104, 0.028, -0.103], rot: [-0.22, 0, 0],
     });
-    addMesh(bagPivot, new THREE.TorusGeometry(0.016, 0.0042, 8, 14), brassMat, {
-      pos: [side * 0.195, 0.056, 0.078], rot: [0, side * 0.45, 0],
+    // Leather D-ring anchor tabs + gunmetal D-rings + swivel snap hooks
+    addMesh(bagPivot, new THREE.BoxGeometry(0.028, 0.028, 0.013), duffelLeatherMat, {
+      pos: [side * 0.195, 0.044, 0.078], rot: [0, side * 0.45, 0],
     });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.016, 0.024, 0.012), brassMat, {
-      pos: [side * 0.188, 0.068, 0.084], rot: [0, 0, -side * 0.35],
+    addMesh(bagPivot, new THREE.TorusGeometry(0.016, 0.0044, 8, 14), brassMat, {
+      pos: [side * 0.195, 0.056, 0.080], rot: [0, side * 0.45, 0],
     });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.012, 0.007, 0.024), brassMat, {
-      pos: [side * 0.018, 0.111, -0.006], rot: [0, side * 0.32, 0],
+    addMesh(bagPivot, new THREE.BoxGeometry(0.016, 0.025, 0.012), brassMat, {
+      pos: [side * 0.188, 0.068, 0.086], rot: [0, 0, -side * 0.35],
+    });
+    // Top zipper pull tabs
+    addMesh(bagPivot, new THREE.BoxGeometry(0.011, 0.007, 0.026), zipperPullMat, {
+      pos: [side * 0.022, 0.114, -0.005], rot: [0.18, side * 0.36, 0],
+    });
+    // Bottom protective rubber scuff skids
+    addMesh(bagPivot, new THREE.BoxGeometry(0.28, 0.012, 0.024), duffelRubberMat, {
+      pos: [0, -0.107, side * 0.042], cast: true,
     });
   }
 
-  addMesh(bagPivot, new THREE.BoxGeometry(0.186, 0.104, 0.022), duffelMat, { pos: [0, -0.008, -0.092], cast: true });
-  addMesh(bagPivot, new THREE.BoxGeometry(0.19, 0.015, 0.025), duffelLeatherMat, { pos: [0, 0.041, -0.092] });
-  addMesh(bagPivot, new THREE.BoxGeometry(0.032, 0.014, 0.006), brassMat, { pos: [0, 0.014, -0.104] });
-  for (const hz of [-0.042, 0.042]) {
-    addMesh(bagPivot, new THREE.TorusGeometry(0.05, 0.0078, 8, 16, Math.PI), duffelLeatherMat, {
-      pos: [0, 0.094, hz], rot: [hz > 0 ? 0.16 : -0.16, 0, 0], cast: true,
+  // Contoured rear cargo pocket with leather storm-flap & twin compression buckles
+  addMesh(bagPivot, new THREE.BoxGeometry(0.196, 0.108, 0.026), duffelMat, { pos: [0, -0.010, -0.096], cast: true });
+  addMesh(bagPivot, new THREE.BoxGeometry(0.202, 0.022, 0.030), duffelLeatherMat, { pos: [0, 0.040, -0.097], rot: [-0.12, 0, 0], cast: true });
+  addMesh(bagPivot, new THREE.BoxGeometry(0.030, 0.013, 0.007), zipperPullMat, { pos: [0, 0.014, -0.111] });
+  for (const px of [-0.062, 0.062]) {
+    addMesh(bagPivot, new THREE.BoxGeometry(0.016, 0.056, 0.008), duffelWebbingMat, { pos: [px, 0.006, -0.110] });
+    addMesh(bagPivot, new THREE.BoxGeometry(0.020, 0.016, 0.010), brassMat, { pos: [px, -0.014, -0.111] });
+  }
+  // Dual stitched carry handles & padded leather grip clasp
+  for (const hz of [-0.044, 0.044]) {
+    addMesh(bagPivot, new THREE.TorusGeometry(0.052, 0.0082, 8, 16, Math.PI), duffelWebbingMat, {
+      pos: [0, 0.094, hz], rot: [hz > 0 ? 0.18 : -0.18, 0, 0], cast: true,
     });
   }
-  addMesh(bagPivot, new THREE.CylinderGeometry(0.0145, 0.0145, 0.072, 10), duffelLeatherMat, {
-    rot: [0, 0, Math.PI / 2], pos: [0, 0.142, 0],
+  addMesh(bagPivot, new THREE.CylinderGeometry(0.0155, 0.0155, 0.078, 12), duffelLeatherMat, {
+    rot: [0, 0, Math.PI / 2], pos: [0, 0.144, 0], cast: true,
   });
 
   const crossbodyStrap = addMesh(duffelGroup, new THREE.BufferGeometry(), strapMat, { name: 'CrossbodyStrap', cast: true });
-  const strapBuckle = addMesh(duffelGroup, new THREE.BoxGeometry(0.048, 0.028, 0.019), brassMat, { name: 'StrapBuckle' });
-  const strapShoulderPad = addMesh(duffelGroup, new THREE.BoxGeometry(0.052, 0.145, 0.016), duffelLeatherMat, { name: 'StrapShoulderPad', cast: true });
+  const strapBuckle = addMesh(duffelGroup, new THREE.BoxGeometry(0.050, 0.030, 0.020), brassMat, { name: 'StrapBuckle' });
+  const strapShoulderPad = addMesh(duffelGroup, new THREE.BoxGeometry(0.054, 0.155, 0.018), duffelLeatherMat, { name: 'StrapShoulderPad', cast: true });
 
   let baseBagZ = -0.22;
   const strapCtrlPts: THREE.Vector3[] = Array.from({ length: 12 }, () => new THREE.Vector3());
@@ -787,7 +813,7 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
     mesh.quaternion.setFromRotationMatrix(buckleRotMat);
   };
 
-  const syncStrapToBag = (bagShiftX = 0, bagShiftY = 0, bagRollDyn = 0) => {
+  const syncStrapToBag = (bagShiftX = 0, bagShiftY = 0, bagShiftZ = 0, bagRollDyn = 0) => {
     bagPivot.updateMatrix();
     strapCtrlPts[7].set(-0.195, 0.056, 0.078).applyMatrix4(bagPivot.matrix);
     strapCtrlPts[8].set(0, 0.04, 0.104).applyMatrix4(bagPivot.matrix);
@@ -795,6 +821,7 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
 
     const strapPullX = bagShiftX * 0.34 - bagRollDyn * 0.022;
     const strapPullY = bagShiftY * 0.38;
+    const strapPullZ = Math.min(0.02, bagShiftZ) * 0.32;
     torsoPointInto(strapCtrlPts[0], 0.256 + strapPullY * 0.35, 0.56 * Math.PI, 0.014);
     torsoPointInto(strapCtrlPts[1], 0.215 + strapPullY * 0.3, 0.26 * Math.PI, 0.009);
     strapCtrlPts[1].x += strapPullX * 0.38;
@@ -805,7 +832,9 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
     torsoPointInto(strapCtrlPts[4], -0.015 + strapPullY * 0.38, -0.36 * Math.PI, 0.01);
     torsoPointInto(strapCtrlPts[5], -0.075 + strapPullY * 0.58, -0.56 * Math.PI, 0.011);
     torsoPointInto(strapCtrlPts[6], -0.095 + strapPullY * 0.78, -0.78 * Math.PI, 0.013);
+    strapCtrlPts[6].z += strapPullZ * 0.65;
     torsoPointInto(strapCtrlPts[10], 0.165 + strapPullY * 0.58, 0.78 * Math.PI, 0.011);
+    strapCtrlPts[10].z += strapPullZ * 0.55;
     torsoPointInto(strapCtrlPts[11], 0.238 + strapPullY * 0.35, 0.68 * Math.PI, 0.013);
 
     updateClosedStrapGeometry(crossbodyStrap.geometry, strapCurve, 0.019, 0.0065, 56);
@@ -813,22 +842,33 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
     placeStrapAttach(strapShoulderPad, 0.955, 0.001);
   };
 
+  const getDuffelRestOffset = (out: THREE.Vector3) => {
+    out.set(-0.02, -0.05, baseBagZ);
+  };
+
   const updateDuffelPhysics = (
-    pitch: number, roll: number, yaw: number, bounceY: number, swayX: number, swayZ: number
+    pitch: number,
+    roll: number,
+    yaw: number,
+    bounceY: number,
+    swayX: number,
+    swayZ: number,
+    worldResolved = false
   ) => {
-    const rotClearance = Math.abs(pitch) * 0.045 + Math.abs(yaw) * 0.038;
-    const safeSwayZ = Math.min(0.008, swayZ) - rotClearance;
+    const safeSwayZ = worldResolved
+      ? swayZ
+      : Math.min(0.008, swayZ) - (Math.abs(pitch) * 0.045 + Math.abs(yaw) * 0.038);
     bagPivot.position.set(-0.02 + swayX, -0.05 + bounceY, baseBagZ + safeSwayZ);
-    bagPivot.rotation.set(pitch, yaw, 0.24 + roll, 'YXZ');
-    syncStrapToBag(swayX, bounceY, roll);
+    bagPivot.rotation.set(pitch, yaw, 0.14 + roll, 'YXZ');
+    syncStrapToBag(swayX, bounceY, safeSwayZ, roll);
   };
 
   const rebuildDuffelStrap = (morph: TorsoMorphParams, bagZ: number) => {
     cachedMorph = morph;
     baseBagZ = bagZ;
     bagPivot.position.set(-0.02, -0.05, baseBagZ);
-    bagPivot.rotation.set(0, 0, 0.24, 'YXZ');
-    syncStrapToBag(0, 0, 0);
+    bagPivot.rotation.set(0, 0, 0.14, 'YXZ');
+    syncStrapToBag(0, 0, 0, 0);
   };
 
   // Neck & Head + Shades + Cornrows + Cap
@@ -1157,7 +1197,15 @@ export function createPlayerRig(textures: ProceduralTextureSet): PlayerRig {
   };
 
   applyBodyStats(28, 22);
-  return { joints, skeleton, skinnedMeshes, applyBodyStats, updateDuffelPhysics, dispose };
+  return {
+    joints,
+    skeleton,
+    skinnedMeshes,
+    applyBodyStats,
+    getDuffelRestOffset,
+    updateDuffelPhysics,
+    dispose,
+  };
 }
 
 export function createHumanDummyRig(textures: ProceduralTextureSet): HumanoidDummyRig {

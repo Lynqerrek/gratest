@@ -522,6 +522,7 @@ export class SanAndreasController {
     this.playerRig.joints.root.position.copy(this.movement.pos);
     this.playerRig.joints.root.rotation.set(0, this.movement.currentRotation, 0);
     this.animRuntime = createAnimRuntime();
+    this.physics.resetDuffelBag();
     this.previewClipSpec = null;
     this.previewTime = 0;
     this.previewPaused = false;
@@ -991,7 +992,7 @@ export class SanAndreasController {
 
       if (this.ragdollEngine.playerState.active) {
         // Real 19-node ActiveHumanoidRagdoll drives player bones & shadow directly in world space
-        this.playerRig.updateDuffelPhysics(0, 0, 0, 0, 0, 0);
+        this.physics.stepDuffelBag(this.playerRig, dt, undefined, 0, true);
       } else {
         this.playerRig.joints.root.position.set(
           this.movement.pos.x,
@@ -1068,8 +1069,14 @@ export class SanAndreasController {
           sampleSurfaceHeight: this.sampleSurfaceAtFoot,
           resolveFootClearance: this.physics.resolveFootClearance,
           sampleKickObstacle: this.physics.sweepKickObstacle,
-          updateDuffelPhysics: this.playerRig.updateDuffelPhysics,
         });
+        this.physics.stepDuffelBag(
+          this.playerRig,
+          dt,
+          this.movement.vel,
+          this.movement.lastYawRate,
+          false
+        );
       }
 
       this.updateCamera(dt, nowSec);

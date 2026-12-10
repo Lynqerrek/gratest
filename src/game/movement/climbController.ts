@@ -57,8 +57,8 @@ export class ClimbController {
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
     const probeDist = fromAir ? PLAYER_RADIUS + 0.48 : PLAYER_RADIUS + 0.46;
-    const probeX = state.pos.x + fwdX * probeDist;
-    const probeZ = state.pos.z + fwdZ * probeDist;
+    const rayDx = fwdX * probeDist;
+    const rayDz = fwdZ * probeDist;
 
     let playerOnStairs = false;
     for (const s of physics.world.colliders) {
@@ -95,14 +95,18 @@ export class ClimbController {
       const relTop = box.maxY - state.pos.y;
       if (alreadyOnBoxXZ && relTop < 0.25) continue;
 
+      const minRel = fromAir ? 0.14 : 0.22;
+      const maxRel = fromAir ? 1.85 : 2.18;
+      if (relTop < minRel || relTop > maxRel || box.maxY <= bestTop) continue;
+
       // Never trigger a step-up climb onto a staircase's top landing when coming up the stairs
-      if (playerOnStairs && relTop <= 1.25) {
+      if (playerOnStairs && relTop <= 1.25 && box.maxX - box.minX > 0.65) {
         let isStairLanding = false;
         for (const s of physics.world.colliders) {
           if (!s.isStairStep) continue;
           if (
             s.maxY <= box.maxY + 0.05 &&
-            s.maxY >= box.maxY - 0.85 &&
+            s.maxY >= box.maxY - 0.05 &&
             s.maxX >= box.minX - 0.20 &&
             s.minX <= box.maxX + 0.20 &&
             s.maxZ >= box.minZ - 0.20 &&
@@ -115,23 +119,54 @@ export class ClimbController {
         if (isStairLanding) continue;
       }
 
-      if (
-        probeX >= box.minX - 0.12 &&
-        probeX <= box.maxX + 0.12 &&
-        probeZ >= box.minZ - 0.12 &&
-        probeZ <= box.maxZ + 0.12
-      ) {
-        const minRel = fromAir ? 0.14 : 0.22;
-        const maxRel = fromAir ? 1.85 : 2.18;
-        if (relTop >= minRel && relTop <= maxRel && box.maxY > bestTop) {
-          if (
-            physics.hasOverheadClearance(probeX, box.maxY, probeZ, STAND_HEIGHT) &&
-            !physics.isClimbPathBlocked(state.pos, box, probeX, probeZ)
-          ) {
-            best = box;
-            bestTop = box.maxY;
-          }
+      // Sweep forward ray [0..probeDist] against box XZ expanded by 0.12m so thin walls are never overshot
+      let tMin = 0;
+      let tMax = 1;
+      const rMinX = box.minX - 0.12;
+      const rMaxX = box.maxX + 0.12;
+      const rMinZ = box.minZ - 0.12;
+      const rMaxZ = box.maxZ + 0.12;
+
+      if (Math.abs(rayDx) < 1e-6) {
+        if (state.pos.x < rMinX || state.pos.x > rMaxX) continue;
+      } else {
+        let tx1 = (rMinX - state.pos.x) / rayDx;
+        let tx2 = (rMaxX - state.pos.x) / rayDx;
+        if (tx1 > tx2) {
+          const tmp = tx1;
+          tx1 = tx2;
+          tx2 = tmp;
         }
+        tMin = Math.max(tMin, tx1);
+        tMax = Math.min(tMax, tx2);
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(rayDz) < 1e-6) {
+        if (state.pos.z < rMinZ || state.pos.z > rMaxZ) continue;
+      } else {
+        let tz1 = (rMinZ - state.pos.z) / rayDz;
+        let tz2 = (rMaxZ - state.pos.z) / rayDz;
+        if (tz1 > tz2) {
+          const tmp = tz1;
+          tz1 = tz2;
+          tz2 = tmp;
+        }
+        tMin = Math.max(tMin, tz1);
+        tMax = Math.min(tMax, tz2);
+        if (tMin > tMax) continue;
+      }
+
+      const tMid = (tMin + tMax) * 0.5;
+      const checkX = THREE.MathUtils.clamp(state.pos.x + rayDx * tMid, box.minX, box.maxX);
+      const checkZ = THREE.MathUtils.clamp(state.pos.z + rayDz * tMid, box.minZ, box.maxZ);
+
+      if (
+        physics.hasOverheadClearance(checkX, box.maxY, checkZ, STAND_HEIGHT) &&
+        !physics.isClimbPathBlocked(state.pos, box, checkX, checkZ)
+      ) {
+        best = box;
+        bestTop = box.maxY;
       }
     }
 
@@ -365,20 +400,33 @@ export class ClimbController {
         physics.hasOverheadClearance(landX, farFloor.y, landZ, STAND_HEIGHT)
       ) {
         const isLowVault = relTop <= 0.92;
+        const [vlx, vlz] = clampToBoxEdge(
+          edgeX + tanX * 0.15 + inX * 0.09,
+          edgeZ + tanZ * 0.15 + inZ * 0.09,
+          0.04
+        );
+        const [vrx, vrz] = clampToBoxEdge(
+          edgeX - tanX * 0.15 + inX * 0.09,
+          edgeZ - tanZ * 0.15 + inZ * 0.09,
+          0.04
+        );
+        const vaultLeftHand = new THREE.Vector3(vlx, best.maxY + 0.015, vlz);
+        const vaultRightHand = new THREE.Vector3(vrx, best.maxY + 0.015, vrz);
+
         const hangPos = new THREE.Vector3(
-          THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.22, 0.55),
+          THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.22, 0.52),
           Math.max(
             startFloor,
             isLowVault
-              ? Math.max(state.pos.y, best.maxY - 0.55)
-              : THREE.MathUtils.clamp(state.pos.y, best.maxY - 1.05, best.maxY - 0.25)
+              ? Math.max(state.pos.y, best.maxY - 0.42)
+              : THREE.MathUtils.clamp(state.pos.y + 0.04, best.maxY - 0.96, best.maxY - 0.46)
           ),
-          THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.22, 0.55)
+          THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.22, 0.52)
         );
         const edgePos = new THREE.Vector3(
-          edgeX + inX * 0.18,
-          isLowVault ? Math.max(startFloor, best.maxY - 0.14) : best.maxY + 0.1,
-          edgeZ + inZ * 0.18
+          edgeX + inX * 0.14,
+          isLowVault ? Math.max(startFloor, best.maxY - 0.34) : best.maxY - 0.36,
+          edgeZ + inZ * 0.14
         );
         const endPos = new THREE.Vector3(landX, farFloor.y, landZ);
         return {
@@ -386,14 +434,14 @@ export class ClimbController {
             box: best,
             mode: isLowVault ? 'VAULT_LOW' : 'VAULT',
             fromAir,
-            duration: (isLowVault ? (fromAir ? 0.58 : 0.68) : fromAir ? 0.86 : 0.98) / statSpeed,
+            duration: (isLowVault ? (fromAir ? 0.48 : 0.54) : fromAir ? 0.62 : 0.68) / statSpeed,
             targetYaw,
             startPos: state.pos.clone(),
             hangPos,
             edgePos,
             endPos,
-            leftHandWorld,
-            rightHandWorld,
+            leftHandWorld: vaultLeftHand,
+            rightHandWorld: vaultRightHand,
             ledgeTopY: best.maxY,
             startFloorY: startFloor,
           },
@@ -586,7 +634,9 @@ export class ClimbController {
     const prevZ = state.pos.z;
 
     const climbSpeedFactor =
-      state.climbMode === 'LOW' || state.climbMode === 'VAULT_LOW'
+      state.climbMode === 'LOW' ||
+      state.climbMode === 'VAULT' ||
+      state.climbMode === 'VAULT_LOW'
         ? 1.0
         : this.staminaSprint.getStaminaClimbSpeedFactor(state, ctx.settings);
 

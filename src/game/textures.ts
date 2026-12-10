@@ -513,59 +513,110 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   }
   const sneakerYellow = makeTex(shoeYC, aniso);
 
-  // 10. Heritage Olive-Waxed Canvas Duffel Bag
+  // 10. Realistic Matte-Black Ballistic Nylon & Pebbled Leather Duffel Bag
   const [dufC, dufCtx] = makeCanvas(512, 512);
-  linGrad(dufCtx, 0, 0, 512, 0, [[0, '#363d2f'], [0.25, '#434b3a'], [0.5, '#48513f'], [0.75, '#2b3025'], [1, '#363d2f']], 0, 0, 512, 512);
-  for (let i = 0; i < 512; i += 4) {
-    dufCtx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.06)';
+  linGrad(
+    dufCtx,
+    0,
+    0,
+    512,
+    0,
+    [
+      [0, '#14161a'],
+      [0.22, '#1b1e23'],
+      [0.5, '#21252b'],
+      [0.78, '#131519'],
+      [1, '#14161a'],
+    ],
+    0,
+    0,
+    512,
+    512
+  );
+  // Subtle ballistic nylon weave & micro-grain
+  for (let i = 0; i < 512; i += 3) {
+    dufCtx.fillStyle = i % 6 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.12)';
     dufCtx.fillRect(i, 0, 1, 512);
     dufCtx.fillRect(0, i, 512, 1);
   }
-  linGrad(dufCtx, 0, 0, 0, 512, [[0, 'rgba(18,16,14,0.45)'], [0.14, 'rgba(0,0,0,0.0)'], [0.86, 'rgba(0,0,0,0.0)'], [1, 'rgba(18,16,14,0.45)']], 0, 0, 512, 512);
-  dufCtx.fillStyle = '#241e19';
-  dufCtx.fillRect(0, 0, 512, 42);
-  dufCtx.fillRect(0, 470, 512, 42);
-  dashLines(dufCtx, [7, 4], '#9b7b48', 2.5, [[0, 46, 512, 46], [0, 466, 512, 466]]);
-  dufCtx.fillStyle = '#394032';
+  for (let i = 0; i < 1600; i++) {
+    const gx = (i * 73) % 512;
+    const gy = (i * 137) % 512;
+    dufCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.16)';
+    dufCtx.fillRect(gx, gy, 2, 2);
+  }
+  // Natural fabric shading & seam creases near endcaps
+  linGrad(
+    dufCtx,
+    0,
+    0,
+    0,
+    512,
+    [
+      [0, 'rgba(6,7,9,0.62)'],
+      [0.14, 'rgba(0,0,0,0.0)'],
+      [0.86, 'rgba(0,0,0,0.0)'],
+      [1, 'rgba(6,7,9,0.62)'],
+    ],
+    0,
+    0,
+    512,
+    512
+  );
+  // Reinforced black leather end collars & charcoal double-stitching
+  dufCtx.fillStyle = '#0d0e11';
+  dufCtx.fillRect(0, 0, 512, 44);
+  dufCtx.fillRect(0, 468, 512, 44);
+  dashLines(dufCtx, [7, 4], '#4b515c', 2.2, [
+    [0, 47, 512, 47],
+    [0, 465, 512, 465],
+  ]);
+  // Recessed side pocket panel with stitched trim & gunmetal zipper
+  dufCtx.fillStyle = '#16191e';
   dufCtx.fillRect(202, 114, 108, 284);
-  dufCtx.strokeStyle = '#22261e';
+  dufCtx.strokeStyle = '#090a0c';
   dufCtx.lineWidth = 4;
   dufCtx.strokeRect(202, 114, 108, 284);
   dufCtx.setLineDash([6, 4]);
-  dufCtx.strokeStyle = '#a3824d';
-  dufCtx.lineWidth = 2;
+  dufCtx.strokeStyle = '#484e58';
+  dufCtx.lineWidth = 1.8;
   dufCtx.strokeRect(208, 120, 96, 272);
   dufCtx.setLineDash([]);
-  dufCtx.fillStyle = '#1c1814';
+  dufCtx.fillStyle = '#0a0b0d';
   dufCtx.fillRect(216, 134, 10, 244);
-  dufCtx.fillStyle = '#c89e47';
+  dufCtx.fillStyle = '#606670';
   for (let zy = 140; zy < 374; zy += 7) dufCtx.fillRect(219, zy, 4, 4);
+  // Heavyweight black nylon webbing cinch bands with dark stitching
   for (const by of [138, 344]) {
-    dufCtx.fillStyle = '#26201a';
+    dufCtx.fillStyle = '#0c0d10';
     dufCtx.fillRect(0, by, 512, 30);
-    dashLines(dufCtx, [6, 3], '#9c7c48', 2, [[0, by + 5, 512, by + 5], [0, by + 25, 512, by + 25]]);
+    dashLines(dufCtx, [6, 3], '#464c56', 1.8, [
+      [0, by + 5, 512, by + 5],
+      [0, by + 25, 512, by + 25],
+    ]);
   }
-  dufCtx.fillStyle = '#1e1915';
+  // Main top zipper track & dark gunmetal teeth
+  dufCtx.fillStyle = '#090a0c';
   dufCtx.fillRect(114, 24, 28, 464);
-  dufCtx.fillStyle = '#d4a84c';
+  dufCtx.fillStyle = '#6b727d';
   for (let zy = 32; zy < 480; zy += 6) dufCtx.fillRect(124, zy, 8, 3);
   const duffel = makeTex(dufC, aniso);
 
-  // 10b. Duffel Bump Map
+  // 10b. Duffel Bump Map (ballistic weave, stitched seams, webbing & zipper teeth)
   const [dufBC, dufBCtx] = makeCanvas(512, 512, '#808080');
-  for (let i = 0; i < 512; i += 4) {
-    dufBCtx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+  for (let i = 0; i < 512; i += 3) {
+    dufBCtx.fillStyle = i % 6 === 0 ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.11)';
     dufBCtx.fillRect(i, 0, 1, 512);
     dufBCtx.fillRect(0, i, 512, 1);
   }
   dufBCtx.fillStyle = '#9e9e9e';
   dufBCtx.fillRect(202, 114, 108, 284);
-  dufBCtx.strokeStyle = '#3c3c3c';
+  dufBCtx.strokeStyle = '#383838';
   dufBCtx.lineWidth = 5;
   dufBCtx.strokeRect(202, 114, 108, 284);
-  dufBCtx.fillStyle = '#b4b4b4';
+  dufBCtx.fillStyle = '#b8b8b8';
   for (const by of [138, 344]) dufBCtx.fillRect(0, by, 512, 30);
-  dufBCtx.fillStyle = '#c8c8c8';
+  dufBCtx.fillStyle = '#d2d2d2';
   for (let zy = 32; zy < 480; zy += 6) dufBCtx.fillRect(123, zy, 10, 3);
   const duffelBump = bump(dufBC);
 
