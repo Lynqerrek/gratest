@@ -142,14 +142,21 @@ export class StrikeSelector {
     };
   }
 
-  private isPunchAllowed(strike: PunchStrikeType, sit: TargetSituation): boolean {
+  private isPunchAllowed(
+    strike: PunchStrikeType,
+    sit: TargetSituation,
+    crouching: boolean
+  ): boolean {
     const prof = STRIKE_PROFILES[strike];
     if (sit.isRagdollLayingDown) {
-      // Laying ragdoll dummies receive downward falling backfist punches
-      return prof.category === 'DOWN_BACKFIST';
+      if (crouching) {
+        return prof.category === 'DOWN_BACKFIST';
+      }
+      // Laying ragdoll dummies can be stomped with LMB (like classic GTA) or hit with downward ground punches
+      return prof.category === 'STOMP' || prof.category === 'DOWN_BACKFIST';
     }
-    if (prof.category === 'DOWN_BACKFIST') {
-      // Downward backfist drop is exclusively for laying ragdolled dummies
+    if (prof.category === 'DOWN_BACKFIST' || prof.category === 'STOMP') {
+      // Stomp & downward backfist drop are exclusively for laying ragdolled dummies
       return false;
     }
     if (sit.edgeGap > 1.62) {
@@ -344,12 +351,15 @@ export class StrikeSelector {
       state.punchComboStep = 0;
     }
 
-    const eligible = PUNCH_STRIKES.filter((s) => this.isPunchAllowed(s, sit));
+    const primaryPool: readonly PunchStrikeType[] = [...PUNCH_STRIKES, 'STOMP', 'LEFT_STOMP'];
+    const eligible = primaryPool.filter((s) => this.isPunchAllowed(s, sit, ctx.crouching));
     const pool =
       eligible.length > 0
         ? eligible
         : sit.isRagdollLayingDown
-        ? (['RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
+        ? ctx.crouching
+          ? (['RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
+          : (['STOMP', 'LEFT_STOMP', 'RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
         : sit.edgeGap < 0.35
         ? (['LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_UPPERCUT', 'RIGHT_UPPERCUT'] as const)
         : (['JAB', 'RIGHT_CROSS', 'LEFT_OVERHAND', 'RIGHT_OVERHAND'] as const);
@@ -368,8 +378,14 @@ export class StrikeSelector {
       score += 1.55 - Math.abs(sit.edgeGap - prof.idealGap) * 1.95;
 
       // 2. Target posture / height / body-part adaptation
-      if (sit.isRagdollLayingDown && prof.category === 'DOWN_BACKFIST') {
-        score += 1.5;
+      if (sit.isRagdollLayingDown) {
+        if (prof.category === 'STOMP') {
+          // Stomp is primary LMB downed finisher, with rear stomp slightly favored in Orthodox
+          score += 1.85 + (sit.edgeGap >= 0.32 ? 0.22 : 0);
+          if (prof.side === (state.combatStanceSign > 0 ? 'R' : 'L')) score += 0.14;
+        } else if (prof.category === 'DOWN_BACKFIST') {
+          score += ctx.crouching ? 1.8 : sit.edgeGap <= 0.44 ? 1.58 : 1.32;
+        }
       } else if (sit.isFlooredTarget) {
         if (prof.category === 'OVERHAND') score += 0.95;
         else if (prof.category === 'BODY_HOOK' || strike === 'RIGHT_BODY_CROSS') score += 0.85;
@@ -413,12 +429,46 @@ export class StrikeSelector {
 
       // 4. Organic left/right combo flow, stance-switching synergy & anti-repetition
       if (state.combatStanceSign === -1) {
-        if (strike === 'RIGHT_CROSS' || strike === 'RIGHT_BODY_CROSS') score -= 0.45;
-        else if (prof.side === 'L' && prof.category !== 'STRAIGHT') score += 0.28;
+        if (strike === 'RIGHT_CROSS' || strike === 'RIGHT_BODY_CROSS') {
+          score -= state.punchesInCurrentStance >= 2 ? 0.12 : 0.65;
+        } else if (prof.category !== 'STOMP' && prof.category !== 'DOWN_BACKFIST') {
+          score += 0.22;
+        }
+        if (
+          state.punchesInCurrentStance >= 2 &&
+          ((ctx.hasActiveMoveInput && ctx.lastMoveLeft < -0.35) ||
+            (state.punchesInCurrentStance >= 3 && ctx.lastMoveFwd > 0.35)) &&
+          (strike === 'LEFT_HOOK' ||
+            strike === 'LEFT_OVERHAND' ||
+            strike === 'LEFT_ELBOW' ||
+            strike === 'JAB')
+        ) {
+          score += 0.32;
+        }
       } else {
-        if (strike === 'RIGHT_CROSS' || strike === 'RIGHT_BODY_CROSS') score += 0.22;
+        if (
+          strike === 'RIGHT_CROSS' ||
+          strike === 'RIGHT_BODY_CROSS' ||
+          strike === 'JAB' ||
+          strike === 'LEFT_HOOK' ||
+          strike === 'LEFT_BODY_HOOK' ||
+          strike === 'LEFT_SHOVEL_HOOK'
+        ) {
+          score += 0.24;
+        }
+        if (
+          state.punchesInCurrentStance >= 2 &&
+          ((ctx.hasActiveMoveInput && ctx.lastMoveLeft > 0.35) ||
+            (state.punchesInCurrentStance >= 3 && ctx.lastMoveFwd > 0.35)) &&
+          (strike === 'RIGHT_OVERHAND' ||
+            strike === 'RIGHT_HOOK' ||
+            strike === 'RIGHT_ELBOW' ||
+            strike === 'RIGHT_BODY_HOOK')
+        ) {
+          score += 0.32;
+        }
       }
-      if (inCombo && lastWasPunch) {
+      if (inCombo && (lastWasPunch || sit.isRagdollLayingDown)) {
         if (prof.side !== lastSide) score += 0.92;
         else score -= 0.32;
         if (strike === state.punchType) score -= 2.4;

@@ -141,15 +141,67 @@ export class StrikeExecutionController {
     state.attackModeActive = canEnterCombatMode(ctx);
     state.combatStrikeId++;
 
-    if (!isKickOrKnee) {
-      const switchesToSouthpaw =
-        type === 'RIGHT_HOOK' ||
-        type === 'RIGHT_BODY_HOOK' ||
-        type === 'RIGHT_UPPERCUT' ||
-        type === 'RIGHT_OVERHAND' ||
-        type === 'RIGHT_ELBOW' ||
-        type === 'RIGHT_DOWN_BACKFIST';
-      state.combatStanceSign = switchesToSouthpaw ? -1 : 1;
+    if (!isKickOrKnee && !isDownBackfist) {
+      state.punchesInCurrentStance += 1;
+      if (state.punchesInCurrentStance >= 2) {
+        const canShiftToSouthpaw =
+          state.combatStanceSign === 1 &&
+          (type === 'RIGHT_HOOK' ||
+            type === 'RIGHT_BODY_HOOK' ||
+            type === 'RIGHT_UPPERCUT' ||
+            type === 'RIGHT_OVERHAND' ||
+            type === 'RIGHT_ELBOW');
+        const canShiftToOrthodox =
+          state.combatStanceSign === -1 &&
+          (type === 'JAB' ||
+            type === 'LEFT_HOOK' ||
+            type === 'LEFT_BODY_HOOK' ||
+            type === 'LEFT_SHOVEL_HOOK' ||
+            type === 'LEFT_OVERHAND' ||
+            type === 'LEFT_ELBOW' ||
+            type === 'RIGHT_CROSS' ||
+            type === 'RIGHT_BODY_CROSS');
+
+        if (canShiftToSouthpaw || canShiftToOrthodox) {
+          const leftVecX = Math.cos(ctx.currentRotation);
+          const leftVecZ = -Math.sin(ctx.currentRotation);
+          let targetLateralLeft = 0;
+          if (state.lockedTargetDummy) {
+            targetLateralLeft =
+              (state.lockedTargetWorld.x - ctx.pos.x) * leftVecX +
+              (state.lockedTargetWorld.z - ctx.pos.z) * leftVecZ;
+          }
+
+          const lateralCirclingshift =
+            ctx.hasActiveMoveInput &&
+            ((state.combatStanceSign === 1 && ctx.lastMoveLeft > 0.30) ||
+              (state.combatStanceSign === -1 && ctx.lastMoveLeft < -0.30));
+          const targetAngleShift =
+            (state.combatStanceSign === 1 && targetLateralLeft > 0.14) ||
+            (state.combatStanceSign === -1 && targetLateralLeft < -0.14);
+          const isHeavyAngleShot =
+            type === 'RIGHT_OVERHAND' ||
+            type === 'LEFT_OVERHAND' ||
+            type === 'RIGHT_HOOK' ||
+            type === 'LEFT_HOOK' ||
+            type === 'RIGHT_ELBOW' ||
+            type === 'LEFT_ELBOW' ||
+            type === 'RIGHT_CROSS';
+          const forwardMomentumShift =
+            state.punchesInCurrentStance >= 3 &&
+            isHeavyAngleShot &&
+            ((ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.28) || state.punchComboStep >= 3);
+          const rhythmSwitch = state.punchesInCurrentStance >= 4;
+
+          if (lateralCirclingshift || targetAngleShift || forwardMomentumShift || rhythmSwitch) {
+            state.combatStanceSign = canShiftToSouthpaw ? -1 : 1;
+            state.punchesInCurrentStance = 0;
+          }
+        } else if (state.punchesInCurrentStance >= 6) {
+          state.combatStanceSign = state.combatStanceSign === 1 ? -1 : 1;
+          state.punchesInCurrentStance = 0;
+        }
+      }
     }
 
     if (state.lockedTargetDummy) {
@@ -241,7 +293,9 @@ export class StrikeExecutionController {
       : 0.96;
 
     let lungeSpd = baseLunge * stepInputMult;
-    if (state.lockedTargetDummy) {
+    if (isStomp || isDownBackfist || !ctx.grounded) {
+      lungeSpd = 0;
+    } else if (state.lockedTargetDummy) {
       const dist = Math.hypot(
         state.lockedTargetDummy.x - ctx.pos.x,
         state.lockedTargetDummy.z - ctx.pos.z
@@ -251,8 +305,6 @@ export class StrikeExecutionController {
         type === 'RIGHT_ELBOW' ||
         type === 'LEFT_ELBOW' ||
         isKnee ||
-        isStomp ||
-        isDownBackfist ||
         type === 'RIGHT_UPPERCUT' ||
         type === 'LEFT_UPPERCUT' ||
         type === 'RIGHT_BODY_HOOK' ||
@@ -274,20 +326,8 @@ export class StrikeExecutionController {
         const kickClose = THREE.MathUtils.clamp(gapDelta * 2.35, 0, 1.05);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? (isStomp ? 1.25 : 1.90) * stepInputMult
-            : Math.min(isStomp ? 2.65 : 3.55, baseLunge * stepInputMult + kickClose);
-      } else if (isDownBackfist) {
-        const partDist = Math.hypot(
-          state.lockedTargetWorld.x - ctx.pos.x,
-          state.lockedTargetWorld.z - ctx.pos.z
-        );
-        const downIdealPocket = 0.52;
-        const downGapDelta = Math.max(0, partDist - downIdealPocket);
-        const downClose = THREE.MathUtils.clamp(downGapDelta * 2.85, 0, 1.45);
-        lungeSpd =
-          partDist <= downIdealPocket + 0.05
-            ? 0.90 * stepInputMult
-            : Math.min(3.75, baseLunge * stepInputMult + downClose);
+            ? 1.90 * stepInputMult
+            : Math.min(3.55, baseLunge * stepInputMult + kickClose);
       } else {
         const punchClose = THREE.MathUtils.clamp(gapDelta * 2.85, 0, 1.25);
         lungeSpd =
@@ -295,10 +335,7 @@ export class StrikeExecutionController {
             ? 2.05 * stepInputMult
             : Math.min(4.25, baseLunge * stepInputMult + punchClose);
       }
-    }
-
-    if (!ctx.grounded) {
-      lungeSpd = 0;
+      lungeSpd *= crouchScale;
     } else {
       lungeSpd *= crouchScale;
     }
@@ -414,13 +451,16 @@ export class StrikeExecutionController {
 
       // Prevent lunging inward through locked target capsule (or past laying target part)
       if (state.lockedTargetDummy) {
-        const blockX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
-        const blockZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
+        const usePartTarget = isDownBackfist || isStomp;
+        const blockX = usePartTarget ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
+        const blockZ = usePartTarget ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
         const dx = blockX - ctx.pos.x;
         const dz = blockZ - ctx.pos.z;
         const dist = Math.hypot(dx, dz);
         const minPocket = isDownBackfist
           ? 0.48
+          : isStomp
+          ? 0.44
           : PLAYER_RADIUS + state.lockedTargetDummy.radius + 0.05;
         if (dist <= minPocket && dist > 1e-4) {
           const nx = dx / dist;
@@ -433,7 +473,7 @@ export class StrikeExecutionController {
         }
       }
 
-      const chainGate = isKickOrKnee ? 0.92 : 0.90;
+      const chainGate = isKickOrKnee ? 0.95 : 0.93;
       if ((state.punchQueued && p >= chainGate) || state.punchTimer === 0) {
         const canChainStamina = ctx.infiniteStamina || ctx.exhaustedTimer <= 0;
         const canChainInput = state.attackModeHeld || state.punchQueuedKind === 'kick';
