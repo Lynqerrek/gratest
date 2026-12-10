@@ -180,8 +180,12 @@ export class StrikeSelector {
   ): boolean {
     const prof = STRIKE_PROFILES[strike];
     if (!grounded) {
-      // Airborne kicks are strictly flying knee or jumping roundhouse
-      return prof.category === 'KNEE' || prof.category === 'ROUNDHOUSE';
+      // Airborne kicks are flying knee, flying front kick, or jumping roundhouse
+      return (
+        prof.category === 'KNEE' ||
+        prof.category === 'PUSH_KICK' ||
+        prof.category === 'ROUNDHOUSE'
+      );
     }
     if (sit.isRagdollLayingDown) {
       // Laying ragdoll dummies strictly receive ONLY downward stomps
@@ -226,7 +230,11 @@ export class StrikeSelector {
         : KICK_STRIKES.filter((k) => {
             const prof = STRIKE_PROFILES[k];
             if (!ctx.grounded) {
-              return prof.category === 'KNEE' || prof.category === 'ROUNDHOUSE';
+              return (
+                prof.category === 'KNEE' ||
+                prof.category === 'PUSH_KICK' ||
+                prof.category === 'ROUNDHOUSE'
+              );
             }
             if (sit.isRagdollLayingDown) {
               return prof.category === 'STOMP';
@@ -252,8 +260,11 @@ export class StrikeSelector {
       // 1. Live distance fit
       score += 1.6 - Math.abs(sit.edgeGap - prof.idealGap) * 2.05;
       if (!ctx.grounded) {
-        if (sit.edgeGap <= 0.72 && prof.category === 'KNEE') score += 0.85;
-        if (sit.edgeGap >= 0.72 && prof.category === 'ROUNDHOUSE') score += 0.80;
+        if (sit.edgeGap <= 0.75 && prof.category === 'KNEE') score += 0.85;
+        if (sit.edgeGap >= 0.75 && prof.category === 'PUSH_KICK') {
+          score += ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.35 ? 0.92 : 0.72;
+        }
+        if (sit.edgeGap >= 0.75 && prof.category === 'ROUNDHOUSE') score += 0.78;
       } else {
         if (sit.edgeGap <= 0.45 && prof.category === 'KNEE') score += 0.65;
         if (sit.edgeGap >= 0.60 && sit.edgeGap <= 1.35 && prof.category === 'LOW_KICK') score += 0.25;
@@ -512,15 +523,19 @@ export class StrikeSelector {
     const isLeft = prof.side === 'L';
 
     if (!ctx.grounded) {
-      if (prof.category !== 'KNEE' && prof.category !== 'ROUNDHOUSE') {
+      if (
+        prof.category !== 'KNEE' &&
+        prof.category !== 'PUSH_KICK' &&
+        prof.category !== 'ROUNDHOUSE'
+      ) {
         state.punchType =
           sit.edgeGap <= 0.75
             ? isLeft
               ? 'LEFT_CLINCH_KNEE'
               : 'CLINCH_KNEE'
             : isLeft
-            ? 'LEFT_ROUNDHOUSE_KICK'
-            : 'ROUNDHOUSE_KICK';
+            ? 'LEFT_FRONT_PUSH_KICK'
+            : 'FRONT_PUSH_KICK';
       }
       return;
     }

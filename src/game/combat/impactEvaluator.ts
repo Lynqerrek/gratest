@@ -48,15 +48,17 @@ export class ImpactEvaluator {
     if (state.punchHitApplied) return;
 
     const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
-    const earlyTouchP = !ctx.grounded ? (isStomp ? 0.18 : 0.06) : isStomp ? 0.38 : 0.20;
-    const whiffEndP = Math.max(0.45, hitPeak + 0.09);
+    const isAirLeg = !ctx.grounded && !isStomp;
+    const earlyTouchP = isAirLeg ? 0.02 : isStomp ? 0.38 : 0.20;
+    const effectiveHitPeak = isAirLeg ? Math.min(hitPeak, 0.22) : hitPeak;
+    const whiffEndP = isAirLeg ? 0.68 : Math.max(0.45, hitPeak + 0.09);
 
     const hit = this.runStrikeEvaluation(
       state,
       targetLock,
       physics,
       ctx,
-      p >= hitPeak,
+      p >= effectiveHitPeak,
       p >= earlyTouchP,
       p >= whiffEndP
     );
@@ -119,9 +121,12 @@ export class ImpactEvaluator {
       state.punchType === 'LEFT_DOWN_BACKFIST';
     const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isStomp;
     const isLegStrike = isKick || isClinchKnee;
-    const punchHeightBottom =
-      !ctx.grounded || isStomp || isDownBackfist ? ctx.pos.y - 0.65 : ctx.pos.y - 0.15;
-    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 1.92);
+    const punchHeightBottom = !ctx.grounded
+      ? ctx.pos.y - 1.15
+      : isStomp || isDownBackfist
+      ? ctx.pos.y - 0.65
+      : ctx.pos.y - 0.15;
+    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 2.02);
     const isLeftSide =
       isJab ||
       state.punchType === 'LEFT_HOOK' ||
@@ -138,21 +143,23 @@ export class ImpactEvaluator {
       state.punchType === 'LEFT_STOMP';
     const strikeSide: 1 | -1 = isLeftSide ? 1 : -1;
 
-    const strikeReachPad = isStomp
-      ? 1.56
-      : isDownBackfist
-      ? 1.58
-      : isKick
-      ? 1.82
-      : isElbow
-      ? 1.04
-      : isClinchKnee
-      ? 1.36
-      : isUppercut || isBodyHook
-      ? 1.28
-      : isHook
-      ? 1.36
-      : 1.54;
+    const airPad = !ctx.grounded && isLegStrike ? 0.20 : 0;
+    const strikeReachPad =
+      (isStomp
+        ? 1.56
+        : isDownBackfist
+        ? 1.58
+        : isKick
+        ? 1.82
+        : isElbow
+        ? 1.04
+        : isClinchKnee
+        ? 1.36
+        : isUppercut || isBodyHook
+        ? 1.28
+        : isHook
+        ? 1.36
+        : 1.54) + airPad;
 
     let hitSomething = false;
     let doorOrWallHit = false;
@@ -218,17 +225,18 @@ export class ImpactEvaluator {
         // Resolve exact struck body part on this dummy from limb proximity + aim/posture bias
         targetLock.sampleDummyBodyParts(dummy, this.combatPartsTmp);
         const isStandingDummy = dummy.height >= 1.0;
-        const strikeReachPad3D = isKick
-          ? 0.36
-          : isDownBackfist
-          ? 0.34
-          : isClinchKnee
-          ? 0.24
-          : isElbow
-          ? 0.14
-          : isHook || isUppercut
-          ? 0.18
-          : 0.24;
+        const strikeReachPad3D =
+          (isKick
+            ? 0.36
+            : isDownBackfist
+            ? 0.34
+            : isClinchKnee
+            ? 0.24
+            : isElbow
+            ? 0.14
+            : isHook || isUppercut
+            ? 0.18
+            : 0.24) + (!ctx.grounded && isLegStrike ? 0.16 : 0);
         const getPartHitRadius = (part: HitBodyPart): number => {
           const base =
             part === 'CHEST'
@@ -263,16 +271,16 @@ export class ImpactEvaluator {
           }
 
           if (!allowFullRangeDummy) {
-            // Early-frame contact triggers only when the striking foot/shin/knee physically touches the part
-            const earlyRadius = isKick ? 0.34 : 0.28;
+            // Early-frame contact triggers when striking foot/shin/knee approaches target (wider in mid-air before torso capsule overlap)
+            const earlyRadius = !ctx.grounded && isLegStrike ? 0.56 : isKick ? 0.34 : 0.28;
             if (fistDist > earlyRadius) continue;
           } else {
             const horizDist = Math.hypot(samplePt.x - pt.x, samplePt.z - pt.z);
             const vertDist = Math.abs(samplePt.y - pt.y);
             const lowRecoveringHit =
-              (isGettingUp || isActiveLimp || pt.y < ctx.pos.y + 1.10) &&
-              horizDist <= getPartHitRadius(part) + 0.18 &&
-              vertDist <= 0.78;
+              (isGettingUp || isActiveLimp || pt.y < ctx.pos.y + 1.10 || !ctx.grounded) &&
+              horizDist <= getPartHitRadius(part) + (!ctx.grounded ? 0.24 : 0.18) &&
+              vertDist <= (!ctx.grounded ? 0.96 : 0.78);
             if (isStandingDummy) {
               if (fistDist > getPartHitRadius(part) && !lowRecoveringHit) {
                 continue;

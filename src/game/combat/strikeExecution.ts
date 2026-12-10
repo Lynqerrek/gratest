@@ -411,7 +411,7 @@ export class StrikeExecutionController {
           true
         );
         const trackYawDiff = shortestAngleDiff(ctx.currentRotation, slightTargetYaw);
-        const trackRate = isKickOrKnee ? 6.5 : 4.2;
+        const trackRate = !ctx.grounded && isKickOrKnee ? 10.5 : isKickOrKnee ? 6.5 : 4.2;
         ctx.setRotation(
           normalizeAngle(
             ctx.currentRotation + trackYawDiff * Math.min(1, combatDt * trackRate)
@@ -420,7 +420,7 @@ export class StrikeExecutionController {
       }
       if (!state.punchHitApplied) {
         if (isKickOrKnee) {
-          if (p >= (isStomp ? 0.36 : 0.15)) {
+          if (p >= (!ctx.grounded && !isStomp ? 0.02 : isStomp ? 0.36 : 0.15)) {
             impactEvaluator.evaluateLegStrikeStep(state, targetLock, physics, ctx, p, hitPeak);
           }
         } else if (p >= hitPeak) {

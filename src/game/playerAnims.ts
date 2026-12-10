@@ -5102,9 +5102,14 @@ export function updatePlayerAnimation(
 
           const minDist = THREE.MathUtils.lerp(0.52, 0.34, kickTargetLowness);
           const extDist = THREE.MathUtils.clamp(targetHorizDist, minDist, 0.85);
-          const minExtY = combatTargetWorld ? playerWorldY + 0.10 : playerWorldY + 0.68;
+          const isAirKickPose = state === 'JUMP' || state === 'FALL';
+          const minExtY = combatTargetWorld
+            ? playerWorldY + 0.06
+            : playerWorldY + (isAirKickPose ? 0.42 : 0.68);
           const extY = THREE.MathUtils.clamp(
-            combatTargetWorld ? combatTargetWorld.y : playerWorldY + 1.08,
+            combatTargetWorld
+              ? combatTargetWorld.y
+              : playerWorldY + (isAirKickPose ? 0.82 : 1.08),
             minExtY,
             playerWorldY + 1.40
           );
@@ -5157,9 +5162,14 @@ export function updatePlayerAnimation(
           );
           const minDist = THREE.MathUtils.lerp(0.52, 0.34, kickTargetLowness);
           const extDist = THREE.MathUtils.clamp(targetHorizDist, minDist, 0.84);
-          const minExtY = combatTargetWorld ? playerWorldY + 0.12 : playerWorldY + 0.98;
+          const isAirRoundhouse = state === 'JUMP' || state === 'FALL';
+          const minExtY = combatTargetWorld
+            ? playerWorldY + 0.06
+            : playerWorldY + (isAirRoundhouse ? 0.46 : 0.98);
           const extY = THREE.MathUtils.clamp(
-            combatTargetWorld ? combatTargetWorld.y : playerWorldY + 1.34,
+            combatTargetWorld
+              ? combatTargetWorld.y
+              : playerWorldY + (isAirRoundhouse ? 0.92 : 1.34),
             minExtY,
             playerWorldY + 1.60
           );
@@ -5311,9 +5321,12 @@ export function updatePlayerAnimation(
           );
           kickWeight = w;
           const kneeTargetDist = THREE.MathUtils.clamp(targetHorizDist, 0.26, 0.56);
+          const isAirKnee = state === 'JUMP' || state === 'FALL';
           const kneeTargetY = THREE.MathUtils.clamp(
-            combatTargetWorld ? combatTargetWorld.y : playerWorldY + 1.12,
-            playerWorldY + 0.88,
+            combatTargetWorld
+              ? combatTargetWorld.y
+              : playerWorldY + (isAirKnee ? 0.92 : 1.12),
+            playerWorldY + (isAirKnee ? 0.60 : 0.88),
             playerWorldY + 1.34
           );
           const chX = kickHipWorld.x + aimX * 0.05;

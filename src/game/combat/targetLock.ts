@@ -94,14 +94,18 @@ export class TargetLockController {
       const isRagdollRecovering = dummyRag?.mode === 'GET_UP';
       const isRagdollLimp = dummyRag?.mode === 'LIMP';
       if (dummy.health <= 0 && !isRagdollRecovering && !isRagdollLimp) continue;
-      if (dummy.baseY > ctx.pos.y + 2.0 || dummy.baseY + dummy.height < ctx.pos.y - 0.55) {
+      if (
+        dummy.baseY > ctx.pos.y + 2.0 ||
+        dummy.baseY + dummy.height < ctx.pos.y - (ctx.grounded ? 0.55 : 1.35)
+      ) {
         continue;
       }
 
       const dx = dummy.x - ctx.pos.x;
       const dz = dummy.z - ctx.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 2.45) continue;
+      const maxLockDist = ctx.grounded ? 2.45 : 4.4;
+      if (dist > maxLockDist) continue;
 
       this.sampleDummyBodyParts(dummy, this.combatPartsTmp);
 
@@ -136,7 +140,12 @@ export class TargetLockController {
           Math.min(dist, ptDist) <= 1.38 &&
           Math.max(playerDot, ptPlayerDot) >= 0.42 &&
           camDot >= 0.62;
-        if (!directLook && !veryNear && !closeLowOrRagdoll) continue;
+        const airborneAhead =
+          !ctx.grounded &&
+          Math.max(playerDot, ptPlayerDot) >= 0.65 &&
+          Math.max(playerCamDot, ptPlayerCamDot) >= 0.55 &&
+          camDot >= 0.75;
+        if (!directLook && !veryNear && !closeLowOrRagdoll && !airborneAhead) continue;
 
         let partBias = 0;
         if (ctx.crouching) {
