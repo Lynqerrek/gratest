@@ -319,8 +319,12 @@ export class ImpactEvaluator {
 
         if (!hitBodyPart) continue;
 
+        const isAirborneStrike = !ctx.grounded;
         const baseDmg = PUNCH_BODY_DAMAGE_TABLE[state.punchType][hitBodyPart];
-        const dmg = Math.max(2, Math.round(baseDmg * (0.90 + muscleFactor * 0.20)));
+        const dmg = Math.max(
+          2,
+          Math.round(baseDmg * (0.90 + muscleFactor * 0.20) * (isAirborneStrike ? 1.20 : 1.0))
+        );
 
         if (!dummy.infiniteHealth) {
           dummy.health = Math.max(0, dummy.health - dmg);
@@ -340,8 +344,17 @@ export class ImpactEvaluator {
         state.lastStrikeLandedPart = hitBodyPart;
         state.lastStrikeLandedDamage = dmg;
 
-        // 1:1 stamina drain matching damage dealt
-        staminaSpent += dmg;
+        // Kicks & knees have higher commitment but better damage-per-stamina efficiency; jabs stay ultra-cheap
+        const hitStaminaRatio = isJab
+          ? 0.82
+          : isRoundhouseKick || isStomp
+          ? 0.66
+          : isKick || isClinchKnee
+          ? 0.60
+          : isOverhand || isDownBackfist
+          ? 1.02
+          : 0.92;
+        staminaSpent += dmg * hitStaminaRatio;
 
         const knockDirX = dist > 1e-4 ? dx / dist : fwdX;
         const knockDirZ = dist > 1e-4 ? dz / dist : fwdZ;
@@ -353,22 +366,21 @@ export class ImpactEvaluator {
             : hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG'
             ? 1.08
             : 1.0;
-        const isAirborneStrike = !ctx.grounded;
         const knockStrength =
           (isJab
             ? 3.8
             : isStomp
-            ? 7.8
+            ? 8.6
             : isDownBackfist
             ? 7.6
             : isFrontPushKick
-            ? 9.2
+            ? 10.2
             : isRoundhouseKick
-            ? 8.8
+            ? 9.8
             : isLowLegKick
-            ? 7.2
+            ? 7.8
             : isClinchKnee
-            ? 7.6
+            ? 8.6
             : isOverhand
             ? 7.8
             : isUppercut || isShovelHook
@@ -380,7 +392,7 @@ export class ImpactEvaluator {
             : 6.0) *
           (0.92 + muscleFactor * 0.30) *
           partImpactMult *
-          (isAirborneStrike ? 1.28 : 1.0);
+          (isAirborneStrike ? 1.32 : 1.0);
 
         const lateralWhip =
           state.punchType === 'RIGHT_HOOK' ||
@@ -625,7 +637,7 @@ export class ImpactEvaluator {
           state.punchLungeVelZ += obsHit.normalZ * 0.95;
         }
 
-        staminaSpent = isLowLegKick ? 3.5 : 4.5;
+        staminaSpent = isLowLegKick ? 5.5 : 7.0;
         doorOrWallHit = true;
       }
     }
@@ -671,9 +683,17 @@ export class ImpactEvaluator {
         }
       }
       if (doorOrWallHit) {
-        staminaSpent = isJab ? 4 : 6;
+        staminaSpent = isJab ? 4.5 : isKick || isClinchKnee ? 7.5 : 7.0;
       } else if (allowWhiffStamina) {
-        staminaSpent = isJab ? 2.5 : isOverhand ? 5.5 : isDownBackfist ? 4.5 : 4.0;
+        staminaSpent = isJab
+          ? 3.5
+          : isOverhand
+          ? 8.5
+          : isDownBackfist
+          ? 7.0
+          : isKick || isClinchKnee
+          ? 6.5
+          : 5.5;
       }
     }
 
