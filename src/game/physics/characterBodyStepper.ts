@@ -47,6 +47,8 @@ export class CharacterBodyStepper {
       } else {
         const accel = params.strikeCommitted
           ? 24.0
+          : params.decelerating
+          ? 13.5
           : params.hasMoveInput
           ? 18.0
           : 19.0;

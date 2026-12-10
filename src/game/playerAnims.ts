@@ -1185,6 +1185,11 @@ export function updatePlayerAnimation(
       transDur = 0.12;
     } else if (state === 'CLIMB' || state === 'CLIMB_VAULT') {
       transDur = 0.09;
+    } else if (
+      (prev === 'JUMP' || prev === 'FALL') &&
+      (state === 'WALK' || state === 'RUN' || state === 'SPRINT' || state === 'TAP_SPRINT')
+    ) {
+      transDur = 0.14;
     } else if ((prev === 'WALK' && state === 'RUN') || (prev === 'RUN' && state === 'WALK')) {
       transDur = 0.22;
     } else if (isAction(state) || isAction(prev)) {

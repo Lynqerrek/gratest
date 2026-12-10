@@ -256,6 +256,7 @@ export class LocomotionController {
     state.crouching = false;
     state.crouchWanted = false;
     state.rollJumpQueued = false;
+    state.landStepTimer = 0;
 
     if (blocked) {
       state.vel.x = 0;
@@ -330,6 +331,7 @@ export class LocomotionController {
     state.crouchWanted = false;
     state.landHardTimer = 0;
     state.landRollKind = null;
+    state.landStepTimer = 0;
     state.jumpDiveChordQueued = false;
     state.crouchChordTimer = 0;
 
@@ -366,6 +368,7 @@ export class LocomotionController {
     state.currentRotation = rollYaw;
     state.aimingRotation = rollYaw;
     state.landRollKind = 'PARKOUR';
+    state.landStepTimer = 0;
     state.landRollDirX = rx;
     state.landRollDirZ = rz;
     state.rollJumpQueued = false;
@@ -419,6 +422,7 @@ export class LocomotionController {
     state.aimingRotation = rollYaw;
     state.currentRotation = rollYaw;
     state.landRollKind = 'COMBAT_FWD';
+    state.landStepTimer = 0;
     state.landRollDirX = rx;
     state.landRollDirZ = rz;
     state.rollJumpQueued = false;
@@ -609,7 +613,32 @@ export class LocomotionController {
       return 0;
     }
 
+    const landStepActive = state.landStepTimer > 0 && state.grounded && !blockedAgainstWall;
+    let landCarrySpeed = 0;
+    if (landStepActive) {
+      const landP = THREE.MathUtils.clamp(
+        1 - state.landStepTimer / Math.max(0.01, state.landStepDuration),
+        0,
+        1
+      );
+      landCarrySpeed = state.landStepStartSpeed * Math.pow(1 - landP, 1.35);
+      if (landCarrySpeed < 0.24 && !hasMoveInput) {
+        landCarrySpeed = 0;
+        state.landStepTimer = 0;
+      }
+    }
+
     if (!hasMoveInput) {
+      if (state.landStepTimer > 0 && landCarrySpeed > 0) {
+        const carryBlend =
+          landCarrySpeed >= 3.35
+            ? 1.8 + Math.min(0.45, ((landCarrySpeed - 3.35) / 1.7) * 0.45)
+            : landCarrySpeed >= 1.28
+            ? 1.0 + ((landCarrySpeed - 1.28) / 2.07) * 0.8
+            : THREE.MathUtils.clamp(landCarrySpeed / 1.28, 0.28, 1.0);
+        state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, carryBlend, 14, dt);
+        return landCarrySpeed;
+      }
       state.moveBlendRatio = 0.0;
     } else if (blockedAgainstWall) {
       state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 24, dt);
@@ -680,6 +709,17 @@ export class LocomotionController {
       if (strikeActive) {
         const recoveryRelease = THREE.MathUtils.smoothstep(strikeProg, 0.78, 1.0);
         targetSpeed *= recoveryRelease;
+      } else if (state.landStepTimer > 0) {
+        if (targetSpeed >= landCarrySpeed) {
+          state.landStepTimer = 0;
+        } else {
+          targetSpeed = landCarrySpeed;
+          const carryBlend =
+            landCarrySpeed >= 3.35
+              ? 1.8 + Math.min(0.45, ((landCarrySpeed - 3.35) / 1.7) * 0.45)
+              : 1.0 + Math.max(0, (landCarrySpeed - 1.28) / 2.07) * 0.8;
+          state.moveBlendRatio = Math.max(state.moveBlendRatio, Math.min(2.25, carryBlend));
+        }
       }
     }
 
@@ -895,7 +935,9 @@ export class LocomotionController {
           prevVelY < -8.6 ||
           (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward);
 
+        const hadJumpOrFall = state.jumpedIntoAir || state.airborneTime > 0.14;
         if (shouldAutoParkourRoll) {
+          state.landStepTimer = 0;
           const rx =
             entryHorizSpeed > 0.35 ? state.vel.x / entryHorizSpeed : Math.sin(state.currentRotation);
           const rz =
@@ -910,9 +952,34 @@ export class LocomotionController {
             ctx.settings,
             ctx
           );
-        } else if (prevVelY < -5.6) {
-          state.vel.x *= 0.62;
-          state.vel.z *= 0.62;
+        } else {
+          if (prevVelY < -7.4) {
+            state.vel.x *= 0.62;
+            state.vel.z *= 0.62;
+          } else if (prevVelY < -5.6) {
+            state.vel.x *= 0.74;
+            state.vel.z *= 0.74;
+          }
+          const postLandSpeed = Math.hypot(state.vel.x, state.vel.z);
+          if (
+            hadJumpOrFall &&
+            postLandSpeed >= 0.85 &&
+            !state.crouching &&
+            combat.punchTimer <= 0 &&
+            !combat.attackModeActive
+          ) {
+            const phys = getPhysiqueModifiers(ctx.settings.muscle, ctx.settings.fat);
+            const startSpeed = Math.min(postLandSpeed, 5.25 * phys.moveSpeedMult);
+            const speedNorm = THREE.MathUtils.clamp((startSpeed - 1.2) / 3.8, 0, 1);
+            const dur = THREE.MathUtils.lerp(0.36, 0.58, speedNorm);
+            state.landStepDuration = dur;
+            state.landStepTimer = dur;
+            state.landStepStartSpeed = startSpeed;
+            state.landStepDirX = state.vel.x / postLandSpeed;
+            state.landStepDirZ = state.vel.z / postLandSpeed;
+          } else {
+            state.landStepTimer = 0;
+          }
         }
         state.airKickBoostUsed = false;
         state.rollJumpQueued = false;
@@ -1037,6 +1104,7 @@ export class LocomotionController {
     ) {
       state.vel.x = 0;
       state.vel.z = 0;
+      state.landStepTimer = 0;
       state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 24, dt);
       if (state.moveBlendRatio < 0.02) state.moveBlendRatio = 0;
       effectiveSpeed = 0;
@@ -1083,10 +1151,21 @@ export class LocomotionController {
         state.airborneTime > 0.2 ||
         (state.pos.y - dropFloor.y > 0.56 && state.vel.y < -1.8));
 
+    const isBackwardLandingStep =
+      !hasMoveInput &&
+      state.landStepTimer > 0 &&
+      state.landStepDirX * Math.sin(state.currentRotation) +
+        state.landStepDirZ * Math.cos(state.currentRotation) <
+        -0.35;
+
     const isStationary =
       effectiveSpeed < 0.08 ||
       (effectiveSpeed < 0.22 &&
         (!hasMoveInput || blockedAgainstWall || wallContact || state.moveBlendRatio > 0.35));
+
+    if (isStationary && !hasMoveInput && state.landStepTimer > 0 && state.landStepDuration - state.landStepTimer > 0.12) {
+      state.landStepTimer = 0;
+    }
 
     if (showAirAnim) {
       state.state = state.vel.y > 0.6 ? 'JUMP' : 'FALL';
@@ -1124,7 +1203,7 @@ export class LocomotionController {
         state.idleQuirkTimer = 0;
         state.state = 'IDLE';
       }
-    } else if (movingBackward || (state.moveBlendRatio <= 1.15 && effectiveSpeed < 1.95)) {
+    } else if (movingBackward || isBackwardLandingStep || (state.moveBlendRatio <= 1.15 && effectiveSpeed < 1.95)) {
       state.idleQuirkTimer = 0;
       state.nextQuirkAt = 10.0;
       state.state = 'WALK';

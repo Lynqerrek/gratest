@@ -83,6 +83,11 @@ export class MovementEngine implements MovementRuntimeState {
   public landRollKind: RollKind | null = null;
   public landRollDirX = -1;
   public landRollDirZ = 0;
+  public landStepTimer = 0;
+  public landStepDuration = 0;
+  public landStepStartSpeed = 0;
+  public landStepDirX = -1;
+  public landStepDirZ = 0;
   public rollJumpQueued = false;
   public jumpDiveChordQueued = false;
   public crouchChordTimer = 0;
@@ -215,6 +220,11 @@ export class MovementEngine implements MovementRuntimeState {
     this.landRollKind = null;
     this.landRollDirX = -1;
     this.landRollDirZ = 0;
+    this.landStepTimer = 0;
+    this.landStepDuration = 0;
+    this.landStepStartSpeed = 0;
+    this.landStepDirX = -1;
+    this.landStepDirZ = 0;
     this.rollJumpQueued = false;
     this.jumpDiveChordQueued = false;
     this.crouchChordTimer = 0;
@@ -590,6 +600,13 @@ export class MovementEngine implements MovementRuntimeState {
                 ? this.combat.punchLungeVelZ / preLungeSpeed
                 : Math.cos(this.currentRotation),
           }
+        : this.landStepTimer > 0 && !dir.hasMoveInput
+        ? {
+            ...dir,
+            hasMoveInput: true,
+            desiredDirX: this.landStepDirX,
+            desiredDirZ: this.landStepDirZ,
+          }
         : dir;
     const wall = this.locomotion.resolveWallContact(this, this.physics, wallQueryDir);
     const {
@@ -777,6 +794,27 @@ export class MovementEngine implements MovementRuntimeState {
       this.landingImpact = Math.max(0, this.landingImpact - dt * 2.6);
       if (this.landingImpact === 0) this.landingImpactSide = 0;
     }
+    if (this.landStepTimer > 0) {
+      this.landStepTimer = Math.max(0, this.landStepTimer - dt);
+      const opposingSteer =
+        dir.hasMoveInput &&
+        dir.desiredDirX * this.landStepDirX + dir.desiredDirZ * this.landStepDirZ < -0.25;
+      if (
+        !this.grounded ||
+        this.landHardTimer > 0 ||
+        this.crouching ||
+        this.crouchWanted ||
+        this.combat.attackModeActive ||
+        this.combat.punchTimer > 0 ||
+        this.climbTimer > 0 ||
+        Boolean(this.activeLadder) ||
+        this.wallSlamTimer > 0 ||
+        blockedAgainstWall ||
+        opposingSteer
+      ) {
+        this.landStepTimer = 0;
+      }
+    }
 
     const strikeCommitted =
       this.combat.punchTimer > 0 && this.combat.getPunchProgress() < 0.78;
@@ -875,6 +913,7 @@ export class MovementEngine implements MovementRuntimeState {
           if (!this.crouching && canJumpStamina) {
             const cycle = ((ctx.animRuntime.gaitPhase / (Math.PI * 2)) % 1 + 1) % 1;
             ctx.animRuntime.jumpLaunchFoot = (cycle + 0.367) % 1 >= 0.5 ? 1 : 0;
+            this.landStepTimer = 0;
             this.jumpLaunchPending = true;
             this.jumpLaunchTimer = 0.065;
             return;
@@ -960,16 +999,21 @@ export class MovementEngine implements MovementRuntimeState {
       !this.grounded &&
       this.combat.punchTimer > 0 &&
       isLegStrikeType(this.combat.punchType);
+    const landStepActive = this.landStepTimer > 0 && this.grounded && !rollActive;
+    const landStepPassive = landStepActive && !dir.hasMoveInput;
+    const integDirX = landStepPassive ? this.landStepDirX : moveDirX;
+    const integDirZ = landStepPassive ? this.landStepDirZ : moveDirZ;
 
     this.physics.integrateHorizontalVelocity(
       this.vel,
       {
         grounded: this.grounded,
         blockedAgainstWall,
-        hasMoveInput: strikeCommitted ? false : dir.hasMoveInput || rollActive,
+        hasMoveInput: strikeCommitted ? false : dir.hasMoveInput || rollActive || landStepActive,
+        decelerating: landStepPassive,
         strikeCommitted,
-        desiredDirX: moveDirX,
-        desiredDirZ: moveDirZ,
+        desiredDirX: integDirX,
+        desiredDirZ: integDirZ,
         targetSpeed,
         currentHorizSpeed,
         punchLungeVelX: this.combat.punchLungeVelX,

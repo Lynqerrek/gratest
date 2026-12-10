@@ -129,6 +129,11 @@ export interface MovementRuntimeState {
   landRollKind: RollKind | null;
   landRollDirX: number;
   landRollDirZ: number;
+  landStepTimer: number;
+  landStepDuration: number;
+  landStepStartSpeed: number;
+  landStepDirX: number;
+  landStepDirZ: number;
   rollJumpQueued: boolean;
   jumpDiveChordQueued: boolean;
   crouchChordTimer: number;

@@ -36,6 +36,9 @@ export class RagdollBridgeController {
     state.landHardTimer = 0;
     state.landRollSpeed = 0;
     state.landRollKind = null;
+    state.landStepTimer = 0;
+    state.landStepDuration = 0;
+    state.landStepStartSpeed = 0;
     state.landingImpact = 0;
     state.landingImpactSide = 0;
     state.wallSlamTimer = 0;
