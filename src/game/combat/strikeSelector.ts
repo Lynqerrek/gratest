@@ -411,14 +411,20 @@ export class StrikeSelector {
         }
       }
 
-      // 4. Organic left/right combo flow & anti-repetition
+      // 4. Organic left/right combo flow, stance-switching synergy & anti-repetition
+      if (state.combatStanceSign === -1) {
+        if (strike === 'RIGHT_CROSS' || strike === 'RIGHT_BODY_CROSS') score -= 0.45;
+        else if (prof.side === 'L' && prof.category !== 'STRAIGHT') score += 0.28;
+      } else {
+        if (strike === 'RIGHT_CROSS' || strike === 'RIGHT_BODY_CROSS') score += 0.22;
+      }
       if (inCombo && lastWasPunch) {
         if (prof.side !== lastSide) score += 0.92;
         else score -= 0.32;
         if (strike === state.punchType) score -= 2.4;
       } else {
-        // Fresh opener from idle/range naturally favors crisp distance-matched shots without being locked
-        if (sit.edgeGap >= 0.85 && strike === 'JAB') score += 0.42;
+        // Fresh opener from idle/range naturally favors distance-matched lead shots without being locked
+        if (state.combatStanceSign === 1 && sit.edgeGap >= 0.85 && strike === 'JAB') score += 0.42;
         if (strike === state.punchType) score -= 1.1;
       }
 

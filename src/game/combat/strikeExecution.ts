@@ -102,33 +102,35 @@ export class StrikeExecutionController {
 
     state.punchDuration =
       type === 'JAB'
-        ? 0.26
+        ? 0.28
         : type === 'RIGHT_ELBOW'
-        ? 0.33
+        ? 0.34
         : type === 'LEFT_ELBOW'
         ? 0.35
         : type === 'RIGHT_CROSS' || type === 'RIGHT_BODY_CROSS'
-        ? 0.34
+        ? 0.35
         : type === 'LEFT_BODY_HOOK' || type === 'LEFT_SHOVEL_HOOK'
-        ? 0.36
-        : type === 'RIGHT_BODY_HOOK' || isKnee
-        ? 0.38
-        : type === 'LEFT_UPPERCUT'
         ? 0.37
-        : type === 'RIGHT_UPPERCUT'
+        : type === 'RIGHT_BODY_HOOK' || isKnee
         ? 0.39
-        : type === 'LEFT_HOOK'
+        : type === 'LEFT_UPPERCUT'
         ? 0.38
-        : type === 'RIGHT_HOOK'
+        : type === 'RIGHT_UPPERCUT'
         ? 0.40
-        : isLowKick || isStomp
-        ? 0.42
+        : type === 'LEFT_HOOK'
+        ? 0.39
+        : type === 'RIGHT_HOOK'
+        ? 0.41
+        : isLowKick
+        ? 0.41
+        : isStomp
+        ? 0.58
         : isPushKick || type === 'LEFT_OVERHAND'
-        ? 0.44
+        ? 0.45
         : isDownBackfist
         ? 0.54
         : isRoundhouse
-        ? 0.48
+        ? 0.47
         : 0.46; // RIGHT_OVERHAND
     state.punchTimer = state.punchDuration;
     state.punchQueued = false;
@@ -138,6 +140,17 @@ export class StrikeExecutionController {
     ctx.onClearIdleQuirk();
     state.attackModeActive = canEnterCombatMode(ctx);
     state.combatStrikeId++;
+
+    if (!isKickOrKnee) {
+      const switchesToSouthpaw =
+        type === 'RIGHT_HOOK' ||
+        type === 'RIGHT_BODY_HOOK' ||
+        type === 'RIGHT_UPPERCUT' ||
+        type === 'RIGHT_OVERHAND' ||
+        type === 'RIGHT_ELBOW' ||
+        type === 'RIGHT_DOWN_BACKFIST';
+      state.combatStanceSign = switchesToSouthpaw ? -1 : 1;
+    }
 
     if (state.lockedTargetDummy) {
       const isFlooredTarget =
@@ -173,11 +186,15 @@ export class StrikeExecutionController {
 
     let nextRotation = ctx.currentRotation;
     if (state.lockedTargetDummy) {
-      const aimX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
-      const aimZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
-      const toTargetYaw = Math.atan2(aimX - ctx.pos.x, aimZ - ctx.pos.z);
-      const yawDiff = shortestAngleDiff(nextRotation, toTargetYaw);
-      nextRotation = normalizeAngle(nextRotation + yawDiff * (isKickOrKnee ? 0.94 : isDownBackfist ? 0.92 : 0.86));
+      const slightTargetYaw = targetLock.getSoftLockYaw(
+        state,
+        ctx.pos,
+        nextRotation,
+        ctx.camYaw,
+        true
+      );
+      const yawDiff = shortestAngleDiff(nextRotation, slightTargetYaw);
+      nextRotation = normalizeAngle(nextRotation + yawDiff * (isKickOrKnee ? 0.78 : 0.72));
     } else {
       const yawDiff = shortestAngleDiff(nextRotation, ctx.camYaw);
       nextRotation = normalizeAngle(nextRotation + yawDiff * 0.65);
@@ -190,32 +207,40 @@ export class StrikeExecutionController {
 
     const baseLunge =
       type === 'RIGHT_OVERHAND' || type === 'LEFT_OVERHAND'
-        ? 2.85
+        ? 3.85
         : type === 'RIGHT_CROSS' || type === 'RIGHT_BODY_CROSS'
-        ? 2.50
+        ? 3.55
         : isRoundhouse
-        ? 2.25
+        ? 3.25
         : isKnee
-        ? 2.10
+        ? 3.05
         : isStomp
-        ? 1.75
+        ? 2.50
         : isDownBackfist
-        ? 1.85
+        ? 2.60
         : isKickOrKnee
-        ? 2.15
-        : type === 'RIGHT_UPPERCUT' || type === 'LEFT_UPPERCUT'
-        ? 2.25
-        : type === 'RIGHT_HOOK' ||
+        ? 3.15
+        : type === 'RIGHT_UPPERCUT' ||
+          type === 'LEFT_UPPERCUT' ||
+          type === 'RIGHT_HOOK' ||
           type === 'LEFT_HOOK' ||
           type === 'RIGHT_BODY_HOOK' ||
           type === 'LEFT_BODY_HOOK' ||
           type === 'LEFT_SHOVEL_HOOK'
-        ? 2.25
+        ? 3.30
         : type === 'JAB'
-        ? 2.05
-        : 1.95;
+        ? 3.25
+        : 2.95;
 
-    let lungeSpd = baseLunge;
+    const stepInputMult = !ctx.hasActiveMoveInput
+      ? 1.0
+      : ctx.lastMoveFwd > 0.25
+      ? 1.16
+      : ctx.lastMoveFwd < -0.25
+      ? 0.58
+      : 0.96;
+
+    let lungeSpd = baseLunge * stepInputMult;
     if (state.lockedTargetDummy) {
       const dist = Math.hypot(
         state.lockedTargetDummy.x - ctx.pos.x,
@@ -240,38 +265,35 @@ export class StrikeExecutionController {
             type === 'RIGHT_OVERHAND'
           ? 0.48
           : isKickOrKnee
-          ? 0.66
+          ? 0.64
           : 0.54;
       const gapDelta = Math.max(0, surfaceGap - idealPocket);
-      const steppingIn = ctx.hasActiveMoveInput && ctx.lastMoveFwd > 0.25;
 
       if (isKickOrKnee) {
-        // GTA SA committed kick step-in during chamber/drive, then plant on extension
-        const kickClose = THREE.MathUtils.clamp(gapDelta * 1.95, 0, 0.75);
+        // Committed step-in during chamber/drive, then plant on extension
+        const kickClose = THREE.MathUtils.clamp(gapDelta * 2.35, 0, 1.05);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? isStomp
-              ? 0.75
-              : 1.25
-            : Math.min(isStomp ? 2.15 : 2.75, baseLunge * (steppingIn ? 1.08 : 0.96) + kickClose);
+            ? (isStomp ? 1.25 : 1.90) * stepInputMult
+            : Math.min(isStomp ? 2.65 : 3.55, baseLunge * stepInputMult + kickClose);
       } else if (isDownBackfist) {
         const partDist = Math.hypot(
           state.lockedTargetWorld.x - ctx.pos.x,
           state.lockedTargetWorld.z - ctx.pos.z
         );
-        const downIdealPocket = 0.54;
+        const downIdealPocket = 0.52;
         const downGapDelta = Math.max(0, partDist - downIdealPocket);
-        const downClose = THREE.MathUtils.clamp(downGapDelta * 2.75, 0, 1.45);
+        const downClose = THREE.MathUtils.clamp(downGapDelta * 2.85, 0, 1.45);
         lungeSpd =
           partDist <= downIdealPocket + 0.05
-            ? 0.45
-            : Math.min(3.35, baseLunge * (steppingIn ? 1.08 : 0.96) + downClose);
+            ? 0.90 * stepInputMult
+            : Math.min(3.75, baseLunge * stepInputMult + downClose);
       } else {
-        const punchClose = THREE.MathUtils.clamp(gapDelta * 2.55, 0, 0.95);
+        const punchClose = THREE.MathUtils.clamp(gapDelta * 2.85, 0, 1.25);
         lungeSpd =
           surfaceGap <= idealPocket + 0.05
-            ? 1.38
-            : Math.min(3.35, baseLunge * (steppingIn ? 1.08 : 0.96) + punchClose);
+            ? 2.05 * stepInputMult
+            : Math.min(4.25, baseLunge * stepInputMult + punchClose);
       }
     }
 
@@ -317,36 +339,42 @@ export class StrikeExecutionController {
 
       const hitPeak =
         state.punchType === 'JAB'
-          ? 0.24
+          ? 0.27
           : state.punchType === 'RIGHT_ELBOW' || state.punchType === 'LEFT_ELBOW'
           ? 0.29
           : isKnee
           ? 0.30
           : state.punchType === 'RIGHT_CROSS' || state.punchType === 'RIGHT_BODY_CROSS'
-          ? 0.28
-          : state.punchType === 'LEFT_SHOVEL_HOOK'
           ? 0.30
+          : state.punchType === 'LEFT_SHOVEL_HOOK'
+          ? 0.31
           : state.punchType === 'RIGHT_BODY_HOOK' || state.punchType === 'LEFT_BODY_HOOK'
           ? 0.31
           : state.punchType === 'RIGHT_UPPERCUT' || state.punchType === 'LEFT_UPPERCUT'
-          ? 0.32
-          : isLowKick
           ? 0.33
-          : isPushKick || isStomp
+          : isLowKick
+          ? 0.32
+          : isPushKick
           ? 0.34
+          : isStomp
+          ? 0.48
           : isDownBackfist
           ? 0.36
-          : state.punchType === 'RIGHT_OVERHAND' ||
-            state.punchType === 'LEFT_OVERHAND' ||
-            isRoundhouse
+          : isRoundhouse
+          ? 0.35
+          : state.punchType === 'RIGHT_OVERHAND' || state.punchType === 'LEFT_OVERHAND'
           ? 0.37
           : 0.33;
       if (!state.punchHitApplied && p < hitPeak && state.lockedTargetDummy) {
-        const trackX = isDownBackfist ? state.lockedTargetWorld.x : state.lockedTargetDummy.x;
-        const trackZ = isDownBackfist ? state.lockedTargetWorld.z : state.lockedTargetDummy.z;
-        const toTargetYaw = Math.atan2(trackX - ctx.pos.x, trackZ - ctx.pos.z);
-        const trackYawDiff = shortestAngleDiff(ctx.currentRotation, toTargetYaw);
-        const trackRate = isKickOrKnee ? 11.5 : isDownBackfist ? 9.0 : 5.5;
+        const slightTargetYaw = targetLock.getSoftLockYaw(
+          state,
+          ctx.pos,
+          ctx.currentRotation,
+          ctx.camYaw,
+          true
+        );
+        const trackYawDiff = shortestAngleDiff(ctx.currentRotation, slightTargetYaw);
+        const trackRate = isKickOrKnee ? 6.5 : 4.2;
         ctx.setRotation(
           normalizeAngle(
             ctx.currentRotation + trackYawDiff * Math.min(1, combatDt * trackRate)
@@ -355,7 +383,7 @@ export class StrikeExecutionController {
       }
       if (!state.punchHitApplied) {
         if (isKickOrKnee) {
-          if (p >= 0.15) {
+          if (p >= (isStomp ? 0.36 : 0.15)) {
             impactEvaluator.evaluateLegStrikeStep(state, targetLock, physics, ctx, p, hitPeak);
           }
         } else if (p >= hitPeak) {
@@ -363,16 +391,24 @@ export class StrikeExecutionController {
         }
       }
 
-      // Step forward decisively during windup/chamber & drive, then plant into follow-through
-      const lungeDamp = isKickOrKnee
-        ? p < 0.30
-          ? 3.2
-          : 11.5
-        : p < hitPeak + 0.06
-        ? isDownBackfist
-          ? 2.6
-          : 3.4
-        : 11.0;
+      // Step forward decisively during push-off & drive, then plant cleanly right after impact
+      const lungeDamp = isStomp
+        ? p < 0.16
+          ? 0.8
+          : p < 0.34
+          ? 2.4
+          : 11.0
+        : isKickOrKnee
+        ? p < hitPeak * 0.45
+          ? 0.8
+          : p < hitPeak + 0.08
+          ? 2.2
+          : 10.5
+        : p < hitPeak * 0.45
+        ? 0.8
+        : p < hitPeak + 0.12
+        ? 2.3
+        : 10.5;
       state.punchLungeVelX = THREE.MathUtils.damp(state.punchLungeVelX, 0, lungeDamp, combatDt);
       state.punchLungeVelZ = THREE.MathUtils.damp(state.punchLungeVelZ, 0, lungeDamp, combatDt);
 
@@ -385,7 +421,7 @@ export class StrikeExecutionController {
         const dist = Math.hypot(dx, dz);
         const minPocket = isDownBackfist
           ? 0.48
-          : PLAYER_RADIUS + state.lockedTargetDummy.radius + 0.06;
+          : PLAYER_RADIUS + state.lockedTargetDummy.radius + 0.05;
         if (dist <= minPocket && dist > 1e-4) {
           const nx = dx / dist;
           const nz = dz / dist;
@@ -397,7 +433,8 @@ export class StrikeExecutionController {
         }
       }
 
-      if ((state.punchQueued && p >= 0.80) || state.punchTimer === 0) {
+      const chainGate = isKickOrKnee ? 0.92 : 0.90;
+      if ((state.punchQueued && p >= chainGate) || state.punchTimer === 0) {
         const canChainStamina = ctx.infiniteStamina || ctx.exhaustedTimer <= 0;
         const canChainInput = state.attackModeHeld || state.punchQueuedKind === 'kick';
         const shouldChain =

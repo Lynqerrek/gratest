@@ -101,15 +101,18 @@ export class TargetLockController {
       const dx = dummy.x - ctx.pos.x;
       const dz = dummy.z - ctx.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 3.35) continue;
+      if (dist > 2.45) continue;
 
       this.sampleDummyBodyParts(dummy, this.combatPartsTmp);
 
+      const camHorizX = Math.sin(ctx.camYaw);
+      const camHorizZ = Math.cos(ctx.camYaw);
       const playerDot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+      const playerCamDot = dist > 1e-4 ? (dx * camHorizX + dz * camHorizZ) / dist : 1;
       const stickyDummyBonus =
-        dummy === state.lockedTargetDummy ? (state.punchTimer > 0 ? 0.28 : 0.10) : 0;
+        dummy === state.lockedTargetDummy ? (state.punchTimer > 0 ? 0.14 : 0.04) : 0;
 
-      // Evaluate all 7 body parts against camera cone while respecting player body facing
+      // Evaluate all 7 body parts: require looking directly along aim ray OR being very near in front
       for (const part of HIT_BODY_PARTS) {
         const pt = this.combatPartsTmp[part];
         this.combatCandDirTmp.subVectors(pt, ctx.camCurrentPos).normalize();
@@ -119,16 +122,21 @@ export class TargetLockController {
         const ptdz = pt.z - ctx.pos.z;
         const ptDist = Math.hypot(ptdx, ptdz);
         const ptPlayerDot = ptDist > 1e-4 ? (ptdx * fwdX + ptdz * fwdZ) / ptDist : 1;
+        const ptPlayerCamDot = ptDist > 1e-4 ? (ptdx * camHorizX + ptdz * camHorizZ) / ptDist : 1;
 
         const isLowOrRagdoll = isRagdollLimp || isRagdollRecovering || pt.y < ctx.pos.y + 0.90;
-        const inCamCone = camDot >= 0.72;
-        const closeFallback =
-          (dist <= 1.35 && playerDot >= 0.48 && camDot >= 0.45) ||
-          (isLowOrRagdoll &&
-            Math.min(dist, ptDist) <= 1.95 &&
-            Math.max(playerDot, ptPlayerDot) >= 0.14 &&
-            camDot >= (isRagdollLimp && Math.min(dist, ptDist) <= 1.45 ? -0.35 : 0.04));
-        if (!inCamCone && !closeFallback) continue;
+        const directLook =
+          camDot >= 0.935 && Math.max(playerCamDot, ptPlayerCamDot) >= 0.78;
+        const veryNear =
+          Math.min(dist, ptDist) <= 1.18 &&
+          Math.max(playerCamDot, ptPlayerCamDot) >= 0.50 &&
+          camDot >= 0.72;
+        const closeLowOrRagdoll =
+          isLowOrRagdoll &&
+          Math.min(dist, ptDist) <= 1.38 &&
+          Math.max(playerDot, ptPlayerDot) >= 0.42 &&
+          camDot >= 0.62;
+        if (!directLook && !veryNear && !closeLowOrRagdoll) continue;
 
         let partBias = 0;
         if (ctx.crouching) {
@@ -239,20 +247,26 @@ export class TargetLockController {
     if (state.lockedTargetDummy) {
       const dx = state.lockedTargetDummy.x - pos.x;
       const dz = state.lockedTargetDummy.z - pos.z;
+      const dist = Math.hypot(dx, dz);
       const toTargetYaw = Math.atan2(dx, dz);
+      const yawDiff = shortestAngleDiff(camYaw, toTargetYaw);
+      const absDiff = Math.abs(yawDiff);
       const p =
         state.punchTimer > 0
           ? 1 - state.punchTimer / Math.max(0.01, state.punchDuration)
           : 1;
-      const lockBias =
+      const coneFade = 1 - THREE.MathUtils.smoothstep(absDiff, 0.35, 1.05);
+      const nearBoost = dist <= 1.18 ? 0.14 : 0;
+      const baseBias =
         state.punchTimer > 0 && p < 0.55
           ? stationary
-            ? 0.74
-            : 0.72
+            ? 0.46
+            : 0.42
           : stationary
-          ? 0.46
-          : 0.42;
-      desiredYaw = normalizeAngle(camYaw + shortestAngleDiff(camYaw, toTargetYaw) * lockBias);
+          ? 0.24
+          : 0.20;
+      const lockBias = THREE.MathUtils.clamp((baseBias + nearBoost) * coneFade, 0, 0.58);
+      desiredYaw = normalizeAngle(camYaw + yawDiff * lockBias);
     }
     return desiredYaw;
   }

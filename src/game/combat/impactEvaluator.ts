@@ -47,16 +47,20 @@ export class ImpactEvaluator {
   ): void {
     if (state.punchHitApplied) return;
 
+    const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+    const earlyTouchP = isStomp ? 0.38 : 0.20;
+    const whiffEndP = Math.max(0.45, hitPeak + 0.09);
+
     const hit = this.runStrikeEvaluation(
       state,
       targetLock,
       physics,
       ctx,
       p >= hitPeak,
-      p >= 0.20,
-      p >= 0.45
+      p >= earlyTouchP,
+      p >= whiffEndP
     );
-    if (hit || p >= 0.45) {
+    if (hit || p >= whiffEndP) {
       state.punchHitApplied = true;
     }
   }
@@ -195,7 +199,7 @@ export class ImpactEvaluator {
         if (dist > maxReach) continue;
 
         const dot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-        const minDot = dummy === state.lockedTargetDummy ? 0.24 : 0.42;
+        const minDot = dummy === state.lockedTargetDummy ? 0.38 : 0.50;
         if (dot < minDot) continue;
 
         if (isKick) {

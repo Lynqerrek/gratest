@@ -50,6 +50,7 @@ export class CombatEngine implements CombatRuntimeState {
   public punchLungeVelX = 0;
   public punchLungeVelZ = 0;
   public combatStrikeId = 0;
+  public combatStanceSign: 1 | -1 = 1;
   public combatImpactSeq = 0;
   public combatImpactSide: 1 | -1 = -1;
   public combatImpactDirWorld = new THREE.Vector3();
@@ -118,6 +119,7 @@ export class CombatEngine implements CombatRuntimeState {
     this.punchHitStopTimer = 0;
     this.lockedTargetDummy = null;
     this.combatTargetLower = false;
+    this.combatStanceSign = 1;
   }
 
   public handlePrimaryAttackPressed(ctx: CombatContext): void {

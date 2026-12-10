@@ -149,6 +149,7 @@ export interface CombatRuntimeState {
   punchLungeVelX: number;
   punchLungeVelZ: number;
   combatStrikeId: number;
+  combatStanceSign: 1 | -1;
   combatImpactSeq: number;
   combatImpactSide: 1 | -1;
   combatImpactDirWorld: THREE.Vector3;

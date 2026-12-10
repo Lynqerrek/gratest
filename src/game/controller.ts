@@ -1055,6 +1055,7 @@ export class SanAndreasController {
           punchType: this.combat.punchType,
           combatTargetWorld: this.combat.getCombatTargetWorld(),
           combatStrikeId: this.combat.combatStrikeId,
+          combatStanceSign: this.combat.combatStanceSign,
           combatImpactSeq: this.combat.combatImpactSeq,
           combatImpactSide: this.combat.combatImpactSide,
           combatImpactDirWorld: this.combat.combatImpactDirWorld,
