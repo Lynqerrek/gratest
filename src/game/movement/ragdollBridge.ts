@@ -58,6 +58,17 @@ export class RagdollBridgeController {
     state.crouching = false;
     state.crouchWanted = false;
     state.moveBlendRatio = 0;
+    state.manualRagdollQueued = false;
+    state.airborneTime = 0;
+    state.jumpedIntoAir = false;
+    state.visualStepOffsetY = 0;
+    state.hasActiveMoveInput = false;
+    state.movingBackward = false;
+    state.ladderAirCatch = false;
+    state.ladderTopMount = false;
+    state.ladderClimbSpeed = 0;
+    state.climbFromAir = false;
+    state.landHardDuration = 0.72;
   }
 
   public startFallRagdoll(
@@ -230,7 +241,9 @@ export class RagdollBridgeController {
         false,
         false,
         'UPPER_BONK',
-        1.55
+        1.55,
+        undefined,
+        combat
       );
       return;
     }
@@ -250,7 +263,9 @@ export class RagdollBridgeController {
         false,
         false,
         'LOW_TRIP',
-        0.65
+        0.65,
+        undefined,
+        combat
       );
       return;
     }
@@ -459,7 +474,13 @@ export class RagdollBridgeController {
           state.vel.x,
           state.vel.y,
           state.vel.z,
-          true
+          true,
+          false,
+          false,
+          'STANDARD',
+          1.0,
+          undefined,
+          combat
         );
       }
     }
@@ -500,12 +521,20 @@ export class RagdollBridgeController {
           onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw, recoveryIk) => {
             if (state.wasted) return;
             this.clearTransientActions(state, combat);
+            physics.resetCollisionContacts();
             state.currentRotation = recoveredYaw;
+            state.aimingRotation = recoveredYaw;
+            state.prevRotation = recoveredYaw;
+            state.lastYawRate = 0;
             const preservedPelvisY = ctx.playerRig.joints.pelvis.position.y;
             ctx.playerRig.applyBodyStats(ctx.settings.muscle, ctx.settings.fat);
             state.pos.set(pelvisX, floorY, pelvisZ);
             state.vel.set(0, 0, 0);
             state.grounded = true;
+            state.airborneStartY = floorY;
+            state.airborneTime = 0;
+            state.jumpedIntoAir = false;
+            state.visualStepOffsetY = 0;
             if (
               ctx.playerRagdoll.isGetUpLowRoof() ||
               !physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)

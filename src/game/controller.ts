@@ -439,6 +439,7 @@ export class SanAndreasController {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.repeat) return;
 
       const wasPressed = this.keys.has(e.code);
       this.keys.add(e.code);

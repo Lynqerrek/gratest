@@ -115,6 +115,10 @@ export class PhysicsEngine {
     return this.queries.sweepCameraObstacle(this.world, from, to, radius, out);
   }
 
+  public resetCollisionContacts(): void {
+    this.collisions.resetWallCollisionHit();
+  }
+
   public resolveCeilingCollisions(pos: THREE.Vector3, vel: THREE.Vector3, height: number): void {
     this.collisions.resolveCeilingCollisions(this.world, pos, vel, height);
   }

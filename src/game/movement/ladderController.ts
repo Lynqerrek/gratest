@@ -218,7 +218,8 @@ export class LadderController {
     playerRagdoll: ActiveHumanoidRagdoll,
     settings: ControllerSettings,
     onCameraImpactVel: (delta: number) => void,
-    resetAnimRuntime: (nextState: MovementState) => void
+    resetAnimRuntime: (nextState: MovementState) => void,
+    combat?: CombatEngine
   ): LadderVolume | null {
     if (
       state.ladderCooldownTimer > 0 ||
@@ -283,6 +284,9 @@ export class LadderController {
       const startZ = ladder.rungZ + ladder.outZ * clampedOutDist + ladder.outX * latSigned;
 
       state.currentRotation = normalizeAngle(playerRagdoll.getCurrentYaw());
+      state.aimingRotation = state.currentRotation;
+      state.prevRotation = state.currentRotation;
+      state.lastYawRate = 0;
       playerRagdoll.restoreProceduralRigFrame(true);
       playerRagdoll.reset();
       ragdollEngine.playerState.active = false;
@@ -296,11 +300,36 @@ export class LadderController {
       ragdollEngine.playerState.airborneSinceImpactTime = 0;
       ragdollEngine.playerState.peakDownSpeed = 0;
 
+      combat?.cancel();
       state.pos.set(startX, catchFootY, startZ);
       this.startAirCatchLadder(state, ladder, latSigned, settings, onCameraImpactVel);
       resetAnimRuntime('LADDER_CLIMB');
       state.jumpQueued = false;
       state.spaceMountQueued = false;
+      state.jumpLaunchPending = false;
+      state.jumpLaunchTimer = 0;
+      state.rollJumpQueued = false;
+      state.jumpDiveChordQueued = false;
+      state.airKickChordQueued = false;
+      state.kickChordTimer = 0;
+      state.crouchChordTimer = 0;
+      state.crouchPreToggleWanted = false;
+      state.sprintRollQueued = false;
+      state.airKickBoostUsed = false;
+      state.landHardTimer = 0;
+      state.landHardDuration = 0.72;
+      state.landRollSpeed = 0;
+      state.landRollKind = null;
+      state.landStepTimer = 0;
+      state.landStepDuration = 0;
+      state.landStepStartSpeed = 0;
+      state.landingImpact = 0;
+      state.landingImpactSide = 0;
+      state.wallSlamTimer = 0;
+      state.doorBargeTimer = 0;
+      state.doorReachPose.weight = 0;
+      state.crouching = false;
+      state.crouchWanted = false;
       state.manualRagdollQueued = false;
       state.state = 'LADDER_CLIMB';
       return ladder;

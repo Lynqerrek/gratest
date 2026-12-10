@@ -286,6 +286,14 @@ export class RagdollEngine {
       const recoveryIk = playerRagdoll.getRecoveryIkState(ragFloor.y);
       this.playerState.active = false;
       this.playerState.onGround = false;
+      this.playerState.airTime = 0;
+      this.playerState.recoverTimer = 0;
+      this.playerState.impactSpeed = 0;
+      this.playerState.damageArmed = true;
+      this.playerState.impactDamageCooldown = 0;
+      this.playerState.impactFxCooldown = 0;
+      this.playerState.airborneSinceImpactTime = 0;
+      this.playerState.peakDownSpeed = 0;
       const recoveredYaw = normalizeAngleRad(playerRagdoll.getCurrentYaw());
       playerRagdoll.mode = 'CALM';
       playerRagdoll.restoreProceduralRigFrame(true, ragFloor.y);

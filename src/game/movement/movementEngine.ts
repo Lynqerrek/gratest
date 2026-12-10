@@ -443,7 +443,7 @@ export class MovementEngine implements MovementRuntimeState {
       onCenterCamera();
     }
 
-    if (code === 'KeyG') {
+    if (code === 'KeyG' && (!this.ragdollEngine.playerState.active || playerRagdoll.mode === 'GET_UP')) {
       this.manualRagdollQueued = true;
     }
   }
@@ -582,7 +582,8 @@ export class MovementEngine implements MovementRuntimeState {
           ctx.playerRagdoll,
           ctx.settings,
           ctx.onCameraImpactVel,
-          ctx.resetAnimRuntime
+          ctx.resetAnimRuntime,
+          this.combat
         );
       }
       return;

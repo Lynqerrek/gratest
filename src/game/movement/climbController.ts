@@ -556,6 +556,16 @@ export class ClimbController {
     state.grounded = false;
     state.crouching = false;
     state.crouchWanted = false;
+    state.landHardTimer = 0;
+    state.landRollKind = null;
+    state.landStepTimer = 0;
+    state.rollJumpQueued = false;
+    state.jumpDiveChordQueued = false;
+    state.airKickChordQueued = false;
+    state.kickChordTimer = 0;
+    state.crouchChordTimer = 0;
+    state.jumpQueued = false;
+    state.spaceMountQueued = false;
   }
 
   public stepActiveClimb(
