@@ -494,6 +494,7 @@ export class LadderController {
             state.state = 'FALL';
           }
           state.grounded = false;
+          state.airborneStartY = state.pos.y;
           state.visualStepOffsetY = 0;
           state.activeLadder = null;
           state.ladderCooldownTimer = 1.05;
@@ -573,6 +574,7 @@ export class LadderController {
       );
       state.vel.set(ladder.outX * 2.8, 3.8, ladder.outZ * 2.8);
       state.grounded = false;
+      state.airborneStartY = state.pos.y;
       state.jumpedIntoAir = true;
       state.airborneTime = 0;
       state.visualStepOffsetY = 0;
@@ -589,6 +591,7 @@ export class LadderController {
       state.ladderSliding = false;
       state.vel.set(ladder.outX * 0.9, -0.35, ladder.outZ * 0.9);
       state.grounded = false;
+      state.airborneStartY = state.pos.y;
       state.jumpedIntoAir = false;
       state.airborneTime = 0.18;
       state.visualStepOffsetY = 0;

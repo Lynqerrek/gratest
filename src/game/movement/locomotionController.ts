@@ -251,6 +251,7 @@ export class LocomotionController {
     const blocked = physics.isJumpBlockedAhead(state.pos, state.currentRotation);
     state.vel.y = JUMP_FORCE_BASE * statModifier;
     state.grounded = false;
+    state.airborneStartY = state.pos.y;
     state.jumpedIntoAir = true;
     state.airborneTime = 0;
     state.crouching = false;
@@ -325,6 +326,7 @@ export class LocomotionController {
 
     const blocked = physics.isDiveBlockedAhead(state.pos, jumpYaw);
     state.grounded = false;
+    state.airborneStartY = state.pos.y;
     state.jumpedIntoAir = true;
     state.airborneTime = 0;
     state.crouching = false;
@@ -929,11 +931,17 @@ export class LocomotionController {
           ctx.onCameraImpactVel(-(impact * 3.4));
         }
 
+        const dropFromTakeoff = state.airborneStartY - floor.y;
+        const droppedSignificantly = dropFromTakeoff > 0.55;
         const shouldAutoParkourRoll =
           state.rollJumpQueued ||
-          (prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
-          prevVelY < -8.6 ||
-          (prevVelY < -6.15 && entryHorizSpeed >= 5.6 && state.hasActiveMoveInput && !state.movingBackward);
+          (droppedSignificantly &&
+            ((prevVelY < -7.4 && entryHorizSpeed >= 1.6) ||
+              prevVelY < -8.6 ||
+              (prevVelY < -6.15 &&
+                entryHorizSpeed >= 5.6 &&
+                state.hasActiveMoveInput &&
+                !state.movingBackward)));
 
         const hadJumpOrFall = state.jumpedIntoAir || state.airborneTime > 0.14;
         if (shouldAutoParkourRoll) {
@@ -989,6 +997,7 @@ export class LocomotionController {
       state.pos.y = floor.y;
       state.vel.y = 0;
       state.grounded = true;
+      state.airborneStartY = floor.y;
       state.jumpedIntoAir = false;
       state.airborneTime = 0;
 
@@ -1006,6 +1015,9 @@ export class LocomotionController {
         state.visualStepOffsetY = THREE.MathUtils.damp(state.visualStepOffsetY, 0, 28, dt);
       }
     } else {
+      if (wasGrounded) {
+        state.airborneStartY = preStepY;
+      }
       state.grounded = false;
       if (!(combat.punchTimer > 0 && isLegStrikeType(combat.punchType))) {
         combat.cancel();

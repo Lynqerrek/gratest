@@ -96,6 +96,7 @@ export class MovementEngine implements MovementRuntimeState {
   public landingImpactSide = 0;
   public visualStepOffsetY = 0;
   public airborneTime = 0;
+  public airborneStartY = 0;
   public jumpedIntoAir = false;
   public airKickBoostUsed = false;
   public prevRotation = -Math.PI / 2;
@@ -233,6 +234,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.landingImpactSide = 0;
     this.visualStepOffsetY = 0;
     this.airborneTime = 0;
+    this.airborneStartY = 0.022;
     this.jumpedIntoAir = false;
     this.airKickBoostUsed = false;
     this.prevRotation = -Math.PI / 2;

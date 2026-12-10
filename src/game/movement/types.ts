@@ -142,6 +142,7 @@ export interface MovementRuntimeState {
   landingImpactSide: number;
   visualStepOffsetY: number;
   airborneTime: number;
+  airborneStartY: number;
   jumpedIntoAir: boolean;
   airKickBoostUsed: boolean;
   prevRotation: number;
