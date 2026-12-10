@@ -48,7 +48,7 @@ export class ImpactEvaluator {
     if (state.punchHitApplied) return;
 
     const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
-    const earlyTouchP = isStomp ? 0.38 : 0.20;
+    const earlyTouchP = !ctx.grounded ? (isStomp ? 0.18 : 0.06) : isStomp ? 0.38 : 0.20;
     const whiffEndP = Math.max(0.45, hitPeak + 0.09);
 
     const hit = this.runStrikeEvaluation(
@@ -320,6 +320,9 @@ export class ImpactEvaluator {
         if (!hitBodyPart) continue;
 
         const isAirborneStrike = !ctx.grounded;
+        if (isAirborneStrike && isLegStrike) {
+          physics.markDummyAirKicked(dummy);
+        }
         const baseDmg = PUNCH_BODY_DAMAGE_TABLE[state.punchType][hitBodyPart];
         const dmg = Math.max(
           2,
@@ -344,16 +347,19 @@ export class ImpactEvaluator {
         state.lastStrikeLandedPart = hitBodyPart;
         state.lastStrikeLandedDamage = dmg;
 
-        // Kicks & knees have higher commitment but better damage-per-stamina efficiency; jabs stay ultra-cheap
         const hitStaminaRatio = isJab
-          ? 0.82
-          : isRoundhouseKick || isStomp
-          ? 0.66
+          ? 0.90
+          : isRoundhouseKick
+          ? 0.90
+          : isStomp
+          ? 0.95
           : isKick || isClinchKnee
-          ? 0.60
-          : isOverhand || isDownBackfist
-          ? 1.02
-          : 0.92;
+          ? 0.85
+          : isOverhand
+          ? 1.15
+          : isDownBackfist
+          ? 1.10
+          : 1.00;
         staminaSpent += dmg * hitStaminaRatio;
 
         const knockDirX = dist > 1e-4 ? dx / dist : fwdX;
@@ -637,7 +643,11 @@ export class ImpactEvaluator {
           state.punchLungeVelZ += obsHit.normalZ * 0.95;
         }
 
-        staminaSpent = isLowLegKick ? 5.5 : 7.0;
+        staminaSpent = isLowLegKick
+          ? 15
+          : isRoundhouseKick || isStomp
+          ? 22
+          : 18;
         doorOrWallHit = true;
       }
     }
@@ -683,17 +693,32 @@ export class ImpactEvaluator {
         }
       }
       if (doorOrWallHit) {
-        staminaSpent = isJab ? 4.5 : isKick || isClinchKnee ? 7.5 : 7.0;
-      } else if (allowWhiffStamina) {
         staminaSpent = isJab
-          ? 3.5
-          : isOverhand
-          ? 8.5
+          ? 9
+          : isOverhand || isRoundhouseKick || isStomp
+          ? 24
           : isDownBackfist
-          ? 7.0
+          ? 22
           : isKick || isClinchKnee
-          ? 6.5
-          : 5.5;
+          ? 19
+          : 16;
+      } else if (allowWhiffStamina) {
+        const isStraightCross = state.punchType === 'RIGHT_CROSS' || isBodyCross;
+        staminaSpent = isJab
+          ? 11
+          : isOverhand
+          ? 36
+          : isRoundhouseKick
+          ? 35
+          : isStomp
+          ? 33
+          : isDownBackfist
+          ? 30
+          : isKick || isClinchKnee
+          ? 28
+          : isStraightCross
+          ? 21
+          : 25;
       }
     }
 

@@ -203,6 +203,9 @@ export class CharacterBodyStepper {
     let doorBargeEvent: DoorBargeEvent | null = null;
 
     const airKickActive = Boolean(params.airKickActive);
+    if (wasGrounded) {
+      this.dummiesAndSweepers.clearAirKickedDummies();
+    }
     const airBangEligible =
       !wasGrounded &&
       (Boolean(params.jumpedIntoAir) || (params.airborneTime ?? 0) > 0.14) &&

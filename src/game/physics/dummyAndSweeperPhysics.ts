@@ -9,6 +9,27 @@ import { AirBangHit, PHYSICS_CONSTANTS, PhysicsWorldData, SweeperHitResult } fro
 export class DummyAndSweeperPhysics {
   private readonly dummyBumpNextTime = new WeakMap<FightingDummy, number>();
   private readonly dummySweeperNextTime = new WeakMap<FightingDummy, number>();
+  private readonly airKickedDummies = new Set<FightingDummy>();
+  private readonly dummyAirKickGraceUntil = new WeakMap<FightingDummy, number>();
+
+  public markDummyAirKicked(dummy: FightingDummy, worldTime: number): void {
+    this.airKickedDummies.add(dummy);
+    this.dummyAirKickGraceUntil.set(dummy, worldTime + 0.85);
+    this.dummyBumpNextTime.set(dummy, Math.max(this.dummyBumpNextTime.get(dummy) ?? 0, worldTime + 0.45));
+  }
+
+  public clearAirKickedDummies(): void {
+    this.airKickedDummies.clear();
+  }
+
+  private isDummyAirKickExempt(dummy: FightingDummy, worldTime: number): boolean {
+    if (this.airKickedDummies.has(dummy)) {
+      const until = this.dummyAirKickGraceUntil.get(dummy) ?? 0;
+      if (worldTime <= until) return true;
+      this.airKickedDummies.delete(dummy);
+    }
+    return false;
+  }
 
   public stepDummies(world: PhysicsWorldData, dt: number): void {
     for (const dummy of world.dummies) {
@@ -268,6 +289,8 @@ export class DummyAndSweeperPhysics {
     const trueVy = Math.min(vel.y, preAirVy);
     const dummyAirBangEligible = airBangEligible;
     for (const dummy of world.dummies) {
+      const kickedAirGrace = this.isDummyAirKickExempt(dummy, worldTime);
+      const thisDummyAirBangEligible = dummyAirBangEligible && !kickedAirGrace;
       const rag = dummy.getActiveRagdoll?.();
       if (rag && (rag.mode === 'LIMP' || rag.mode === 'GET_UP')) {
         const ragHit = rag.resolveStandingPlayerPush(
@@ -276,11 +299,11 @@ export class DummyAndSweeperPhysics {
           PHYSICS_CONSTANTS.PLAYER_RADIUS,
           height,
           dt,
-          dummyAirBangEligible,
+          thisDummyAirBangEligible,
           trueVy
         );
         if (
-          dummyAirBangEligible &&
+          thisDummyAirBangEligible &&
           ragHit &&
           airBangOut &&
           (!airBangOut.hit || ragHit.relInto > airBangOut.inwardSpeed)
@@ -327,12 +350,12 @@ export class DummyAndSweeperPhysics {
             ? minDist * 0.96
             : minDist;
         const jumpHorizBang =
-          dummyAirBangEligible &&
+          thisDummyAirBangEligible &&
           dist < coreMinDist &&
           ((inwardSpeed >= 1.25 && dirDot <= -0.25) ||
             (horizSpeed >= 1.95 && inwardSpeed >= 0.85));
         const jumpDropOnTop =
-          dummyAirBangEligible &&
+          thisDummyAirBangEligible &&
           dist < minDist * 0.98 &&
           pos.y >= dummy.baseY + 0.16 &&
           (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.40, dummy.height * 0.34));
@@ -414,7 +437,7 @@ export class DummyAndSweeperPhysics {
         }
 
         // Preserve inward velocity on fast airborne approach inside the 4% outer graze margin so next substep hits coreMinDist
-        if (dummyAirBangEligible && (inwardSpeed >= 0.85 || preVy < -0.15)) {
+        if (thisDummyAirBangEligible && (inwardSpeed >= 0.85 || preVy < -0.15)) {
           continue;
         }
 

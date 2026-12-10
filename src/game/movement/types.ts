@@ -12,7 +12,7 @@ import {
   WorldBoxCollider,
 } from '../types';
 
-export const MAX_STAMINA = 300.0;
+export const MAX_STAMINA = 240.0;
 export const JUMP_STAMINA_COST = 30.0;
 export const LADDER_JUMP_STAMINA_COST = 36.0;
 export const COMBAT_ROLL_STAMINA_COST = 18.0;

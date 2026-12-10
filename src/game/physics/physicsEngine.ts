@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SurfaceType, WorldBoxCollider } from '../types';
+import { FightingDummy, SurfaceType, WorldBoxCollider } from '../types';
 import { CharacterBodyStepper } from './characterBodyStepper';
 import { CollisionResolver } from './collisionResolver';
 import { DoorPhysicsSolver } from './doorPhysics';
@@ -117,6 +117,11 @@ export class PhysicsEngine {
 
   public resetCollisionContacts(): void {
     this.collisions.resetWallCollisionHit();
+    this.dummiesAndSweepers.clearAirKickedDummies();
+  }
+
+  public markDummyAirKicked(dummy: FightingDummy): void {
+    this.dummiesAndSweepers.markDummyAirKicked(dummy, this.worldTime);
   }
 
   public resolveCeilingCollisions(pos: THREE.Vector3, vel: THREE.Vector3, height: number): void {
