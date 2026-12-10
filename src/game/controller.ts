@@ -458,7 +458,9 @@ export class SanAndreasController {
       );
 
       if (e.code === 'KeyF' && !wasPressed) {
-        this.combat.handleKickAttackPressed(this.createCombatContext());
+        if (!this.movement.handleKickPressed()) {
+          this.combat.handleKickAttackPressed(this.createCombatContext());
+        }
       }
 
       if (e.code === 'KeyV') {
@@ -980,6 +982,7 @@ export class SanAndreasController {
         onSpawnImpactFx: this.spawnFloorImpact,
         onCameraImpactVel: this.addCameraImpactVel,
         onWasted: this.handleWasted,
+        onTriggerAirKick: () => this.combat.handleKickAttackPressed(this.createCombatContext()),
       });
       this.updateImpactFx(dt);
 

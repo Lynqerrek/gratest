@@ -266,7 +266,7 @@ export class DummyAndSweeperPhysics {
     airKickActive = false
   ): void {
     const trueVy = Math.min(vel.y, preAirVy);
-    const dummyAirBangEligible = airBangEligible && !airKickActive;
+    const dummyAirBangEligible = airBangEligible;
     for (const dummy of world.dummies) {
       const rag = dummy.getActiveRagdoll?.();
       if (rag && (rag.mode === 'LIMP' || rag.mode === 'GET_UP')) {

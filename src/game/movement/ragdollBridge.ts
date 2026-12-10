@@ -29,6 +29,8 @@ export class RagdollBridgeController {
     state.jumpLaunchTimer = 0;
     state.rollJumpQueued = false;
     state.jumpDiveChordQueued = false;
+    state.airKickChordQueued = false;
+    state.kickChordTimer = 0;
     state.crouchChordTimer = 0;
     state.crouchPreToggleWanted = false;
     state.sprintRollQueued = false;

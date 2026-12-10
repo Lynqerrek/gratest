@@ -90,6 +90,8 @@ export class MovementEngine implements MovementRuntimeState {
   public landStepDirZ = 0;
   public rollJumpQueued = false;
   public jumpDiveChordQueued = false;
+  public airKickChordQueued = false;
+  public kickChordTimer = 0;
   public crouchChordTimer = 0;
   public crouchPreToggleWanted = false;
   public landingImpact = 0;
@@ -228,6 +230,8 @@ export class MovementEngine implements MovementRuntimeState {
     this.landStepDirZ = 0;
     this.rollJumpQueued = false;
     this.jumpDiveChordQueued = false;
+    this.airKickChordQueued = false;
+    this.kickChordTimer = 0;
     this.crouchChordTimer = 0;
     this.crouchPreToggleWanted = false;
     this.landingImpact = 0;
@@ -373,6 +377,14 @@ export class MovementEngine implements MovementRuntimeState {
       if (this.crouchChordTimer > 0 && !isBackwardInputHeld(keys)) {
         this.jumpDiveChordQueued = true;
       }
+      if (
+        this.kickChordTimer > 0 ||
+        (this.combat.punchTimer > 0 &&
+          isLegStrikeType(this.combat.punchType) &&
+          this.combat.getPunchProgress() < 0.24)
+      ) {
+        this.airKickChordQueued = true;
+      }
     }
 
     if (code === 'KeyC') {
@@ -436,6 +448,25 @@ export class MovementEngine implements MovementRuntimeState {
     }
   }
 
+  public handleKickPressed(): boolean {
+    if (
+      this.ragdollEngine.playerState.active ||
+      this.wasted ||
+      this.activeLadder ||
+      this.climbTimer > 0
+    ) {
+      return false;
+    }
+    if (this.jumpQueued || this.jumpLaunchPending) {
+      this.airKickChordQueued = true;
+      return true;
+    }
+    if (this.grounded) {
+      this.kickChordTimer = 0.12;
+    }
+    return false;
+  }
+
   public handleKeyUp(code: string, settings: ControllerSettings): void {
     if (isSprintControlCode(code, settings)) {
       this.sprintHeld = false;
@@ -490,6 +521,9 @@ export class MovementEngine implements MovementRuntimeState {
     }
     if (this.crouchChordTimer > 0) {
       this.crouchChordTimer = Math.max(0, this.crouchChordTimer - dt);
+    }
+    if (this.kickChordTimer > 0) {
+      this.kickChordTimer = Math.max(0, this.kickChordTimer - dt);
     }
     this.combat.tickTimers(dt);
 
@@ -917,7 +951,7 @@ export class MovementEngine implements MovementRuntimeState {
             ctx.animRuntime.jumpLaunchFoot = (cycle + 0.367) % 1 >= 0.5 ? 1 : 0;
             this.landStepTimer = 0;
             this.jumpLaunchPending = true;
-            this.jumpLaunchTimer = 0.065;
+            this.jumpLaunchTimer = this.airKickChordQueued ? 0.025 : 0.065;
             return;
           }
         }

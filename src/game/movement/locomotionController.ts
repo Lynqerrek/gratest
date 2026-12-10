@@ -231,9 +231,12 @@ export class LocomotionController {
     desiredDirZ: number,
     movingBackward: boolean,
     settings: ControllerSettings,
-    animRuntime: AnimRuntimeState
+    animRuntime: AnimRuntimeState,
+    onTriggerAirKick?: () => void
   ): void {
-    const climbPlan = this.climb.tryFindClimbableLedge(state, physics, false, settings);
+    const climbPlan = state.airKickChordQueued
+      ? null
+      : this.climb.tryFindClimbableLedge(state, physics, false, settings);
     if (climbPlan) {
       this.climb.startClimb(state, climbPlan, animRuntime);
       return;
@@ -288,6 +291,12 @@ export class LocomotionController {
         state.vel.z = jz * horizJump;
       }
     }
+
+    if (state.airKickChordQueued) {
+      state.airKickChordQueued = false;
+      state.kickChordTimer = 0;
+      onTriggerAirKick?.();
+    }
   }
 
   public executeRollJumpLaunch(
@@ -298,6 +307,9 @@ export class LocomotionController {
     settings: ControllerSettings,
     staminaAlreadySpent = 0
   ): void {
+    state.airKickChordQueued = false;
+    state.kickChordTimer = 0;
+
     if (state.movingBackward) {
       state.rollJumpQueued = false;
       state.jumpDiveChordQueued = false;
@@ -489,7 +501,8 @@ export class LocomotionController {
         desiredDirZ,
         movingBackward,
         ctx.settings,
-        ctx.animRuntime
+        ctx.animRuntime,
+        ctx.onTriggerAirKick
       );
     }
     state.jumpQueued = false;

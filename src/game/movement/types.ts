@@ -65,6 +65,7 @@ export interface MovementStepContext {
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
   onCameraImpactVel: (delta: number) => void;
   onWasted: () => void;
+  onTriggerAirKick?: () => void;
 }
 
 export interface DirectionalInput {
@@ -136,6 +137,8 @@ export interface MovementRuntimeState {
   landStepDirZ: number;
   rollJumpQueued: boolean;
   jumpDiveChordQueued: boolean;
+  airKickChordQueued: boolean;
+  kickChordTimer: number;
   crouchChordTimer: number;
   crouchPreToggleWanted: boolean;
   landingImpact: number;
