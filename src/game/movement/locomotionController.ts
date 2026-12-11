@@ -9,7 +9,7 @@ import {
   shortestAngleDiff,
 } from '../physics';
 import { getPhysiqueModifiers } from '../physique';
-import { AnimRuntimeState } from '../playerAnims';
+import { AnimRuntimeState } from '../animation';
 import { RAGDOLL_RECOVER_DURATION, RagdollEngine } from '../ragdoll';
 import { ControllerSettings, isLegStrikeType } from '../types';
 import { ClimbController } from './climbController';

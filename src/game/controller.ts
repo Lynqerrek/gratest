@@ -12,7 +12,7 @@ import { AnimClipId, AnimClipSpec, getClipSpecById } from './locomotion/spec';
 import { MAX_STAMINA, MovementEngine } from './movement';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from './physics';
 import { getPhysiqueModifiers } from './physique';
-import { AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './playerAnims';
+import { AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './animation';
 import { createPlayerRig, PlayerRig } from './playerModel';
 import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from './ragdoll';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';

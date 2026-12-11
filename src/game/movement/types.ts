@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PlayerRig } from '../playerModel';
-import { AnimRuntimeState, DoorReachInfo } from '../playerAnims';
+import { AnimRuntimeState, DoorReachInfo } from '../animation';
 import { ActiveHumanoidRagdoll, RecoveryIkState } from '../ragdoll';
 import {
   ClimbMode,

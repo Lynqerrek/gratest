@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CombatEngine } from '../combat';
 import { normalizeAngle, PHYSICS_CONSTANTS, PhysicsEngine, shortestAngleDiff } from '../physics';
 import { getPhysiqueModifiers } from '../physique';
-import { AnimRuntimeState } from '../playerAnims';
+import { AnimRuntimeState } from '../animation';
 import { ClimbMode, ControllerSettings, VaultTier, WorldBoxCollider } from '../types';
 import { StaminaSprintController } from './staminaSprint';
 import { ClimbPlan, MAX_STAMINA, MovementRuntimeState, MovementStepContext } from './types';

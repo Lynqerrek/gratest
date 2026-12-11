@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CombatEngine } from '../combat';
 import { AirBangHit, PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
-import { AnimRuntimeState } from '../playerAnims';
+import { AnimRuntimeState } from '../animation';
 import { PlayerRig } from '../playerModel';
 import { ActiveHumanoidRagdoll, LimpEntryStyle, RagdollEngine } from '../ragdoll';
 import { ControllerSettings, MovementState } from '../types';

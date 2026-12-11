@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CombatEngine } from '../combat';
 import { MovementEngine } from '../movement';
 import { PhysicsEngine } from '../physics';
-import { AnimRuntimeState } from '../playerAnims';
+import { AnimRuntimeState } from '../animation';
 import { ActiveHumanoidRagdoll, RagdollEngine } from '../ragdoll';
 import { ControllerSettings } from '../types';
 import { CameraCollisionHit, RockstarCameraInput } from './rockstarCamera';

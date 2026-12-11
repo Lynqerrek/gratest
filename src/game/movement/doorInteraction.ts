@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CombatEngine } from '../combat';
 import { CharacterSweepResult, PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
-import { DoorReachInfo } from '../playerAnims';
+import { DoorReachInfo } from '../animation';
 import { RagdollEngine } from '../ragdoll';
 import { SwingingDoor } from '../types';
 import { MovementRuntimeState, MovementStepContext } from './types';

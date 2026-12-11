@@ -3,7 +3,7 @@ import {
   computeTwoBoneLegLocalIK,
   getRequiredAnkleClearance,
   sampleStairAwareFootprint,
-} from '../playerAnims';
+} from '../animation';
 import { applyForcesAndDamping } from './euphoriaBehavior';
 import {
   BONE_DIM,

@@ -5,7 +5,7 @@ import {
   createAnimRuntime,
   LadderPoseInfo,
   updatePlayerAnimation,
-} from '../playerAnims';
+} from '../animation';
 import { createPlayerRig, PlayerJoints, PlayerRig } from '../playerModel';
 import { ProceduralTextureSet } from '../textures';
 import { MovementState } from '../types';

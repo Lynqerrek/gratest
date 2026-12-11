@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CombatEngine } from '../combat';
 import { normalizeAngle, PHYSICS_CONSTANTS, PhysicsEngine, shortestAngleDiff } from '../physics';
 import { getPhysiqueModifiers } from '../physique';
-import { LadderPoseInfo } from '../playerAnims';
+import { LadderPoseInfo } from '../animation';
 import { ActiveHumanoidRagdoll, RagdollEngine } from '../ragdoll';
 import { ControllerSettings, HitBodyPartPoints, LadderVolume, MovementState } from '../types';
 import { StaminaSprintController } from './staminaSprint';
