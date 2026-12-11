@@ -6,7 +6,7 @@ import {
 } from './locomotion/footKinetics';
 import { PlayerJoints } from './playerModel';
 import { KickObstacleHit } from './physics';
-import { ClimbMode, MovementState, PunchStrikeType, RollKind } from './types';
+import { ClimbMode, MovementState, PunchStrikeType, RollKind, VaultTier } from './types';
 
 export interface LadderPoseInfo {
   rungX: number;
@@ -46,6 +46,7 @@ export interface AnimRuntimeState {
   jumpLaunchFoot: number; // 0: left, 1: right
   climbProgress: number; // 0..1
   climbMode: ClimbMode;
+  climbVaultTier: VaultTier;
   climbFromAir: boolean;
   climbMirror: 1 | -1;
   climbVariant: number; // 0..1 subtle organic pacing/style variation
@@ -937,6 +938,7 @@ export function createAnimRuntime(): AnimRuntimeState {
     jumpLaunchFoot: 0,
     climbProgress: 0,
     climbMode: 'TALL',
+    climbVaultTier: 'FAST',
     climbFromAir: false,
     climbMirror: 1,
     climbVariant: 0,
@@ -2294,184 +2296,229 @@ export function updatePlayerAnimation(
     }
 
     case 'CLIMB_VAULT': {
+      // Built from scratch inspired by CC0 parkour vaults:
+      // - SLOW: Two-handed clamber/step-through over waist-high wall
+      // - MEDIUM: One-handed parkour side/hurdle vault
+      // - FAST: Explosive one-handed Speed Vault with lateral scissor leg sweep (upright balanced chest, zero nose-dive tipping)
       const p = anim.climbProgress;
       const mir = anim.climbMirror;
       const fromAir = anim.climbFromAir;
-      let plantHandW = 0;
+      const tier = anim.climbVaultTier;
       footIkMode = 'NONE';
 
-      if (anim.climbMode === 'VAULT_LOW') {
-        // DbD Low Fast Vault: body & head face straight forward while hips tilt & sweep tucked legs smoothly to one side
-        if (p < 0.20) {
-          const t = THREE.MathUtils.smoothstep(p / 0.20, 0, 1);
-          plantHandW = THREE.MathUtils.smoothstep(p, 0.02, 0.12) * 0.95;
-          climbHandPitch = -0.88;
-          TARGET.pelvisY = -0.08 * (1 - t) - 0.12 * t;
-          TARGET.pelvisPitch = 0.24 * t;
-          TARGET.pelvisYaw = -0.14 * t;
-          TARGET.pelvisRoll = -0.34 * t;
-          TARGET.spinePitch = (fromAir ? 0.34 : 0.30) * t;
-          TARGET.chestYaw = 0.10 * t;
-          TARGET.chestRoll = 0.20 * t;
-          TARGET.headPitch = -0.22 * t;
-          // Free outside arm drives athletically
-          TARGET.rShoulderX = 0.34 * t;
-          TARGET.rShoulderZ = -latFlare - 0.18 * t;
-          TARGET.rElbowX = -0.98 * t;
-          // Drive hips & tuck knees diagonally over barrier
-          TARGET.rHipX = -1.24 * t;
-          TARGET.rKneeX = 1.54 * t;
-          TARGET.rHipZ = -0.24 * t;
-          TARGET.lHipX = (fromAir ? -0.78 : -0.18) * t;
-          TARGET.lKneeX = (fromAir ? 1.32 : 0.64) * t;
-          TARGET.lHipZ = -0.14 * t;
-        } else if (p < 0.60) {
-          const t = THREE.MathUtils.smoothstep((p - 0.20) / 0.40, 0, 1);
-          const arc = Math.sin(t * Math.PI);
-          plantHandW = (1.0 - THREE.MathUtils.smoothstep(p, 0.44, 0.58)) * 0.95;
-          climbHandPitch = -0.96;
-          TARGET.pelvisY = -0.12 - 0.08 * arc;
-          TARGET.pelvisPitch = 0.24 + 0.12 * arc;
-          TARGET.pelvisYaw = -0.14 - 0.08 * arc + 0.10 * t;
-          TARGET.pelvisRoll = -0.34 - 0.24 * arc + 0.10 * t;
-          TARGET.spinePitch = THREE.MathUtils.lerp(0.30, 0.22, t) + 0.08 * arc;
-          TARGET.chestYaw = 0.10 + 0.08 * arc - 0.06 * t;
-          TARGET.chestRoll = 0.20 + 0.16 * arc;
-          TARGET.headPitch = -0.22 - 0.08 * arc;
-          TARGET.rShoulderX = THREE.MathUtils.lerp(0.34, -0.52, t);
-          TARGET.rShoulderZ = -latFlare - 0.18 - 0.18 * arc;
-          TARGET.rElbowX = THREE.MathUtils.lerp(-0.98, -1.16, arc);
-          // Legs tucked & swept together to the side while torso stays facing forward
-          TARGET.rHipX = -1.36 - 0.24 * arc;
-          TARGET.rKneeX = THREE.MathUtils.lerp(1.54, 0.92, t);
-          TARGET.rHipZ = -0.24 - 0.22 * arc;
-          TARGET.lHipX = -1.04 - 0.34 * arc;
-          TARGET.lKneeX = 1.66 + 0.20 * arc;
-          TARGET.lHipZ = -0.14 - 0.18 * arc;
-          TARGET.lFootX = 0.22 * arc;
-        } else if (p < 0.84) {
-          const t = THREE.MathUtils.smoothstep((p - 0.60) / 0.24, 0, 1);
-          plantHandW = 0;
-          TARGET.pelvisY = THREE.MathUtils.lerp(-0.12, 0, t);
-          TARGET.pelvisPitch = THREE.MathUtils.lerp(0.24, 0.08, t);
-          TARGET.pelvisYaw = -0.12 * (1 - t);
-          TARGET.pelvisRoll = -0.24 * (1 - t);
-          TARGET.spinePitch = THREE.MathUtils.lerp(0.22, 0.20, t);
-          TARGET.chestYaw = 0.12 * (1 - t);
-          TARGET.chestRoll = 0.20 * (1 - t);
-          TARGET.headPitch = -0.22 * (1 - t);
-          TARGET.rShoulderX = THREE.MathUtils.lerp(-0.52, -0.22, t);
-          TARGET.rShoulderZ = -latFlare - 0.14 * (1 - t);
-          TARGET.rElbowX = THREE.MathUtils.lerp(-1.05, -0.44, t);
-          TARGET.lShoulderX = 0.32 * Math.sin(t * Math.PI);
-          TARGET.lElbowX = -0.42;
-          TARGET.rHipX = THREE.MathUtils.lerp(-1.26, -0.38, t);
-          TARGET.rKneeX = THREE.MathUtils.lerp(0.92, 0.24, t);
-          TARGET.rHipZ = -0.22 * (1 - t);
-          TARGET.lHipX = THREE.MathUtils.lerp(-0.98, 0.16, t);
-          TARGET.lKneeX = THREE.MathUtils.lerp(1.48, 0.52, t);
-          TARGET.lHipZ = -0.14 * (1 - t);
-        } else {
-          const t = THREE.MathUtils.smoothstep((p - 0.84) / 0.16, 0, 1);
-          const absorb = Math.sin(t * Math.PI);
-          plantHandW = 0;
-          TARGET.pelvisY = -0.11 * absorb;
-          TARGET.pelvisPitch = 0.08 * (1 - t);
-          TARGET.spinePitch = 0.20 * (1 - t) + 0.12 * absorb;
-          TARGET.rShoulderX = -0.22 * (1 - t) - 0.14 * absorb;
-          TARGET.lShoulderX = 0.18 * (1 - t);
-          TARGET.lElbowX = -0.40;
-          TARGET.rElbowX = -0.44;
-          TARGET.rHipX = -0.38 * (1 - t) - 0.18 * absorb;
-          TARGET.rKneeX = THREE.MathUtils.lerp(0.24, 0.12, t) + 0.36 * absorb;
-          TARGET.lHipX = 0.16 * (1 - t) - 0.12 * absorb;
-          TARGET.lKneeX = THREE.MathUtils.lerp(0.52, 0.12, t) + 0.26 * absorb;
-        }
-      } else {
-        // Dead by Daylight Fast Vault: torso & head stay facing forward into the vault while one hand plants cleanly and hips tilt to kick both tucked legs sideways over the ledge
-        if (p < 0.18) {
-          const t = THREE.MathUtils.smoothstep(p / 0.18, 0, 1);
-          plantHandW = THREE.MathUtils.smoothstep(p, 0.01, 0.11);
-          climbHandPitch = -0.92;
-          TARGET.pelvisY = -0.07 * (1 - t) - 0.16 * t;
-          TARGET.pelvisPitch = 0.28 * t;
-          TARGET.pelvisYaw = -0.16 * t;
-          TARGET.pelvisRoll = -0.42 * t;
-          TARGET.spinePitch = (fromAir ? 0.36 : 0.32) * t;
-          TARGET.chestYaw = 0.12 * t;
-          TARGET.chestRoll = 0.24 * t;
-          TARGET.headPitch = -0.24 * t;
-          TARGET.rShoulderX = 0.38 * t;
-          TARGET.rShoulderZ = -latFlare - 0.22 * t;
-          TARGET.rElbowX = -1.06 * t;
-          TARGET.rHipX = -1.28 * t;
+      if (tier === 'SLOW') {
+        // CC0 Two-Handed Clamber / Step-Through Vault
+        let bothHandsW = 0;
+        if (p < 0.26) {
+          const t = THREE.MathUtils.smoothstep(p / 0.26, 0, 1);
+          bothHandsW = THREE.MathUtils.smoothstep(p, 0.04, 0.18);
+          climbHandPitch = -0.84;
+          TARGET.rollPivotX = 0.10 * t;
+          TARGET.rollPivotZ = -0.06 * t;
+          TARGET.rollPivotY = THREE.MathUtils.lerp(0.94, 0.90, t);
+          TARGET.pelvisY = -0.04 * t;
+          TARGET.pelvisPitch = 0.08 * t;
+          TARGET.pelvisYaw = -0.10 * t;
+          TARGET.spinePitch = 0.18 * t;
+          TARGET.chestYaw = 0.08 * t;
+          TARGET.headPitch = -0.16 * t;
+          TARGET.rHipX = -1.16 * t;
           TARGET.rKneeX = 1.48 * t;
-          TARGET.rHipZ = -0.26 * t;
-          TARGET.lHipX = -0.92 * t;
-          TARGET.lKneeX = 1.46 * t;
-          TARGET.lHipZ = -0.16 * t;
-        } else if (p < 0.58) {
-          const t = THREE.MathUtils.smoothstep((p - 0.18) / 0.40, 0, 1);
+          TARGET.rHipZ = -0.10 * t;
+          TARGET.lHipX = 0.24 * t;
+          TARGET.lKneeX = 0.34 * t;
+        } else if (p < 0.70) {
+          const t = THREE.MathUtils.smoothstep((p - 0.26) / 0.44, 0, 1);
           const arc = Math.sin(t * Math.PI);
-          plantHandW = 1.0;
-          climbHandPitch = -1.02;
-          TARGET.pelvisY = -0.16 - 0.10 * arc;
-          TARGET.pelvisPitch = 0.28 + 0.14 * arc;
-          TARGET.pelvisYaw = -0.16 - 0.08 * arc + 0.10 * t;
-          TARGET.pelvisRoll = -0.42 - 0.26 * arc + 0.12 * t;
-          TARGET.spinePitch = THREE.MathUtils.lerp(0.32, 0.22, t) + 0.10 * arc;
-          TARGET.chestYaw = 0.12 + 0.08 * arc - 0.06 * t;
-          TARGET.chestRoll = 0.24 + 0.18 * arc;
-          TARGET.headPitch = -0.24 - 0.10 * arc;
-          TARGET.rShoulderX = THREE.MathUtils.lerp(0.38, -0.58, t);
-          TARGET.rShoulderZ = -latFlare - 0.22 - 0.20 * arc;
-          TARGET.rElbowX = THREE.MathUtils.lerp(-1.06, -1.24, arc);
-          TARGET.rHipX = -1.42 - 0.26 * arc;
-          TARGET.rKneeX = THREE.MathUtils.lerp(1.48, 0.90, t);
-          TARGET.rHipZ = -0.26 - 0.26 * arc;
-          TARGET.lHipX = -1.16 - 0.30 * arc;
-          TARGET.lKneeX = 1.66 + 0.20 * arc;
-          TARGET.lHipZ = -0.16 - 0.20 * arc;
-          TARGET.lFootX = 0.24 * arc;
-        } else if (p < 0.82) {
-          const t = THREE.MathUtils.smoothstep((p - 0.58) / 0.24, 0, 1);
-          plantHandW = 1.0 - THREE.MathUtils.smoothstep(p, 0.56, 0.68);
+          bothHandsW = 1.0 - THREE.MathUtils.smoothstep(p, 0.56, 0.68);
           climbHandPitch = -0.92;
-          TARGET.pelvisY = THREE.MathUtils.lerp(-0.16, 0, t);
-          TARGET.pelvisPitch = THREE.MathUtils.lerp(0.28, 0.10, t);
-          TARGET.pelvisYaw = -0.14 * (1 - t);
-          TARGET.pelvisRoll = -0.30 * (1 - t);
-          TARGET.spinePitch = THREE.MathUtils.lerp(0.22, 0.22, t);
-          TARGET.chestYaw = 0.14 * (1 - t);
-          TARGET.chestRoll = 0.24 * (1 - t);
-          TARGET.headPitch = -0.24 * (1 - t);
-          TARGET.rShoulderX = THREE.MathUtils.lerp(-0.58, -0.20, t);
-          TARGET.rShoulderZ = -latFlare - 0.18 * (1 - t);
-          TARGET.rElbowX = THREE.MathUtils.lerp(-1.12, -0.44, t);
-          TARGET.lShoulderX = 0.34 * Math.sin(t * Math.PI);
-          TARGET.lElbowX = -0.42;
-          TARGET.rHipX = THREE.MathUtils.lerp(-1.38, -0.42, t);
-          TARGET.rKneeX = THREE.MathUtils.lerp(0.90, 0.26, t);
-          TARGET.rHipZ = -0.24 * (1 - t);
-          TARGET.lHipX = THREE.MathUtils.lerp(-1.14, 0.14, t);
-          TARGET.lKneeX = THREE.MathUtils.lerp(1.62, 0.52, t);
-          TARGET.lHipZ = -0.16 * (1 - t);
+          TARGET.rollPivotX = 0.10 + 0.06 * arc;
+          TARGET.rollPivotZ = -0.06 - 0.12 * arc;
+          TARGET.rollPivotY = 0.90 - 0.04 * arc;
+          TARGET.pelvisY = -0.04 - 0.04 * arc;
+          TARGET.pelvisPitch = 0.08 + 0.06 * arc;
+          TARGET.pelvisYaw = -0.10 - 0.14 * arc;
+          TARGET.pelvisRoll = -0.10 * arc;
+          TARGET.spinePitch = 0.18 + 0.06 * arc;
+          TARGET.chestYaw = 0.08 + 0.14 * arc;
+          TARGET.headPitch = -0.18;
+          TARGET.rHipX = THREE.MathUtils.lerp(-1.16, -0.52, t);
+          TARGET.rKneeX = THREE.MathUtils.lerp(1.48, 0.72, t);
+          TARGET.rHipZ = -0.10 - 0.14 * arc;
+          TARGET.lHipX = THREE.MathUtils.lerp(0.24, -1.14, Math.min(1, t * 1.2));
+          TARGET.lKneeX = 0.34 + 1.38 * arc;
+          TARGET.lHipZ = -0.08 * arc;
         } else {
-          const t = THREE.MathUtils.smoothstep((p - 0.82) / 0.18, 0, 1);
+          const t = THREE.MathUtils.smoothstep((p - 0.70) / 0.30, 0, 1);
           const absorb = Math.sin(t * Math.PI);
-          plantHandW = 0;
-          TARGET.pelvisY = -0.13 * absorb;
-          TARGET.pelvisPitch = 0.10 * (1 - t);
-          TARGET.spinePitch = 0.22 * (1 - t) + 0.14 * absorb;
-          TARGET.rShoulderX = -0.20 * (1 - t) - 0.16 * absorb;
-          TARGET.lShoulderX = 0.18 * (1 - t);
-          TARGET.lElbowX = -0.40;
-          TARGET.rElbowX = -0.44;
-          TARGET.rHipX = -0.42 * (1 - t) - 0.20 * absorb;
-          TARGET.rKneeX = THREE.MathUtils.lerp(0.26, 0.12, t) + 0.40 * absorb;
-          TARGET.lHipX = 0.14 * (1 - t) - 0.14 * absorb;
-          TARGET.lKneeX = THREE.MathUtils.lerp(0.52, 0.12, t) + 0.28 * absorb;
+          bothHandsW = 0;
+          TARGET.rollPivotX = 0.10 * (1 - t);
+          TARGET.rollPivotZ = -0.06 * (1 - t);
+          TARGET.rollPivotY = THREE.MathUtils.lerp(0.90, 0.94, t) - 0.07 * absorb;
+          TARGET.pelvisY = -0.04 * (1 - t) - 0.04 * absorb;
+          TARGET.pelvisPitch = 0.08 * (1 - t);
+          TARGET.pelvisYaw = -0.10 * (1 - t);
+          TARGET.spinePitch = 0.18 * (1 - t) + 0.08 * absorb;
+          TARGET.chestYaw = 0.08 * (1 - t);
+          TARGET.headPitch = -0.16 * (1 - t);
+          TARGET.lShoulderX = 0.22 * (1 - t);
+          TARGET.rShoulderX = -0.18 * (1 - t);
+          TARGET.lElbowX = -0.32;
+          TARGET.rElbowX = -0.32;
+          TARGET.rHipX = -0.52 * (1 - t);
+          TARGET.rKneeX = THREE.MathUtils.lerp(0.72, 0.12, t) + 0.24 * absorb;
+          TARGET.lHipX = -0.68 * (1 - t);
+          TARGET.lKneeX = THREE.MathUtils.lerp(0.88, 0.12, t) + 0.22 * absorb;
         }
+
+        climbLeftHandWeight = bothHandsW;
+        climbRightHandWeight = bothHandsW;
+        if (mir < 0) {
+          TARGET.rollPivotZ = -TARGET.rollPivotZ;
+          TARGET.pelvisYaw = -TARGET.pelvisYaw;
+          TARGET.pelvisRoll = -TARGET.pelvisRoll;
+          TARGET.chestYaw = -TARGET.chestYaw;
+          [TARGET.lHipX, TARGET.rHipX] = [TARGET.rHipX, TARGET.lHipX];
+          [TARGET.lKneeX, TARGET.rKneeX] = [TARGET.rKneeX, TARGET.lKneeX];
+          [TARGET.lHipZ, TARGET.rHipZ] = [-TARGET.rHipZ, -TARGET.lHipZ];
+          [TARGET.lShoulderX, TARGET.rShoulderX] = [TARGET.rShoulderX, TARGET.lShoulderX];
+        }
+        blendLambda = 28;
+        break;
+      }
+
+      // CC0 Speed Vault (FAST) & Side Hurdle Vault (MEDIUM):
+      // Upright, controlled torso pitch (<= ~24 deg total), clean lateral hip bank + leg sweep over obstacle
+      const isFast = tier === 'FAST';
+      const rootPitchPeak = isFast ? 0.20 : 0.14;
+      const bankPeak = isFast ? 0.42 : 0.46;
+      let plantHandW = 0;
+
+      if (p < 0.22) {
+        // Phase 1: Split-step takeoff, reach planted palm onto barrier top, drive lead knee & counter-arm
+        const t = THREE.MathUtils.smoothstep(p / 0.22, 0, 1);
+        plantHandW = THREE.MathUtils.smoothstep(p, 0.03, 0.15);
+        climbHandPitch = -0.82;
+
+        TARGET.rollPivotX = (fromAir ? 0.14 : 0.04) * (1 - t) + rootPitchPeak * 0.85 * t;
+        TARGET.rollPivotZ = -bankPeak * 0.42 * t;
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.94, 0.90, t);
+
+        TARGET.pelvisY = -0.04 * t;
+        TARGET.pelvisPitch = (isFast ? 0.12 : 0.08) * t;
+        TARGET.pelvisYaw = -0.14 * t;
+        TARGET.pelvisRoll = -0.10 * t;
+        TARGET.spinePitch = (isFast ? 0.22 : 0.16) * t;
+        TARGET.chestYaw = 0.16 * t;
+        TARGET.chestRoll = -0.06 * t;
+        TARGET.headPitch = -0.22 * t;
+
+        // Free off-arm drives smoothly forward-up like a sprinter/hurdler
+        TARGET.rShoulderX = (isFast ? -1.04 : -0.78) * t;
+        TARGET.rShoulderZ = -latFlare - 0.22 * t;
+        TARGET.rElbowX = -1.08 * t;
+
+        // Lead knee snaps upward while rear leg finishes pushing off ground
+        TARGET.rHipX = (isFast ? -1.16 : -1.06) * t;
+        TARGET.rKneeX = (isFast ? 1.44 : 1.32) * t;
+        TARGET.rHipZ = -0.14 * t;
+        TARGET.rFootX = 0.20 * t;
+
+        TARGET.lHipX = (fromAir ? -0.45 : 0.34) * t;
+        TARGET.lKneeX = (fromAir ? 0.82 : 0.26) * t;
+        TARGET.lHipZ = -0.08 * t;
+      } else if (p < 0.62) {
+        // Phase 2: One-hand support & athletic lateral scissor sweep cleanly past the planted arm
+        const t = THREE.MathUtils.smoothstep((p - 0.22) / 0.40, 0, 1);
+        const arc = Math.sin(t * Math.PI);
+        plantHandW = 1.0 - THREE.MathUtils.smoothstep(p, 0.52, 0.62) * 0.28;
+        climbHandPitch = -0.88;
+
+        TARGET.rollPivotX = rootPitchPeak * (0.85 + 0.15 * arc);
+        TARGET.rollPivotZ = -bankPeak * (0.42 + 0.58 * arc);
+        TARGET.rollPivotY = 0.90 - 0.04 * arc;
+
+        TARGET.pelvisY = -0.04 - 0.05 * arc;
+        TARGET.pelvisPitch = (isFast ? 0.12 : 0.08) + 0.06 * arc;
+        TARGET.pelvisYaw = -0.14 - (isFast ? 0.16 : 0.20) * arc;
+        TARGET.pelvisRoll = -0.10 - 0.12 * arc;
+        TARGET.spinePitch = (isFast ? 0.22 : 0.16) + 0.06 * arc;
+        TARGET.chestYaw = 0.16 + (isFast ? 0.18 : 0.20) * arc;
+        TARGET.chestRoll = -0.06 - 0.04 * arc;
+        TARGET.headPitch = -0.22 - 0.08 * arc;
+
+        // Free arm arcs back-outward for crisp mid-air counterbalance
+        TARGET.rShoulderX = THREE.MathUtils.lerp(isFast ? -1.04 : -0.78, 0.32, t);
+        TARGET.rShoulderZ = -latFlare - 0.22 - 0.18 * arc;
+        TARGET.rElbowX = THREE.MathUtils.lerp(-1.08, -0.74, t);
+
+        // Both legs tuck and swing past the barrier side, lead leg opens early for far-side landing
+        TARGET.rHipX = THREE.MathUtils.lerp(isFast ? -1.16 : -1.06, -0.72, Math.pow(t, 1.25));
+        TARGET.rKneeX = THREE.MathUtils.lerp(isFast ? 1.44 : 1.32, 0.96, Math.pow(t, 1.25));
+        TARGET.rHipZ = -0.14 - 0.18 * arc;
+        TARGET.rFootX = 0.22 * (1 - t * 0.65);
+
+        TARGET.lHipX = THREE.MathUtils.lerp(fromAir ? -0.45 : 0.34, -1.18, Math.min(1, t * 1.18)) - 0.14 * arc;
+        TARGET.lKneeX = THREE.MathUtils.lerp(fromAir ? 0.82 : 0.26, 1.66, Math.min(1, t * 1.18)) + 0.18 * arc;
+        TARGET.lHipZ = -0.08 - 0.18 * arc;
+        TARGET.lFootX = 0.26 * arc;
+      } else if (p < 0.84) {
+        // Phase 3: Push cleanly off the palm, level upright, extend lead foot to far ground
+        const t = THREE.MathUtils.smoothstep((p - 0.62) / 0.22, 0, 1);
+        const pushSwing = Math.sin(t * Math.PI);
+        plantHandW = Math.max(0, 0.72 * (1 - THREE.MathUtils.smoothstep(p, 0.62, 0.70)));
+        climbHandPitch = -0.80;
+
+        TARGET.rollPivotX = THREE.MathUtils.lerp(rootPitchPeak * 0.85, 0.08, t);
+        TARGET.rollPivotZ = -bankPeak * 0.42 * (1 - t);
+        TARGET.rollPivotY = THREE.MathUtils.lerp(0.90, 0.94, t);
+
+        TARGET.pelvisY = -0.04 * (1 - t);
+        TARGET.pelvisPitch = THREE.MathUtils.lerp(isFast ? 0.12 : 0.08, 0.04, t);
+        TARGET.pelvisYaw = -0.14 * (1 - t);
+        TARGET.pelvisRoll = -0.10 * (1 - t);
+        TARGET.spinePitch = THREE.MathUtils.lerp(isFast ? 0.22 : 0.16, 0.14, t);
+        TARGET.chestYaw = 0.16 * (1 - t);
+        TARGET.chestRoll = -0.06 * (1 - t);
+        TARGET.headPitch = -0.22 * (1 - t);
+
+        TARGET.rShoulderX = THREE.MathUtils.lerp(0.32, -0.26, t);
+        TARGET.rShoulderZ = -latFlare - 0.22 * (1 - t);
+        TARGET.rElbowX = THREE.MathUtils.lerp(-0.74, -0.44, t);
+        TARGET.lShoulderX = 0.28 * pushSwing;
+        TARGET.lElbowX = -0.48;
+
+        TARGET.rHipX = THREE.MathUtils.lerp(-0.72, -0.32, t);
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.96, 0.36, t);
+        TARGET.rHipZ = -0.14 * (1 - t);
+        TARGET.rFootX = -0.10 * t;
+
+        TARGET.lHipX = THREE.MathUtils.lerp(-1.18, 0.16, t);
+        TARGET.lKneeX = THREE.MathUtils.lerp(1.66, 0.52, t);
+        TARGET.lHipZ = -0.08 * (1 - t);
+      } else {
+        // Phase 4: Elastic knee compression & seamless sprint/jog exit
+        const t = THREE.MathUtils.smoothstep((p - 0.84) / 0.16, 0, 1);
+        const absorb = Math.sin(t * Math.PI);
+        plantHandW = 0;
+
+        TARGET.rollPivotX = 0.08 * (1 - t) + 0.05 * absorb;
+        TARGET.rollPivotZ = 0;
+        TARGET.rollPivotY = 0.94 - 0.07 * absorb;
+
+        TARGET.pelvisY = -0.06 * absorb;
+        TARGET.pelvisPitch = 0.04 * (1 - t);
+        TARGET.spinePitch = 0.14 * (1 - t) + 0.08 * absorb;
+
+        TARGET.rShoulderX = -0.26 * (1 - t) - 0.16 * absorb;
+        TARGET.lShoulderX = 0.18 * (1 - t);
+        TARGET.lElbowX = -0.48;
+        TARGET.rElbowX = -0.44;
+
+        TARGET.rHipX = -0.32 * (1 - t) - 0.16 * absorb;
+        TARGET.rKneeX = THREE.MathUtils.lerp(0.36, 0.12, t) + 0.28 * absorb;
+        TARGET.lHipX = 0.16 * (1 - t) - 0.12 * absorb;
+        TARGET.lKneeX = THREE.MathUtils.lerp(0.52, 0.12, t) + 0.22 * absorb;
       }
 
       if (mir > 0) {
@@ -2480,6 +2527,8 @@ export function updatePlayerAnimation(
       } else {
         climbLeftHandWeight = 0;
         climbRightHandWeight = plantHandW;
+        TARGET.rollPivotZ = -TARGET.rollPivotZ;
+        TARGET.rollPivotYRot = -TARGET.rollPivotYRot;
         TARGET.pelvisRoll = -TARGET.pelvisRoll;
         TARGET.pelvisYaw = -TARGET.pelvisYaw;
         TARGET.spineYaw = -TARGET.spineYaw;
@@ -2495,7 +2544,7 @@ export function updatePlayerAnimation(
         [TARGET.lElbowX, TARGET.rElbowX] = [TARGET.rElbowX, TARGET.lElbowX];
       }
 
-      blendLambda = 26;
+      blendLambda = isFast ? 34 : 28;
       break;
     }
 
@@ -4240,7 +4289,7 @@ export function updatePlayerAnimation(
     const transProg = 1 - anim.transitionTimer / Math.max(0.01, anim.transitionDuration);
     const ease = transProg * transProg * (3 - 2 * transProg);
     const minCrossLambda =
-      hasActiveStrike ? 26.0 : state === 'CLIMB' || state === 'CLIMB_VAULT' ? 14.0 : 6.8;
+      hasActiveStrike ? 26.0 : state === 'CLIMB_VAULT' ? 24.0 : state === 'CLIMB' ? 14.0 : 6.8;
     effLambda = THREE.MathUtils.lerp(Math.min(blendLambda, minCrossLambda), blendLambda, ease);
   }
 

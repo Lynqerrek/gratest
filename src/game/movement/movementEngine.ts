@@ -13,6 +13,7 @@ import {
   MovementState,
   RollKind,
   SurfaceType,
+  VaultTier,
 } from '../types';
 import { ClimbController } from './climbController';
 import { DoorInteractionController } from './doorInteraction';
@@ -143,6 +144,8 @@ export class MovementEngine implements MovementRuntimeState {
   public climbTimer = 0;
   public climbDuration = 1.65;
   public climbMode: ClimbMode = 'TALL';
+  public climbVaultTier: VaultTier = 'FAST';
+  public climbExitSpeed = 0;
   public climbFromAir = false;
   public climbCounter = 0;
   public climbTargetYaw = 0;
@@ -217,6 +220,8 @@ export class MovementEngine implements MovementRuntimeState {
     this.jumpLaunchTimer = 0;
     this.jumpLaunchPending = false;
     this.climbTimer = 0;
+    this.climbVaultTier = 'FAST';
+    this.climbExitSpeed = 0;
     this.landHardTimer = 0;
     this.landHardDuration = 0.72;
     this.landRollSpeed = 0;

@@ -886,7 +886,7 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
   }
 }
 
-function solveAllProbeContacts(
+export function solveAllProbeContacts(
   ctx: RagdollInternalContext,
   recordImpact: boolean,
   allowDynamic: boolean

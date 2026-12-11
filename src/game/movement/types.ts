@@ -9,6 +9,7 @@ import {
   MovementState,
   RollKind,
   SurfaceType,
+  VaultTier,
   WorldBoxCollider,
 } from '../types';
 
@@ -21,6 +22,8 @@ export const ROLL_JUMP_STAMINA_COST = 24.0;
 export interface ClimbPlan {
   box: WorldBoxCollider;
   mode: ClimbMode;
+  vaultTier?: VaultTier;
+  exitSpeed?: number;
   fromAir: boolean;
   duration: number;
   targetYaw: number;
@@ -184,6 +187,8 @@ export interface MovementRuntimeState {
   climbTimer: number;
   climbDuration: number;
   climbMode: ClimbMode;
+  climbVaultTier: VaultTier;
+  climbExitSpeed: number;
   climbFromAir: boolean;
   climbCounter: number;
   climbTargetYaw: number;

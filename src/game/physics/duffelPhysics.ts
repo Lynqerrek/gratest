@@ -53,7 +53,7 @@ export class DuffelBagPhysics {
   private yawVel = 0;
 
   // Internal shifting gear load (2D mass offset inside duffel barrel)
-  private loadX = 0.012;
+  private loadX = 0;
   private loadZ = 0;
   private loadVelX = 0;
   private loadVelZ = 0;
@@ -61,11 +61,14 @@ export class DuffelBagPhysics {
   // Asymmetric strap rest lengths computed dynamically from physique rest offset
   private plusStrapSlackLen = 0.145;
   private minusStrapSlackLen = 0.165;
+  private yokeRestLen = 0.22;
 
   // Scratch vectors/quaternions (zero per-frame heap allocation)
   private readonly restLocal = new THREE.Vector3();
   private readonly anchorWorld = new THREE.Vector3();
+  private readonly yokeWorld = new THREE.Vector3();
   private readonly anchorVel = new THREE.Vector3();
+  private readonly rawAnchorAcc = new THREE.Vector3();
   private readonly anchorAcc = new THREE.Vector3();
   private readonly chestWorldPos = new THREE.Vector3();
   private readonly pelvisWorldPos = new THREE.Vector3();
@@ -115,13 +118,16 @@ export class DuffelBagPhysics {
     this.worldVel.set(0, 0, 0);
     this.prevAnchorPos.set(0, 0, 0);
     this.prevAnchorVel.set(0, 0, 0);
+    this.anchorVel.set(0, 0, 0);
+    this.rawAnchorAcc.set(0, 0, 0);
+    this.anchorAcc.set(0, 0, 0);
     this.pitch = 0;
     this.pitchVel = 0;
     this.roll = 0;
     this.rollVel = 0;
     this.yaw = 0;
     this.yawVel = 0;
-    this.loadX = 0.012;
+    this.loadX = 0;
     this.loadZ = 0;
     this.loadVelX = 0;
     this.loadVelZ = 0;
@@ -143,12 +149,15 @@ export class DuffelBagPhysics {
 
     rig.getDuffelRestOffset(this.restLocal);
     this.anchorWorld.copy(this.restLocal).applyMatrix4(chest.matrixWorld);
+    this.yokeWorld
+      .set(this.restLocal.x, this.restLocal.y + 0.26, this.restLocal.z)
+      .applyMatrix4(chest.matrixWorld);
     chest.getWorldPosition(this.chestWorldPos);
     chest.getWorldQuaternion(this.chestWorldQ);
     this.chestInvQ.copy(this.chestWorldQ).invert();
     pelvis.getWorldPosition(this.pelvisWorldPos);
-    this.torsoBackPos.set(0, 0.08, -0.02).applyMatrix4(chest.matrixWorld);
-    this.lowerBackPos.set(0, -0.09, -0.025).applyMatrix4(chest.matrixWorld);
+    this.torsoBackPos.set(0, 0.08, 0.015).applyMatrix4(chest.matrixWorld);
+    this.lowerBackPos.set(0, -0.09, 0.01).applyMatrix4(chest.matrixWorld);
 
     leftHip.getWorldPosition(this.lHipWorldPos);
     rightHip.getWorldPosition(this.rHipWorldPos);
@@ -163,7 +172,7 @@ export class DuffelBagPhysics {
       .set(MINUS_ANCHOR_CHEST_X, MINUS_ANCHOR_CHEST_Y, MINUS_ANCHOR_CHEST_Z)
       .applyMatrix4(chest.matrixWorld);
 
-    // Calibrate natural rest strap lengths with gentle slack so strap tension snaps naturally
+    // Calibrate natural rest strap lengths with gentle slack so static rest sits cleanly in equilibrium
     this.bagLocalEuler.set(0, 0, 0.14, 'YXZ');
     this.bagLocalQ.setFromEuler(this.bagLocalEuler);
     this.tmpVec.set(PLUS_RING_LOCAL_X, RING_LOCAL_Y, RING_LOCAL_Z).applyQuaternion(this.bagLocalQ).add(this.restLocal);
@@ -178,8 +187,11 @@ export class DuffelBagPhysics {
       this.tmpVec.y - MINUS_ANCHOR_CHEST_Y,
       this.tmpVec.z - MINUS_ANCHOR_CHEST_Z
     );
-    this.plusStrapSlackLen = restPlusDist + 0.028;
-    this.minusStrapSlackLen = restMinusDist + 0.036;
+    this.plusStrapSlackLen = restPlusDist + 0.022;
+    this.minusStrapSlackLen = restMinusDist + 0.028;
+    // Shoulder-sling yoke holds static weight (m*g) cleanly at restLocal with ~4cm nylon stretch
+    const slingStiffness = 3200;
+    this.yokeRestLen = 0.26 - (BAG_MASS * PHYSICS_CONSTANTS.GRAVITY) / slingStiffness;
 
     if (!this.initialized || this.anchorWorld.distanceToSquared(this.worldPos) > 2.0) {
       this.worldPos.copy(this.anchorWorld);
@@ -190,13 +202,16 @@ export class DuffelBagPhysics {
       }
       this.prevAnchorPos.copy(this.anchorWorld);
       this.prevAnchorVel.copy(this.worldVel);
+      this.anchorVel.copy(this.worldVel);
+      this.rawAnchorAcc.set(0, 0, 0);
+      this.anchorAcc.set(0, 0, 0);
       this.pitch = 0;
       this.pitchVel = 0;
       this.roll = 0;
       this.rollVel = 0;
       this.yaw = 0;
       this.yawVel = 0;
-      this.loadX = 0.012;
+      this.loadX = 0;
       this.loadZ = 0;
       this.loadVelX = 0;
       this.loadVelZ = 0;
@@ -208,11 +223,12 @@ export class DuffelBagPhysics {
       .sub(this.prevAnchorPos)
       .divideScalar(safeDt)
       .clampLength(0, 28);
-    this.anchorAcc
+    this.rawAnchorAcc
       .copy(this.anchorVel)
       .sub(this.prevAnchorVel)
       .divideScalar(safeDt)
       .clampLength(0, 56);
+    this.anchorAcc.lerp(this.rawAnchorAcc, Math.min(1, safeDt * 18));
 
     this.prevAnchorPos.copy(this.anchorWorld);
     this.prevAnchorVel.copy(this.anchorVel);
@@ -237,9 +253,9 @@ export class DuffelBagPhysics {
 
       // 2. Internal packed load slosh (detunes periodic bounce, shifts CoM naturally)
       const loadDriveX = -this.tmpLocalAcc.x * 0.016 + this.tmpLocalGrav.x * 0.008;
-      const loadDriveZ = -this.tmpLocalAcc.z * 0.014 + this.tmpLocalGrav.z * 0.006;
-      this.loadVelX += (20 * (loadDriveX - this.loadX) - 2.1 * this.loadVelX) * subDt;
-      this.loadVelZ += (24 * (loadDriveZ - this.loadZ) - 2.4 * this.loadVelZ) * subDt;
+      const loadDriveZ = -this.tmpLocalAcc.z * 0.014;
+      this.loadVelX += (20 * (loadDriveX - this.loadX) - 2.6 * this.loadVelX) * subDt;
+      this.loadVelZ += (24 * (loadDriveZ - this.loadZ) - 2.8 * this.loadVelZ) * subDt;
       this.loadX = THREE.MathUtils.clamp(this.loadX + this.loadVelX * subDt, -0.075, 0.075);
       this.loadZ = THREE.MathUtils.clamp(this.loadZ + this.loadVelZ * subDt, -0.045, 0.045);
 
@@ -305,18 +321,33 @@ export class DuffelBagPhysics {
       };
 
       const strapScale = isRagdoll ? 0.72 : 1.0;
-      applyStrapTether(PLUS_RING_LOCAL_X, this.plusAnchorWorld, this.plusStrapSlackLen, 520 * strapScale, 28 * strapScale);
-      applyStrapTether(MINUS_RING_LOCAL_X, this.minusAnchorWorld, this.minusStrapSlackLen, 450 * strapScale, 24 * strapScale);
+      applyStrapTether(PLUS_RING_LOCAL_X, this.plusAnchorWorld, this.plusStrapSlackLen, 520 * strapScale, 32 * strapScale);
+      applyStrapTether(MINUS_RING_LOCAL_X, this.minusAnchorWorld, this.minusStrapSlackLen, 450 * strapScale, 28 * strapScale);
 
-      // Gentle core fallback suspension when far from anchor + torso twist restoring torque
+      // Shoulder-sling yoke tension (supports static bag weight cleanly at rest without sideways torque)
+      this.strapDirWorld.copy(this.yokeWorld).sub(this.worldPos);
+      const yokeDist = this.strapDirWorld.length();
+      if (yokeDist > this.yokeRestLen && yokeDist > 1e-5) {
+        this.strapDirWorld.divideScalar(yokeDist);
+        const yokeStretch = yokeDist - this.yokeRestLen;
+        this.tmpVec2.copy(this.anchorVel).sub(this.worldVel);
+        const yokeRelVel = this.tmpVec2.dot(this.strapDirWorld);
+        const yokeForce = Math.max(
+          0,
+          slingStiffness * strapScale * yokeStretch + 95 * strapScale * yokeRelVel
+        );
+        this.worldVel.addScaledVector(this.strapDirWorld, (yokeForce * subDt) / BAG_MASS);
+      }
+
+      // Gentle horizontal/depth webbing centering toward rest anchor + velocity damping
       this.tmpVec.copy(this.anchorWorld).sub(this.worldPos);
       const anchorDist = this.tmpVec.length();
-      if (anchorDist > 0.045) {
-        this.tmpVec2.copy(this.anchorVel).sub(this.worldVel);
-        const pull = (anchorDist - 0.045) * (isRagdoll ? 26 : 38);
-        this.worldVel.addScaledVector(this.tmpVec, (pull / Math.max(0.05, anchorDist)) * subDt);
-        this.worldVel.addScaledVector(this.tmpVec2, (isRagdoll ? 2.4 : 3.2) * subDt);
+      this.tmpVec2.copy(this.anchorVel).sub(this.worldVel);
+      if (anchorDist > 0.004) {
+        const pull = (anchorDist - 0.004) * (isRagdoll ? 22 : 42);
+        this.worldVel.addScaledVector(this.tmpVec, (pull / Math.max(0.02, anchorDist)) * subDt);
       }
+      this.worldVel.addScaledVector(this.tmpVec2, (isRagdoll ? 3.2 : 6.4) * subDt);
 
       // Subtle webbing twist alignment & inertial turn whip (keep roll firmly near horizontal!)
       const leanOut = Math.max(0, -this.tmpLocalGrav.z / PHYSICS_CONSTANTS.GRAVITY);
@@ -324,9 +355,9 @@ export class DuffelBagPhysics {
       const twistRestRoll = THREE.MathUtils.clamp(-yawRate * 0.014, -0.12, 0.12);
       const twistRestYaw = THREE.MathUtils.clamp(yawRate * 0.036, -0.36, 0.36);
 
-      angAccPitch += 16 * (restPitch - this.pitch) - 2.45 * this.pitchVel;
-      angAccRoll += 48 * (twistRestRoll - this.roll) - 4.8 * this.rollVel;
-      angAccYaw += 14 * (twistRestYaw - this.yaw) - 2.35 * this.yawVel;
+      angAccPitch += 18 * (restPitch - this.pitch) - 3.6 * this.pitchVel;
+      angAccRoll += 52 * (twistRestRoll - this.roll) - 6.2 * this.rollVel;
+      angAccYaw += 16 * (twistRestYaw - this.yaw) - 3.4 * this.yawVel;
 
       this.pitchVel = THREE.MathUtils.clamp(this.pitchVel + angAccPitch * subDt, -14, 14);
       this.rollVel = THREE.MathUtils.clamp(this.rollVel + angAccRoll * subDt, -8, 8);
@@ -366,7 +397,8 @@ export class DuffelBagPhysics {
       this.worldPos.copy(this.anchorWorld).addScaledVector(this.tmpVec, MAX_TETHER_DIST);
       const outDot = this.worldVel.dot(this.tmpVec);
       if (outDot > 0) {
-        this.worldVel.addScaledVector(this.tmpVec, -outDot * 1.12);
+        const bounceScale = outDot > 0.45 ? 1.08 : 1.0;
+        this.worldVel.addScaledVector(this.tmpVec, -outDot * bounceScale);
       }
     }
   }
@@ -396,7 +428,8 @@ export class DuffelBagPhysics {
     const vn = rvx * nx + rvy * ny + rvz * nz;
 
     if (vn < 0) {
-      const impulseN = -(1 + restitution) * vn;
+      const effRest = -vn > 0.35 ? restitution : 0;
+      const impulseN = -(1 + effRest) * vn;
       this.worldVel.x += nx * impulseN;
       this.worldVel.y += ny * impulseN;
       this.worldVel.z += nz * impulseN;
@@ -419,20 +452,32 @@ export class DuffelBagPhysics {
       this.loadVelZ += this.tmpLocalNorm.z * impulseN * 0.22;
     }
 
-    // Real rigid-body contact torque in chest/bag local frame
-    this.tmpLocalNorm.set(nx, ny, nz).applyQuaternion(this.chestInvQ);
-    const impactMag = Math.max(0.32, -vn * 0.58 + pen * 22);
-    if (Math.abs(sphereOffsetX) > 0.02) {
-      this.yawVel += sphereOffsetX * this.tmpLocalNorm.z * impactMag * 14;
-      this.rollVel += sphereOffsetX * this.tmpLocalNorm.y * impactMag * 4.5;
+    // Real rigid-body contact torque only on meaningful inward impact (zero resting torque kick)
+    const impactSpeed = Math.max(0, -vn - 0.08);
+    if (impactSpeed > 0) {
+      this.tmpLocalNorm.set(nx, ny, nz).applyQuaternion(this.chestInvQ);
+      const impactMag = impactSpeed * 0.65;
+      if (Math.abs(sphereOffsetX) > 0.02) {
+        this.yawVel += sphereOffsetX * this.tmpLocalNorm.z * impactMag * 12;
+        this.rollVel += sphereOffsetX * this.tmpLocalNorm.y * impactMag * 4.2;
+      }
+      this.pitchVel += (this.tmpLocalNorm.y * 0.9 - this.tmpLocalNorm.z * 0.65) * impactMag * 3.8;
     }
-    this.pitchVel += (this.tmpLocalNorm.y * 0.9 - this.tmpLocalNorm.z * 0.65) * impactMag * 4.0;
   }
 
   private resolveWorldAndBodyCollisions(world: PhysicsWorldData, subDt: number): void {
     this.bagLocalEuler.set(this.pitch, this.yaw, 0.14 + this.roll, 'YXZ');
     this.bagLocalQ.setFromEuler(this.bagLocalEuler);
     this.bagWorldQ.copy(this.chestWorldQ).multiply(this.bagLocalQ);
+
+    // Ensure torso/pelvis self-collision spheres sit just inside the resting bag surface so idle never overlaps
+    const maxBodyRadiusFor = (centerW: THREE.Vector3, nominalRadius: number) => {
+      const restDist = centerW.distanceTo(this.anchorWorld);
+      return Math.min(nominalRadius, Math.max(0.06, restDist - SPHERE_RADII[0] - 0.008));
+    };
+    const torsoBackRadius = maxBodyRadiusFor(this.torsoBackPos, 0.118);
+    const lowerBackRadius = maxBodyRadiusFor(this.lowerBackPos, 0.114);
+    const pelvisRadius = maxBodyRadiusFor(this.pelvisWorldPos, 0.116);
 
     for (let s = 0; s < SPHERE_OFFSETS_X.length; s++) {
       const offX = SPHERE_OFFSETS_X[s];
@@ -701,9 +746,9 @@ export class DuffelBagPhysics {
         }
       };
 
-      pushOutBodySphere(this.torsoBackPos, 0.132, 0.22);
-      pushOutBodySphere(this.lowerBackPos, 0.125, 0.26);
-      pushOutBodySphere(this.pelvisWorldPos, 0.126, 0.28);
+      pushOutBodySphere(this.torsoBackPos, torsoBackRadius, 0.22);
+      pushOutBodySphere(this.lowerBackPos, lowerBackRadius, 0.26);
+      pushOutBodySphere(this.pelvisWorldPos, pelvisRadius, 0.28);
 
       // Upper & mid thighs (striding/kicking/vaulting legs slap/deflect the hanging bag asymmetrically!)
       this.thighSamplePos.lerpVectors(this.lHipWorldPos, this.lKneeWorldPos, 0.34);

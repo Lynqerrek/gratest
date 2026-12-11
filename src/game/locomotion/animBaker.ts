@@ -193,6 +193,7 @@ export function evaluateClipFrame(
   if (spec.state === 'CLIMB' || spec.state === 'CLIMB_VAULT') {
     const mode = spec.climbMode ?? 'LOW';
     anim.climbMode = mode;
+    anim.climbVaultTier = mode === 'VAULT' ? 'FAST' : 'MEDIUM';
     anim.climbFromAir = false;
     anim.climbMirror = 1;
     anim.climbVariant = 0;

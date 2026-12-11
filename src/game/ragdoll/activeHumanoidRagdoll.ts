@@ -41,6 +41,7 @@ import {
   SEG_COUNT,
 } from './types';
 import {
+  solveAllProbeContacts,
   applySweeperImpulses,
   cacheNearbyColliders,
   CylinderObstaclePush,
@@ -53,9 +54,11 @@ import {
   solveAllWorldContacts,
 } from './worldContacts';
 import {
+  applyBodyDeltaQuat,
   commitVelocities,
   computeCenterOfMass,
   integratePredict,
+  solveAllBallJoints,
   solveXPBDConstraints,
 } from './xpbdSolver';
 
@@ -219,6 +222,7 @@ export class ActiveHumanoidRagdoll {
       sweepVel
     );
     cacheNearbyColliders(this.ctx);
+    computeCenterOfMass(this.ctx);
     syncBonesToRigFn(this.ctx);
   }
 
@@ -256,6 +260,7 @@ export class ActiveHumanoidRagdoll {
       isTrip
     );
     cacheNearbyColliders(this.ctx);
+    computeCenterOfMass(this.ctx);
     syncBonesToRigFn(this.ctx);
   }
 
@@ -514,6 +519,26 @@ export class ActiveHumanoidRagdoll {
     return resolveCylinderObstacleFn(this.ctx, cx, cz, cr, minY, maxY, softYield);
   }
 
+  public nudgeXZ(dx: number, dz: number, velX = 0, velZ = 0): void {
+    const ctx = this.ctx;
+    if (ctx.mode === 'CALM') return;
+    for (let i = 0; i < SEG_COUNT; i++) {
+      const b = ctx.bodies[i];
+      b.pos.x += dx;
+      b.pos.z += dz;
+      b.prevPos.x += dx;
+      b.prevPos.z += dz;
+      b.vel.x += velX;
+      b.vel.z += velZ;
+    }
+    ctx.standAnchorX += dx;
+    ctx.standAnchorZ += dz;
+    ctx.getUpAnchorX += dx;
+    ctx.getUpAnchorZ += dz;
+    computeCenterOfMass(ctx);
+    syncBonesToRigFn(ctx);
+  }
+
   public step(dt: number): void {
     const ctx = this.ctx;
     if (ctx.mode === 'CALM') return;
@@ -628,18 +653,168 @@ export class ActiveHumanoidRagdoll {
     syncBonesToRigFn(this.ctx);
   }
 
-  public static resolvePairCollisions(a: ActiveHumanoidRagdoll, b: ActiveHumanoidRagdoll): void {
+  private static readonly _pairAxisA = new THREE.Vector3();
+  private static readonly _pairAxisB = new THREE.Vector3();
+  private static readonly _pairA0 = Array.from({ length: SEG_COUNT }, () => new THREE.Vector3());
+  private static readonly _pairA1 = Array.from({ length: SEG_COUNT }, () => new THREE.Vector3());
+  private static readonly _pairB0 = Array.from({ length: SEG_COUNT }, () => new THREE.Vector3());
+  private static readonly _pairB1 = Array.from({ length: SEG_COUNT }, () => new THREE.Vector3());
+  private static readonly _pairClosA = new THREE.Vector3();
+  private static readonly _pairClosB = new THREE.Vector3();
+  private static readonly _pairRA = new THREE.Vector3();
+  private static readonly _pairRB = new THREE.Vector3();
+  private static readonly _pairCrossA = new THREE.Vector3();
+  private static readonly _pairCrossB = new THREE.Vector3();
+  private static readonly _pairRotVel = new THREE.Vector3();
+
+  private static readonly CAPSULE_RADII: readonly number[] = [
+    0.132, // PELVIS
+    0.134, // SPINE
+    0.148, // CHEST
+    0.064, // NECK
+    0.114, // HEAD
+    0.060, // L_UPPER_ARM
+    0.052, // L_FORE_ARM
+    0.044, // L_HAND
+    0.060, // R_UPPER_ARM
+    0.052, // R_FORE_ARM
+    0.044, // R_HAND
+    0.086, // L_THIGH
+    0.068, // L_SHIN
+    0.052, // L_FOOT
+    0.086, // R_THIGH
+    0.068, // R_SHIN
+    0.052, // R_FOOT
+  ];
+
+  private static updatePairCapsules(
+    ctx: RagdollInternalContext,
+    p0Out: THREE.Vector3[],
+    p1Out: THREE.Vector3[]
+  ): void {
+    const axis = ActiveHumanoidRagdoll._pairAxisA;
+    for (let i = 0; i < SEG_COUNT; i++) {
+      const b = ctx.bodies[i];
+      if (i === SEG.L_FOOT || i === SEG.R_FOOT) {
+        axis.set(0, 0, 1).applyQuaternion(b.quat);
+        p0Out[i].copy(b.pos).addScaledVector(axis, -0.05);
+        p1Out[i].copy(b.pos).addScaledVector(axis, 0.095);
+      } else {
+        axis.set(0, 1, 0).applyQuaternion(b.quat);
+        const span = b.halfLen * 0.88;
+        p0Out[i].copy(b.pos).addScaledVector(axis, -span);
+        p1Out[i].copy(b.pos).addScaledVector(axis, span);
+      }
+    }
+  }
+
+  private static closestPointsSegmentSegment(
+    p1: THREE.Vector3,
+    q1: THREE.Vector3,
+    p2: THREE.Vector3,
+    q2: THREE.Vector3,
+    c1: THREE.Vector3,
+    c2: THREE.Vector3
+  ): void {
+    const d1x = q1.x - p1.x;
+    const d1y = q1.y - p1.y;
+    const d1z = q1.z - p1.z;
+    const d2x = q2.x - p2.x;
+    const d2y = q2.y - p2.y;
+    const d2z = q2.z - p2.z;
+    const rx = p1.x - p2.x;
+    const ry = p1.y - p2.y;
+    const rz = p1.z - p2.z;
+    const a = d1x * d1x + d1y * d1y + d1z * d1z;
+    const e = d2x * d2x + d2y * d2y + d2z * d2z;
+    const f = d2x * rx + d2y * ry + d2z * rz;
+
+    let s = 0;
+    let t = 0;
+    if (a <= 1e-8 && e <= 1e-8) {
+      c1.copy(p1);
+      c2.copy(p2);
+      return;
+    }
+    if (a <= 1e-8) {
+      t = THREE.MathUtils.clamp(f / e, 0, 1);
+    } else {
+      const c = d1x * rx + d1y * ry + d1z * rz;
+      if (e <= 1e-8) {
+        s = THREE.MathUtils.clamp(-c / a, 0, 1);
+      } else {
+        const b = d1x * d2x + d1y * d2y + d1z * d2z;
+        const denom = a * e - b * b;
+        if (denom !== 0) {
+          s = THREE.MathUtils.clamp((b * f - c * e) / denom, 0, 1);
+        } else {
+          s = 0;
+        }
+        t = (b * s + f) / e;
+        if (t < 0) {
+          t = 0;
+          s = THREE.MathUtils.clamp(-c / a, 0, 1);
+        } else if (t > 1) {
+          t = 1;
+          s = THREE.MathUtils.clamp((b - c) / a, 0, 1);
+        }
+      }
+    }
+
+    c1.set(p1.x + d1x * s, p1.y + d1y * s, p1.z + d1z * s);
+    c2.set(p2.x + d2x * t, p2.y + d2y * t, p2.z + d2z * t);
+  }
+
+  public static resolvePairCollisions(
+    a: ActiveHumanoidRagdoll,
+    b: ActiveHumanoidRagdoll,
+    iterations = 4
+  ): void {
     const ctxA = a.ctx;
     const ctxB = b.ctx;
     if (ctxA.mode === 'CALM' || ctxB.mode === 'CALM') return;
+
+    const pelAPos = ctxA.bodies[SEG.PELVIS].pos;
+    const pelBPos = ctxB.bodies[SEG.PELVIS].pos;
+    const pelDistSq =
+      (pelAPos.x - pelBPos.x) ** 2 +
+      (pelAPos.y - pelBPos.y) ** 2 +
+      (pelAPos.z - pelBPos.z) ** 2;
+    if (pelDistSq > 2.85 * 2.85) return;
+
+    computeCenterOfMass(ctxA);
+    computeCenterOfMass(ctxB);
+
     const comAx = ctxA._comPos.x;
     const comAy = ctxA._comPos.y;
     const comAz = ctxA._comPos.z;
     const comBx = ctxB._comPos.x;
     const comBy = ctxB._comPos.y;
     const comBz = ctxB._comPos.z;
-    const comDistSq = (comAx - comBx) ** 2 + (comAy - comBy) ** 2 + (comAz - comBz) ** 2;
-    if (comDistSq > 2.4 * 2.4) return;
+
+    let hFallDx = comBx - comAx;
+    let hFallDz = comBz - comAz;
+    let hFallLen = Math.hypot(hFallDx, hFallDz);
+    if (hFallLen < 1e-4) {
+      hFallDx = Math.sin(ctxA.currentYaw + 0.35);
+      hFallDz = Math.cos(ctxA.currentYaw + 0.35);
+      hFallLen = 1;
+    }
+    const fallbackNx = hFallDx / hFallLen;
+    const fallbackNz = hFallDz / hFallLen;
+
+    const pA0 = ActiveHumanoidRagdoll._pairA0;
+    const pA1 = ActiveHumanoidRagdoll._pairA1;
+    const pB0 = ActiveHumanoidRagdoll._pairB0;
+    const pB1 = ActiveHumanoidRagdoll._pairB1;
+    const cA = ActiveHumanoidRagdoll._pairClosA;
+    const cB = ActiveHumanoidRagdoll._pairClosB;
+    const rA = ActiveHumanoidRagdoll._pairRA;
+    const rB = ActiveHumanoidRagdoll._pairRB;
+    const crossA = ActiveHumanoidRagdoll._pairCrossA;
+    const crossB = ActiveHumanoidRagdoll._pairCrossB;
+    const rotVel = ActiveHumanoidRagdoll._pairRotVel;
+    const radii = ActiveHumanoidRagdoll.CAPSULE_RADII;
 
     let hadContact = false;
     let maxImpact = 0;
@@ -649,77 +824,212 @@ export class ActiveHumanoidRagdoll {
     let hitTargetA = false;
     let hitTargetB = false;
 
-    for (let i = 0; i < SEG_COUNT; i++) {
-      const segA = ctxA.bodies[i];
-      for (let j = 0; j < SEG_COUNT; j++) {
-        const segB = ctxB.bodies[j];
-        const minD = segA.radius + segB.radius;
-        const dx = segB.pos.x - segA.pos.x;
-        const dy = segB.pos.y - segA.pos.y;
-        const dz = segB.pos.z - segA.pos.z;
-        const dSq = dx * dx + dy * dy + dz * dz;
-        if (dSq >= minD * minD || dSq < 1e-9) continue;
+    const passes = Math.max(1, iterations);
+    for (let pass = 0; pass < passes; pass++) {
+      ActiveHumanoidRagdoll.updatePairCapsules(ctxA, pA0, pA1);
+      ActiveHumanoidRagdoll.updatePairCapsules(ctxB, pB0, pB1);
+      let passContact = false;
 
-        const d = Math.sqrt(dSq);
-        const nx = dx / d;
-        const ny = dy / d;
-        const nz = dz / d;
-        const pen = minD - d;
-        hadContact = true;
+      for (let i = 0; i < SEG_COUNT; i++) {
+        const segA = ctxA.bodies[i];
+        const radA = radii[i];
+        const reachA = segA.halfLen + radA;
 
-        const wSum = segA.invMass + segB.invMass;
-        const shareA = segA.invMass / wSum;
-        const shareB = segB.invMass / wSum;
+        for (let j = 0; j < SEG_COUNT; j++) {
+          const segB = ctxB.bodies[j];
+          const radB = radii[j];
+          const reachSum = reachA + segB.halfLen + radB;
+          const bdx = segB.pos.x - segA.pos.x;
+          const bdy = segB.pos.y - segA.pos.y;
+          const bdz = segB.pos.z - segA.pos.z;
+          if (bdx * bdx + bdy * bdy + bdz * bdz > reachSum * reachSum) continue;
 
-        // If one ragdoll is ACTIVE_STAND and other is LIMP/GET_UP, still exchange genuine position & impulse
-        segA.pos.x -= nx * pen * shareA;
-        segA.pos.y -= ny * pen * shareA;
-        segA.pos.z -= nz * pen * shareA;
-        segB.pos.x += nx * pen * shareB;
-        segB.pos.y += ny * pen * shareB;
-        segB.pos.z += nz * pen * shareB;
+          ActiveHumanoidRagdoll.closestPointsSegmentSegment(
+            pA0[i],
+            pA1[i],
+            pB0[j],
+            pB1[j],
+            cA,
+            cB
+          );
 
-        const relVx = segB.vel.x - segA.vel.x;
-        const relVy = segB.vel.y - segA.vel.y;
-        const relVz = segB.vel.z - segA.vel.z;
-        const vn = relVx * nx + relVy * ny + relVz * nz;
-        if (vn < 0) {
-          const restitution = 0.16;
-          const jImp = (-(1 + restitution) * vn) / wSum;
-          segA.vel.x -= nx * jImp * segA.invMass;
-          segA.vel.y -= ny * jImp * segA.invMass;
-          segA.vel.z -= nz * jImp * segA.invMass;
-          segB.vel.x += nx * jImp * segB.invMass;
-          segB.vel.y += ny * jImp * segB.invMass;
-          segB.vel.z += nz * jImp * segB.invMass;
+          const dx = cB.x - cA.x;
+          const dy = cB.y - cA.y;
+          const dz = cB.z - cA.z;
+          const dSq = dx * dx + dy * dy + dz * dz;
+          const minD = radA + radB;
+          if (dSq >= minD * minD) continue;
 
-          const impactSpeed = -vn;
-          if (impactSpeed > maxImpact) {
-            maxImpact = impactSpeed;
-            impDirX = nx * impactSpeed;
-            impDirY = ny * impactSpeed;
-            impDirZ = nz * impactSpeed;
-            hitTargetA = true;
-            hitTargetB = true;
+          let nx: number;
+          let ny: number;
+          let nz: number;
+          let d: number;
+          if (dSq > 1e-8) {
+            d = Math.sqrt(dSq);
+            nx = dx / d;
+            ny = dy / d;
+            nz = dz / d;
+          } else {
+            d = 0;
+            nx = fallbackNx;
+            ny = 0.08;
+            nz = fallbackNz;
+            const nLen = Math.hypot(nx, ny, nz);
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
           }
-          if (impactSpeed > 4.8) {
-            const coreA = i === SEG.PELVIS || i === SEG.SPINE || i === SEG.CHEST || i === SEG.HEAD;
-            const coreB = j === SEG.PELVIS || j === SEG.SPINE || j === SEG.CHEST || j === SEG.HEAD;
-            if (ctxA.mode === 'LIMP' && ctxA.limpTimer >= 0.08) {
-              const wA = impactSpeed * (coreA ? 1.0 : 0.80);
-              if (wA > ctxA.impactPeakSpeed) ctxA.impactPeakSpeed = wA;
-            }
-            if (ctxB.mode === 'LIMP' && ctxB.limpTimer >= 0.08) {
-              const wB = impactSpeed * (coreB ? 1.0 : 0.80);
-              if (wB > ctxB.impactPeakSpeed) ctxB.impactPeakSpeed = wB;
-            }
+
+          const pen = minD - d;
+          hadContact = true;
+          passContact = true;
+
+          rA.subVectors(cA, segA.pos);
+          rB.subVectors(cB, segB.pos);
+          crossA.crossVectors(rA, ActiveHumanoidRagdoll._pairAxisB.set(nx, ny, nz));
+          crossB.crossVectors(rB, ActiveHumanoidRagdoll._pairAxisB);
+
+          const wA = segA.invMass + crossA.lengthSq() * segA.invInertia * 0.45;
+          const wB = segB.invMass + crossB.lengthSq() * segB.invInertia * 0.45;
+          const wSum = wA + wB;
+          if (wSum <= 1e-8) continue;
+
+          let shareA = wA / wSum;
+          let shareB = wB / wSum;
+
+          // Prevent bottom ragdoll from being pushed underground when stacked vertically
+          if (ny > 0.28 && cA.y - radA <= ctxA.lastGroundCheckY + 0.06) {
+            shareA *= 0.15;
+            shareB = 1 - shareA;
+          } else if (ny < -0.28 && cB.y - radB <= ctxB.lastGroundCheckY + 0.06) {
+            shareB *= 0.15;
+            shareA = 1 - shareB;
           }
-          if (impactSpeed > 0.35) {
-            ctxA.limpSettleTimer = 0;
-            ctxB.limpSettleTimer = 0;
+
+          const posRelax = pass === passes - 1 ? 0.92 : 0.78;
+          const corr = pen * posRelax;
+
+          segA.pos.x -= nx * corr * shareA;
+          segA.pos.y -= ny * corr * shareA;
+          segA.pos.z -= nz * corr * shareA;
+          segB.pos.x += nx * corr * shareB;
+          segB.pos.y += ny * corr * shareB;
+          segB.pos.z += nz * corr * shareB;
+
+          const angCorrA = (corr * shareA * segA.invInertia * 0.25) / Math.max(1e-4, wA);
+          const angCorrB = (corr * shareB * segB.invInertia * 0.25) / Math.max(1e-4, wB);
+          applyBodyDeltaQuat(
+            ctxA,
+            segA,
+            -crossA.x * angCorrA,
+            -crossA.y * angCorrA,
+            -crossA.z * angCorrA
+          );
+          applyBodyDeltaQuat(
+            ctxB,
+            segB,
+            crossB.x * angCorrB,
+            crossB.y * angCorrB,
+            crossB.z * angCorrB
+          );
+
+          // Velocity exchange + Coulomb friction on first pass when colliding
+          if (pass === 0) {
+            rotVel.crossVectors(segA.angVel, rA);
+            const vAx = segA.vel.x + rotVel.x;
+            const vAy = segA.vel.y + rotVel.y;
+            const vAz = segA.vel.z + rotVel.z;
+
+            rotVel.crossVectors(segB.angVel, rB);
+            const vBx = segB.vel.x + rotVel.x;
+            const vBy = segB.vel.y + rotVel.y;
+            const vBz = segB.vel.z + rotVel.z;
+
+            const relVx = vBx - vAx;
+            const relVy = vBy - vAy;
+            const relVz = vBz - vAz;
+            const vn = relVx * nx + relVy * ny + relVz * nz;
+
+            if (vn < 0) {
+              const restitution = 0.14;
+              const jImp = (-(1 + restitution) * vn) / wSum;
+              const jx = nx * jImp;
+              const jy = ny * jImp;
+              const jz = nz * jImp;
+
+              segA.vel.x -= jx * segA.invMass;
+              segA.vel.y -= jy * segA.invMass;
+              segA.vel.z -= jz * segA.invMass;
+              segB.vel.x += jx * segB.invMass;
+              segB.vel.y += jy * segB.invMass;
+              segB.vel.z += jz * segB.invMass;
+
+              const angImpScale = 0.35;
+              segA.angVel.x -= crossA.x * jImp * segA.invInertia * angImpScale;
+              segA.angVel.y -= crossA.y * jImp * segA.invInertia * angImpScale;
+              segA.angVel.z -= crossA.z * jImp * segA.invInertia * angImpScale;
+              segB.angVel.x += crossB.x * jImp * segB.invInertia * angImpScale;
+              segB.angVel.y += crossB.y * jImp * segB.invInertia * angImpScale;
+              segB.angVel.z += crossB.z * jImp * segB.invInertia * angImpScale;
+
+              // Tangential Coulomb friction so overlapping ragdolls deflect rather than sliding cleanly through
+              const vtX = relVx - vn * nx;
+              const vtY = relVy - vn * ny;
+              const vtZ = relVz - vn * nz;
+              const vtLen = Math.hypot(vtX, vtY, vtZ);
+              if (vtLen > 0.05) {
+                const mu = 0.32;
+                const jFric = Math.min(jImp * mu, vtLen / wSum);
+                const fNx = vtX / vtLen;
+                const fNy = vtY / vtLen;
+                const fNz = vtZ / vtLen;
+                segA.vel.x += fNx * jFric * segA.invMass * 0.5;
+                segA.vel.y += fNy * jFric * segA.invMass * 0.5;
+                segA.vel.z += fNz * jFric * segA.invMass * 0.5;
+                segB.vel.x -= fNx * jFric * segB.invMass * 0.5;
+                segB.vel.y -= fNy * jFric * segB.invMass * 0.5;
+                segB.vel.z -= fNz * jFric * segB.invMass * 0.5;
+              }
+
+              const impactSpeed = -vn;
+              if (impactSpeed > maxImpact) {
+                maxImpact = impactSpeed;
+                impDirX = nx * impactSpeed;
+                impDirY = ny * impactSpeed;
+                impDirZ = nz * impactSpeed;
+                hitTargetA = true;
+                hitTargetB = true;
+              }
+              if (impactSpeed > 4.8) {
+                const coreA =
+                  i === SEG.PELVIS || i === SEG.SPINE || i === SEG.CHEST || i === SEG.HEAD;
+                const coreB =
+                  j === SEG.PELVIS || j === SEG.SPINE || j === SEG.CHEST || j === SEG.HEAD;
+                if (ctxA.mode === 'LIMP' && ctxA.limpTimer >= 0.08) {
+                  const wImpactA = impactSpeed * (coreA ? 1.0 : 0.8);
+                  if (wImpactA > ctxA.impactPeakSpeed) ctxA.impactPeakSpeed = wImpactA;
+                }
+                if (ctxB.mode === 'LIMP' && ctxB.limpTimer >= 0.08) {
+                  const wImpactB = impactSpeed * (coreB ? 1.0 : 0.8);
+                  if (wImpactB > ctxB.impactPeakSpeed) ctxB.impactPeakSpeed = wImpactB;
+                }
+              }
+              if (impactSpeed > 0.35) {
+                ctxA.limpSettleTimer = 0;
+                ctxB.limpSettleTimer = 0;
+              }
+            }
           }
         }
       }
+
+      if (!passContact) break;
+
+      // Reconcile joints & ground/wall probes so separating bodies stays anatomically intact and above floor
+      solveAllBallJoints(ctxA);
+      solveAllBallJoints(ctxB);
+      solveAllProbeContacts(ctxA, false, false);
+      solveAllProbeContacts(ctxB, false, false);
     }
 
     if (hadContact) {
@@ -829,6 +1139,8 @@ export class ActiveHumanoidRagdoll {
     }
 
     if (hadContact) {
+      computeCenterOfMass(ctxA);
+      computeCenterOfMass(ctxB);
       a.syncBonesToRig();
       b.syncBonesToRig();
     }

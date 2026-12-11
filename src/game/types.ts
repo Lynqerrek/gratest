@@ -24,6 +24,8 @@ export type MovementState =
 
 export type ClimbMode = 'LOW' | 'TALL' | 'VAULT' | 'VAULT_LOW';
 
+export type VaultTier = 'FAST' | 'MEDIUM' | 'SLOW';
+
 export type RollKind =
   | 'PARKOUR'
   | 'COMBAT_FWD'

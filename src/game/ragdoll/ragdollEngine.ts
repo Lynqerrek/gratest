@@ -66,7 +66,7 @@ export class RagdollEngine {
     this.instances.delete(ragdoll);
   }
 
-  public resolveAllInterRagdollCollisions(): void {
+  public resolveAllInterRagdollCollisions(iterations = 4): void {
     const list = Array.from(this.instances);
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
@@ -74,7 +74,7 @@ export class RagdollEngine {
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (b.mode === 'CALM') continue;
-        ActiveHumanoidRagdoll.resolvePairCollisions(a, b);
+        ActiveHumanoidRagdoll.resolvePairCollisions(a, b, iterations);
       }
     }
   }
@@ -153,6 +153,7 @@ export class RagdollEngine {
       obstacleRelTop,
       sweepVel
     );
+    this.resolveAllInterRagdollCollisions(4);
   }
 
   public stepPlayerFall(

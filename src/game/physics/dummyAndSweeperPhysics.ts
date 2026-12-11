@@ -361,12 +361,15 @@ export class DummyAndSweeperPhysics {
           (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.40, dummy.height * 0.34));
 
         if (jumpHorizBang || jumpDropOnTop) {
+          const activeRag = dummy.getActiveRagdoll?.() ?? null;
           if (dummy.kind === 'human') {
-            // Soft separation so player continues forward into the two-body tackle instead of snapping backward
-            pos.x += nx * pen * 0.22;
-            pos.z += nz * pen * 0.22;
+            // Separate cleanly along collision normal so player & dummy ragdolls don't spawn buried inside each other
+            pos.x += nx * pen * 0.48;
+            pos.z += nz * pen * 0.48;
             if (dummy.applyExternalNudge) {
-              dummy.applyExternalNudge(-nx * pen * 0.55, -nz * pen * 0.55, preVx * 0.45, preVz * 0.45);
+              dummy.applyExternalNudge(-nx * pen * 0.56, -nz * pen * 0.56, preVx * 0.45, preVz * 0.45);
+            } else if (activeRag && activeRag.mode !== 'CALM') {
+              activeRag.nudgeXZ(-nx * pen * 0.56, -nz * pen * 0.56, preVx * 0.35, preVz * 0.35);
             }
             vel.x *= 0.85;
             vel.z *= 0.85;
@@ -406,7 +409,8 @@ export class DummyAndSweeperPhysics {
               hitPart === 'HEAD' || hitPart === 'CHEST',
               preVy * 0.35,
               undefined,
-              hitPart
+              hitPart,
+              true
             );
           } else {
             dummy.tiltVelX += impX;
