@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { FootprintSampleResult } from '../animation';
+import type { FootprintSampleResult } from '../ik';
 import { PlayerJoints } from '../playerModel';
 import {
   SurfaceType,

@@ -1,11 +1,8 @@
 import * as THREE from 'three';
+import type { AnimFrameContext, AnimPoseInput, AnimRuntimeState } from '../animation/types';
 import { computeFootKineticStep, FootKineticSample } from '../locomotion/footKinetics';
-import { PlayerJoints } from '../playerModel';
-import {
-  applyGroundedKickLegIK,
-  CombatFrameContext,
-  KickLegIkOverrides,
-} from './combatAnim';
+import type { PlayerJoints } from '../playerModel';
+import { applyGroundedKickLegIK } from './combatLimbIk';
 import {
   applyTwoBoneLegIK,
   getRequiredAnkleClearance,
@@ -21,13 +18,11 @@ import {
   _rTargetWorld,
   _sideVec,
   _travelDirWorld,
-  AnimFrameContext,
-  AnimPoseInput,
-  AnimRuntimeState,
+  CombatFrameContext,
   FOOT_SOLE_HEIGHT,
   FootprintSampleResult,
+  KickLegIkOverrides,
   SHIN_LEN,
-  TARGET,
   THIGH_LEN,
 } from './types';
 
@@ -492,11 +487,11 @@ export function applyGroundedAndCombatFootIK(
     ? anim.standRFootPitch
     : THREE.MathUtils.lerp(anim.standRFootPitch, 0.22, 0.75);
   const lGaitPitch = useKineticGait
-    ? THREE.MathUtils.lerp(TARGET.lFootX * 0.85, _lKinetic.footPitch, kineticGaitWeight)
-    : TARGET.lFootX * 0.85;
+    ? THREE.MathUtils.lerp(ctx.target.lFootX * 0.85, _lKinetic.footPitch, kineticGaitWeight)
+    : ctx.target.lFootX * 0.85;
   const rGaitPitch = useKineticGait
-    ? THREE.MathUtils.lerp(TARGET.rFootX * 0.85, _rKinetic.footPitch, kineticGaitWeight)
-    : TARGET.rFootX * 0.85;
+    ? THREE.MathUtils.lerp(ctx.target.rFootX * 0.85, _rKinetic.footPitch, kineticGaitWeight)
+    : ctx.target.rFootX * 0.85;
   const lPitchOut =
     footIkMode === 'STAND'
       ? lStandPitch

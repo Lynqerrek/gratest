@@ -2,12 +2,6 @@ import * as THREE from 'three';
 import { KickObstacleHit } from '../physics';
 import { ClimbMode, MovementState, PunchStrikeType, RollKind, VaultTier } from '../types';
 
-export const UPPER_ARM_LEN = 0.265;
-export const FOREARM_GRIP_LEN = 0.275;
-export const THIGH_LEN = 0.415;
-export const SHIN_LEN = 0.395;
-export const FOOT_SOLE_HEIGHT = 0.078;
-
 export interface LadderPoseInfo {
   rungX: number;
   rungZ: number;
@@ -348,14 +342,6 @@ export interface AnimFrameContext {
   horizSpeed: number;
 }
 
-export interface FootprintSampleResult {
-  surfaceY: number;
-  hardFloorY: number;
-  nudgeFwd: number;
-  supported?: boolean;
-  rawFloorY?: number;
-}
-
 export const TARGET: JointTargets = {
   pelvisX: 0,
   pelvisY: 0,
@@ -477,23 +463,6 @@ export function resetFrameContext(
   FRAME_CTX.horizSpeed = 0;
   return FRAME_CTX;
 }
-
-// Zero-GC shared scratch objects across animation subsystems
-export const _lHipWorld = new THREE.Vector3();
-export const _rHipWorld = new THREE.Vector3();
-export const _lFootWorld = new THREE.Vector3();
-export const _rFootWorld = new THREE.Vector3();
-export const _lTargetWorld = new THREE.Vector3();
-export const _rTargetWorld = new THREE.Vector3();
-export const _lhTargetWorld = new THREE.Vector3();
-export const _rhTargetWorld = new THREE.Vector3();
-export const _fwdVec = new THREE.Vector3();
-export const _sideVec = new THREE.Vector3();
-export const _travelDirWorld = new THREE.Vector3();
-export const _chestWorldQ = new THREE.Quaternion();
-export const _chestInvQ = new THREE.Quaternion();
-export const _chestWorldPos = new THREE.Vector3();
-export const _pelvisInvQ = new THREE.Quaternion();
 
 export function createAnimRuntime(): AnimRuntimeState {
   return {

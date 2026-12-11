@@ -1,8 +1,8 @@
 import * as THREE from 'three';
+import { _travelDirWorld } from '../ik';
 import { computeSpeedMatchedGaitFreq } from '../locomotion/footKinetics';
 import { PlayerJoints } from '../playerModel';
 import {
-  _travelDirWorld,
   AnimFrameContext,
   AnimPoseInput,
   AnimRuntimeState,

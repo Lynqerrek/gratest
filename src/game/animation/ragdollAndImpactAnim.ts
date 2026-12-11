@@ -1,8 +1,8 @@
 import * as THREE from 'three';
+import { _lTargetWorld } from '../ik';
 import { PlayerJoints } from '../playerModel';
 import { RollKind } from '../types';
 import {
-  _lTargetWorld,
   AnimFrameContext,
   AnimPoseInput,
   AnimRuntimeState,

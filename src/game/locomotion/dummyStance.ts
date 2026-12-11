@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyTwoBoneLegIK } from '../animation';
+import { applyTwoBoneLegIK } from '../ik';
 import { PlayerJoints } from '../playerModel';
 import {
   HitBodyPart,
