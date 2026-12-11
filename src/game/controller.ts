@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
 import { CombatContext, CombatEngine } from './combat';
 import {
   evaluateClipFrame,
@@ -9,13 +10,7 @@ import {
 } from './locomotion/animBaker';
 import { AnimClipId, AnimClipSpec, getClipSpecById } from './locomotion/spec';
 import { MAX_STAMINA, MovementEngine } from './movement';
-import {
-  type CameraObstacleHit,
-  normalizeAngle,
-  PHYSICS_CONSTANTS,
-  PhysicsEngine,
-  shortestAngleDiff,
-} from './physics';
+import { PHYSICS_CONSTANTS, PhysicsEngine } from './physics';
 import { getPhysiqueModifiers } from './physique';
 import { AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './playerAnims';
 import { createPlayerRig, PlayerRig } from './playerModel';
@@ -25,25 +20,6 @@ import { ControllerSettings, HudTelemetry, MovementState, SurfaceType } from './
 import { createSanAndreasWorld, WorldEnvironment } from './world';
 
 const { STEP_UP_MAX_GROUNDED, STEP_UP_MAX_AIR } = PHYSICS_CONSTANTS;
-
-const _camTarget = new THREE.Vector3();
-const _camDesired = new THREE.Vector3();
-const _camRight = new THREE.Vector3();
-const _camForward = new THREE.Vector3();
-const _camPlayerAnchor = new THREE.Vector3();
-const _camShoulderEnd = new THREE.Vector3();
-const _camLookTarget = new THREE.Vector3();
-const _camSweepHit: CameraObstacleHit = {
-  hit: false,
-  t: 1,
-  pointX: 0,
-  pointY: 0,
-  pointZ: 0,
-  normalX: 0,
-  normalY: 1,
-  normalZ: 0,
-  isGround: false,
-};
 
 export class SanAndreasController {
   private container: HTMLElement;
@@ -85,20 +61,8 @@ export class SanAndreasController {
   // Fall ragdoll instance (driven by unified RagdollEngine)
   private playerRagdoll!: ActiveHumanoidRagdoll;
 
-  // Camera State (CCam::Process_FollowPed_SA)
-  private camYaw = -Math.PI / 2;
-  private camPitch = 0.24;
-  private camCurrentPos = new THREE.Vector3(14, 2.5, 0);
-  private camCurrentLook = new THREE.Vector3(10, 1.35, 0);
-  private camCurrentFov = 62;
-  private camCurrentDist = 3.8;
-  private camSafeBoomDist = 3.8;
-  private camHeightOffset = 1.68;
-  private camRightOffset = 0.34;
-  private camImpactY = 0;
-  private camImpactVel = 0;
-  private camRoll = 0;
-  private lastMouseMoveTime = 0;
+  // Rockstar-grade third-person camera rig
+  private cameraRig!: RockstarCameraRig;
   private isDraggingLook = false;
   private pointerLocked = false;
   private lookBehind = false;
@@ -123,30 +87,9 @@ export class SanAndreasController {
     this.onTelemetry = onTelemetry;
     this.onContextStatus = onContextStatus;
 
-    this.camCurrentDist = this.settings.cameraDistance;
-    this.camSafeBoomDist = this.settings.cameraDistance;
-    const initZoomOutT = THREE.MathUtils.clamp((this.camCurrentDist - 1.35) / (6.8 - 1.35), 0, 1);
-    this.camRightOffset = 0.72 * Math.pow(1 - initZoomOutT, 1.25);
-
     this.initRendererAndScene();
+    this.cameraRig = new RockstarCameraRig(this.settings.cameraDistance, this.movement.pos);
     this.bindEvents();
-
-    const initRightX = -Math.cos(this.camYaw);
-    const initRightZ = Math.sin(this.camYaw);
-    this.camCurrentPos.set(
-      this.movement.pos.x -
-        Math.sin(this.camYaw) * this.settings.cameraDistance +
-        initRightX * this.camRightOffset,
-      this.movement.pos.y + 2.42,
-      this.movement.pos.z -
-        Math.cos(this.camYaw) * this.settings.cameraDistance +
-        initRightZ * this.camRightOffset
-    );
-    this.camCurrentLook.set(
-      this.movement.pos.x + initRightX * (this.camRightOffset * 0.86),
-      this.movement.pos.y + 1.68,
-      this.movement.pos.z + initRightZ * (this.camRightOffset * 0.86)
-    );
 
     this.lastTimestamp = performance.now();
     this.movement.lastInputTime = this.lastTimestamp / 1000;
@@ -191,7 +134,7 @@ export class SanAndreasController {
     this.scene.background = skyColor;
     this.scene.fog = new THREE.FogExp2(0xd7ba93, 0.0082);
 
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.12, 280);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 280);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -304,7 +247,7 @@ export class SanAndreasController {
   };
 
   private addCameraImpactVel = (delta: number): void => {
-    this.camImpactVel += delta;
+    this.cameraRig?.addImpactVelocity(delta);
   };
 
   private updateImpactFx(dt: number): void {
@@ -331,10 +274,10 @@ export class SanAndreasController {
 
   private createCombatContext(): CombatContext {
     return this.movement.createCombatContext({
-      camYaw: this.camYaw,
-      camPitch: this.camPitch,
-      camCurrentPos: this.camCurrentPos,
-      camCurrentLook: this.camCurrentLook,
+      camYaw: this.cameraRig.yaw,
+      camPitch: this.cameraRig.pitch,
+      camCurrentPos: this.cameraRig.currentPos,
+      camCurrentLook: this.cameraRig.currentLook,
       muscle: this.settings.muscle,
       infiniteStamina: this.settings.infiniteStamina,
       playerRig: this.playerRig,
@@ -407,21 +350,14 @@ export class SanAndreasController {
 
     const onMouseMove = (e: MouseEvent) => {
       if (this.pointerLocked || this.isDraggingLook || this.combat.attackModeHeld) {
-        const sens = 0.0028;
-        this.camYaw = normalizeAngle(this.camYaw - e.movementX * sens);
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * sens, -1.18, 1.15);
-        this.lastMouseMoveTime = performance.now() / 1000;
+        this.cameraRig.addLookDelta(e.movementX, e.movementY, performance.now() / 1000);
       }
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
     const onWheel = (e: WheelEvent) => {
-      this.settings.cameraDistance = THREE.MathUtils.clamp(
-        this.settings.cameraDistance + e.deltaY * 0.0025,
-        1.35,
-        6.8
-      );
+      this.settings.cameraDistance = this.cameraRig.addZoomDelta(e.deltaY);
     };
 
     canvas.addEventListener('mousedown', onMouseDown);
@@ -508,13 +444,7 @@ export class SanAndreasController {
 
   public resetPlayer(): void {
     this.movement.reset(this.settings, this.playerRagdoll);
-    this.camYaw = -Math.PI / 2;
-    this.camPitch = 0.24;
-    this.camCurrentDist = this.settings.cameraDistance;
-    this.camSafeBoomDist = this.settings.cameraDistance;
-    this.camImpactY = 0;
-    this.camImpactVel = 0;
-    this.camRoll = 0;
+    this.cameraRig.snapTo(this.movement.pos, -Math.PI / 2, 0.24, this.settings.cameraDistance);
     this.impactFxTimer = 0;
     if (this.impactGroup) this.impactGroup.visible = false;
     resetPlayerJointsToRest(this.playerRig.joints);
@@ -605,8 +535,7 @@ export class SanAndreasController {
   }
 
   public centerCameraBehindPlayer(): void {
-    this.camYaw = this.movement.currentRotation;
-    this.camPitch = 0.22;
+    this.cameraRig.centerBehind(this.movement.currentRotation);
   }
 
   private getFloorHeightUnderPlayer(
@@ -663,191 +592,23 @@ export class SanAndreasController {
   };
 
   private updateCamera(dt: number, nowSec: number): void {
-    if (
-      this.settings.autoCenterCamera &&
-      !this.movement.hasActiveMoveInput &&
-      !this.lookBehind &&
-      !this.combat.attackModeHeld &&
-      this.combat.punchTimer <= 0 &&
-      this.movement.climbTimer <= 0 &&
-      !this.ragdollEngine.playerState.active &&
-      !this.movement.activeLadder &&
-      nowSec - this.lastMouseMoveTime > 0.95 &&
-      Math.hypot(this.movement.vel.x, this.movement.vel.z) > 1.2
-    ) {
-      const diff = shortestAngleDiff(this.camYaw, this.movement.currentRotation);
-      if (Math.abs(diff) < 2.45) {
-        this.camYaw = normalizeAngle(this.camYaw + diff * Math.min(1, 1.45 * dt));
-      }
-    }
-
-    const effectiveYaw = this.lookBehind ? normalizeAngle(this.camYaw + Math.PI) : this.camYaw;
-
-    let targetHeight = 1.68;
-    if (this.ragdollEngine.playerState.onGround) {
-      if (this.playerRagdoll.mode === 'GET_UP') {
-        const recoverT = THREE.MathUtils.smoothstep(this.playerRagdoll.getGetUpProgress(), 0.22, 0.98);
-        const endCamHeight = this.playerRagdoll.isGetUpLowRoof() ? 0.98 : 1.68;
-        targetHeight = THREE.MathUtils.lerp(0.70, endCamHeight, recoverT);
-      } else {
-        targetHeight = 0.70;
-      }
-    } else if (this.movement.state === 'LAND_HARD') {
-      targetHeight = 1.04;
-    } else if (this.movement.grounded && this.movement.crouching) {
-      targetHeight = 0.98;
-    }
-    this.camHeightOffset = THREE.MathUtils.damp(this.camHeightOffset, targetHeight, 12, dt);
-
-    const camImpactAcc = -165 * this.camImpactY - 15.5 * this.camImpactVel;
-    this.camImpactVel += camImpactAcc * dt;
-    this.camImpactY = THREE.MathUtils.clamp(this.camImpactY + this.camImpactVel * dt, -0.34, 0.08);
-    if (Math.abs(this.camImpactY) < 0.001 && Math.abs(this.camImpactVel) < 0.01) {
-      this.camImpactY = 0;
-      this.camImpactVel = 0;
-    }
-
     this.combat.updateCameraRecoil(dt);
 
-    const targetDist =
-      this.combat.attackModeActive && !this.lookBehind
-        ? Math.max(1.25, this.settings.cameraDistance * 0.85)
-        : this.settings.cameraDistance;
-    this.camCurrentDist = THREE.MathUtils.damp(this.camCurrentDist, targetDist, 14, dt);
-    const dist = this.camCurrentDist;
-    const pitch = this.camPitch;
-
-    _camForward.set(Math.sin(effectiveYaw), 0, Math.cos(effectiveYaw));
-    _camRight.set(-_camForward.z, 0, _camForward.x);
-
-    const baseAnchorY =
-      this.movement.pos.y +
-      this.movement.visualStepOffsetY +
-      this.camHeightOffset +
-      this.camImpactY;
-
-    // Zoomed IN -> stronger right-shoulder framing; zoomed OUT -> smoothly centered behind character
-    const zoomOutT = THREE.MathUtils.clamp((dist - 1.35) / (6.8 - 1.35), 0, 1);
-    const shoulderMax = this.combat.attackModeActive && !this.lookBehind ? 0.80 : 0.72;
-    const shoulderWeight = this.ragdollEngine.playerState.onGround ? 0.35 : 1.0;
-    const desiredRightOffset = shoulderMax * Math.pow(1 - zoomOutT, 1.25) * shoulderWeight;
-
-    // Sweep shoulder offset continuously against all walls, doors, dummies, and sweepers
-    _camPlayerAnchor.set(this.movement.pos.x, baseAnchorY, this.movement.pos.z);
-    _camShoulderEnd.set(
-      _camPlayerAnchor.x + _camRight.x * desiredRightOffset,
-      baseAnchorY,
-      _camPlayerAnchor.z + _camRight.z * desiredRightOffset
+    this.cameraRig.update(
+      this.camera,
+      buildSanAndreasCameraInput({
+        dt,
+        nowSec,
+        movement: this.movement,
+        combat: this.combat,
+        ragdollEngine: this.ragdollEngine,
+        playerRagdoll: this.playerRagdoll,
+        animRuntime: this.animRuntime,
+        physics: this.physics,
+        settings: this.settings,
+        lookBehind: this.lookBehind,
+      })
     );
-    let safeRightOffset = desiredRightOffset;
-    if (Math.abs(desiredRightOffset) > 1e-4) {
-      this.physics.sweepCameraObstacle(_camPlayerAnchor, _camShoulderEnd, 0.16, _camSweepHit);
-      if (_camSweepHit.hit) {
-        safeRightOffset = desiredRightOffset * Math.max(0, _camSweepHit.t - 0.04);
-      }
-    }
-    if (safeRightOffset < this.camRightOffset) {
-      this.camRightOffset = safeRightOffset;
-    } else {
-      this.camRightOffset = THREE.MathUtils.damp(this.camRightOffset, safeRightOffset, 14, dt);
-    }
-
-    const cosP = Math.cos(pitch);
-    const boomBackX = -_camForward.x * cosP;
-    const boomBackY = Math.sin(pitch);
-    const boomBackZ = -_camForward.z * cosP;
-
-    _camTarget.set(
-      _camPlayerAnchor.x + _camRight.x * this.camRightOffset,
-      baseAnchorY,
-      _camPlayerAnchor.z + _camRight.z * this.camRightOffset
-    );
-
-    _camDesired.set(
-      _camTarget.x + boomBackX * dist,
-      _camTarget.y + boomBackY * dist,
-      _camTarget.z + boomBackZ * dist
-    );
-
-    // Continuous sphere-swept boom collision against ALL geometry (colliders, doors, sweepers, dummies, ground)
-    this.physics.sweepCameraObstacle(_camTarget, _camDesired, 0.15, _camSweepHit);
-    let allowedBoomDist = dist;
-    if (_camSweepHit.hit) {
-      const hitDist = dist * _camSweepHit.t;
-      if (_camSweepHit.isGround) {
-        // When looking steeply up near the ground, keep enough radial clearance from the character
-        allowedBoomDist = Math.max(Math.min(dist, 0.56), hitDist);
-      } else {
-        allowedBoomDist = Math.max(0.16, hitDist - 0.02);
-      }
-    }
-
-    // Snap inward immediately on collision so camera never clips through swinging doors or corners;
-    // ease outward smoothly when unobstructed.
-    if (allowedBoomDist <= this.camSafeBoomDist) {
-      this.camSafeBoomDist = allowedBoomDist;
-    } else {
-      this.camSafeBoomDist = THREE.MathUtils.damp(this.camSafeBoomDist, allowedBoomDist, 10, dt);
-    }
-
-    const safeDist = THREE.MathUtils.clamp(this.camSafeBoomDist, 0.14, dist);
-
-    // Place camera strictly along the exact (effectiveYaw, pitch) boom ray so colliding with
-    // doors or objects only pulls the camera closer and NEVER twists or rotates the view.
-    this.camCurrentLook.copy(_camTarget);
-    this.camCurrentPos.set(
-      _camTarget.x + boomBackX * safeDist,
-      _camTarget.y + boomBackY * safeDist,
-      _camTarget.z + boomBackZ * safeDist
-    );
-
-    this.camera.position.copy(this.camCurrentPos);
-    _camLookTarget.set(
-      this.camCurrentPos.x - boomBackX,
-      this.camCurrentPos.y - boomBackY,
-      this.camCurrentPos.z - boomBackZ
-    );
-    this.camera.lookAt(_camLookTarget);
-    const rollProg =
-      this.movement.state === 'LAND_HARD'
-        ? THREE.MathUtils.clamp(
-            1 - this.movement.landHardTimer / Math.max(0.01, this.movement.landHardDuration),
-            0,
-            1
-          )
-        : 0;
-    const rollPulse = this.movement.state === 'LAND_HARD' ? Math.sin(rollProg * Math.PI) : 0;
-    const targetCamRoll =
-      this.movement.state === 'LAND_HARD'
-        ? this.movement.landRollKind === 'COMBAT_LEFT'
-          ? -0.036 * rollPulse
-          : this.movement.landRollKind === 'COMBAT_RIGHT'
-          ? 0.036 * rollPulse
-          : 0.026 * rollPulse
-        : 0;
-    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetCamRoll, 11, dt);
-    const totalCamRoll = this.combat.camPunchRoll + this.camRoll;
-    if (Math.abs(totalCamRoll) > 1e-4) {
-      this.camera.rotateZ(totalCamRoll);
-    }
-
-    const speed = Math.hypot(this.movement.vel.x, this.movement.vel.z);
-    const rollFovBoost = 3.5 * rollPulse;
-    const targetFov =
-      (this.combat.attackModeActive && !this.lookBehind
-        ? 57
-        : this.movement.state === 'TAP_SPRINT'
-        ? 68
-        : speed > 4.0
-        ? 65
-        : 62) +
-      this.combat.camFovKick +
-      rollFovBoost;
-    this.camCurrentFov = THREE.MathUtils.damp(this.camCurrentFov, targetFov, 8, dt);
-    if (Math.abs(this.camera.fov - this.camCurrentFov) > 0.05) {
-      this.camera.fov = this.camCurrentFov;
-      this.camera.updateProjectionMatrix();
-    }
 
     this.sunLight.position.set(
       this.movement.pos.x + 28,
@@ -972,10 +733,10 @@ export class SanAndreasController {
       this.movement.step(dt, nowSec, {
         keys: this.keys,
         settings: this.settings,
-        camYaw: this.camYaw,
-        camPitch: this.camPitch,
-        camCurrentPos: this.camCurrentPos,
-        camCurrentLook: this.camCurrentLook,
+        camYaw: this.cameraRig.yaw,
+        camPitch: this.cameraRig.pitch,
+        camCurrentPos: this.cameraRig.currentPos,
+        camCurrentLook: this.cameraRig.currentLook,
         lookBehind: this.lookBehind,
         playerRig: this.playerRig,
         playerRagdoll: this.playerRagdoll,
