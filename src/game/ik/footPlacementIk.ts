@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { AnimFrameContext, AnimPoseInput, AnimRuntimeState } from '../animation/types';
-import { computeFootKineticStep, FootKineticSample } from '../locomotion/footKinetics';
+import {
+  computeFootKineticStep,
+  FootKineticParams,
+  FootKineticSample,
+} from '../locomotion/footKinetics';
 import type { PlayerJoints } from '../playerModel';
 import { applyGroundedKickLegIK } from './combatLimbIk';
 import {
@@ -26,7 +30,33 @@ import {
   THIGH_LEN,
 } from './types';
 
-const _flatFloorSampler = (_x: number, _z: number, refY: number, _r?: number) => refY;
+type SurfaceHeightSampler = (x: number, z: number, refY: number, supportRadius?: number) => number;
+type FootClearanceResolver = (
+  rootX: number,
+  rootZ: number,
+  footFloorY: number,
+  radius: number,
+  target: THREE.Vector3,
+  outNormalXZ?: THREE.Vector2
+) => boolean;
+
+const _flatFloorSampler: SurfaceHeightSampler = (_x, _z, refY, _r) => refY;
+const _kineticParamsTmp: FootKineticParams = {
+  gaitPhase: 0,
+  sideSign: 1,
+  moveFwd: 0,
+  moveLeft: 0,
+  amplitude: 1,
+  crouching: false,
+  strideFwd: 0.305,
+  strideBack: 0.265,
+  strideSide: 0.185,
+  stanceHalfWidth: 0.104,
+  swingHeight: 0.155,
+  stairSlope: 0,
+  dutyStance: 0.56,
+  runMix: 0,
+};
 const _lKinetic: FootKineticSample = {
   localX: 0,
   localZ: 0,
@@ -82,6 +112,300 @@ const _kickOverrides: KickLegIkOverrides = {
   rFootShinPitch: 0,
 };
 
+function solvePinnedFootXZ(
+  anim: AnimRuntimeState,
+  rx: number,
+  rz: number,
+  approxHipY: number,
+  approxFootBaseY: number,
+  comfortLeg: number,
+  kineticGaitWeight: number,
+  sideSign: 1 | -1,
+  kinX: number,
+  kinZ: number,
+  swingProg: number,
+  liftY: number,
+  footWorld: THREE.Vector3,
+  outTarget: THREE.Vector3
+): void {
+  const isL = sideSign === 1;
+  const pinX = isL ? anim.lWorldPinX : anim.rWorldPinX;
+  const pinZ = isL ? anim.lWorldPinZ : anim.rWorldPinZ;
+  const pinValid = isL ? anim.lPinValid : anim.rPinValid;
+  const swingOrigX = isL ? anim.lSwingOriginX : anim.rSwingOriginX;
+  const swingOrigZ = isL ? anim.lSwingOriginZ : anim.rSwingOriginZ;
+  const wasSwinging = isL ? anim.lWasSwinging : anim.rWasSwinging;
+
+  const hipX = rx + _sideVec.x * (sideSign * 0.096);
+  const hipZ = rz + _sideVec.z * (sideSign * 0.096);
+  const dy = Math.max(0.22, approxHipY - (approxFootBaseY + liftY));
+  const maxReachXZ = Math.sqrt(Math.max(0.08, comfortLeg * comfortLeg - dy * dy));
+
+  let outX: number;
+  let outZ: number;
+  let nPinX = pinX;
+  let nPinZ = pinZ;
+  let nPinValid = pinValid;
+  let nOrigX = swingOrigX;
+  let nOrigZ = swingOrigZ;
+  let nWasSwinging = wasSwinging;
+
+  if (swingProg <= 0.015) {
+    nPinX = pinValid && !wasSwinging ? pinX : kinX;
+    nPinZ = pinValid && !wasSwinging ? pinZ : kinZ;
+    const dx = nPinX - hipX;
+    const dz = nPinZ - hipZ;
+    const dXZ = Math.hypot(dx, dz);
+    if (dXZ > maxReachXZ && dXZ > 1e-4) {
+      const s = maxReachXZ / dXZ;
+      nPinX = hipX + dx * s;
+      nPinZ = hipZ + dz * s;
+    }
+    outX = nPinX;
+    outZ = nPinZ;
+    nPinValid = true;
+    nOrigX = nPinX;
+    nOrigZ = nPinZ;
+    nWasSwinging = false;
+  } else {
+    nOrigX = wasSwinging ? swingOrigX : pinValid ? pinX : kinX;
+    nOrigZ = wasSwinging ? swingOrigZ : pinValid ? pinZ : kinZ;
+    const odx = nOrigX - rx;
+    const odz = nOrigZ - rz;
+    const oDist = Math.hypot(odx, odz);
+    if (oDist > 0.65 && oDist > 1e-4) {
+      nOrigX = rx + (odx / oDist) * 0.65;
+      nOrigZ = rz + (odz / oDist) * 0.65;
+    }
+    const swingT = THREE.MathUtils.smoothstep(swingProg, 0, 1);
+    outX = THREE.MathUtils.lerp(nOrigX, kinX, swingT);
+    outZ = THREE.MathUtils.lerp(nOrigZ, kinZ, swingT);
+    nWasSwinging = true;
+  }
+
+  if (isL) {
+    anim.lWorldPinX = nPinX;
+    anim.lWorldPinZ = nPinZ;
+    anim.lPinValid = nPinValid;
+    anim.lSwingOriginX = nOrigX;
+    anim.lSwingOriginZ = nOrigZ;
+    anim.lWasSwinging = nWasSwinging;
+  } else {
+    anim.rWorldPinX = nPinX;
+    anim.rWorldPinZ = nPinZ;
+    anim.rPinValid = nPinValid;
+    anim.rSwingOriginX = nOrigX;
+    anim.rSwingOriginZ = nOrigZ;
+    anim.rWasSwinging = nWasSwinging;
+  }
+  outTarget.set(
+    THREE.MathUtils.lerp(footWorld.x, outX, kineticGaitWeight),
+    footWorld.y,
+    THREE.MathUtils.lerp(footWorld.z, outZ, kineticGaitWeight)
+  );
+}
+
+function setStandAnchor(
+  rx: number,
+  rz: number,
+  standGuardW: number,
+  sideX: number,
+  offX: number,
+  offZ: number,
+  footW: THREE.Vector3,
+  out: THREE.Vector3
+): void {
+  const ax = rx + _sideVec.x * (sideX + offX) + _fwdVec.x * offZ;
+  const az = rz + _sideVec.z * (sideX + offX) + _fwdVec.z * offZ;
+  out.set(THREE.MathUtils.lerp(footW.x, ax, standGuardW), footW.y, THREE.MathUtils.lerp(footW.z, az, standGuardW));
+}
+
+function sampleAndNudgeFootTarget(
+  heightSampler: SurfaceHeightSampler,
+  resolveFootClearance: FootClearanceResolver | undefined,
+  rxRoot: number,
+  rzRoot: number,
+  sampleRefY: number,
+  lowBoundY: number,
+  highBoundY: number,
+  nudgeW: number,
+  target: THREE.Vector3,
+  res: FootprintSampleResult,
+  wallNorm: THREE.Vector2
+): void {
+  sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
+  if (res.nudgeFwd !== 0) {
+    const applyW = res.supported === false ? 0.55 : nudgeW;
+    target.x += _fwdVec.x * res.nudgeFwd * applyW;
+    target.z += _fwdVec.z * res.nudgeFwd * applyW;
+    if (resolveFootClearance) {
+      resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.068, target, wallNorm);
+    }
+    sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
+  }
+}
+
+function solveFootStairEnvelope(
+  anim: AnimRuntimeState,
+  heightSampler: SurfaceHeightSampler,
+  rx: number,
+  rz: number,
+  sampleRefY: number,
+  lowBoundY: number,
+  highBoundY: number,
+  effHalfW: number,
+  latStride: number,
+  sagStride: number,
+  fwdBias: number,
+  sideSign: 1 | -1,
+  swingProg: number,
+  treadSurf: number,
+  hardSurf: number,
+  footTarget: THREE.Vector3
+): void {
+  const isL = sideSign === 1;
+  const inSwing = isL ? anim.lInSwing : anim.rInSwing;
+  let nextInSwing = inSwing;
+  let nextSwingStart = isL ? anim.lSwingStartSurfY : anim.rSwingStartSurfY;
+  let nextStanceLock = THREE.MathUtils.clamp(isL ? anim.lStanceLockSurfY : anim.rStanceLockSurfY, lowBoundY, highBoundY);
+  const isSwinging = swingProg > 0.01;
+
+  if (isSwinging && !inSwing) {
+    nextInSwing = true;
+    nextSwingStart = THREE.MathUtils.clamp(nextStanceLock, lowBoundY, highBoundY);
+  } else if (!isSwinging && inSwing) {
+    nextInSwing = false;
+    nextStanceLock = treadSurf;
+  }
+
+  let surfY = treadSurf;
+  let extraArc = 0;
+
+  if (!isSwinging) {
+    if (Math.abs(treadSurf - nextStanceLock) <= 0.06) nextStanceLock = treadSurf;
+    surfY = Math.max(hardSurf, nextStanceLock);
+  } else {
+    const lookDist = (1 - swingProg) * 0.07 * Math.min(1.2, anim.smoothSpeed);
+    const endLocalX = sideSign * effHalfW + anim.smoothMoveLeft * latStride;
+    const endLocalZ = anim.smoothMoveFwd * sagStride + fwdBias;
+    const landX = rx + _sideVec.x * endLocalX + _fwdVec.x * endLocalZ + _travelDirWorld.x * lookDist;
+    const landZ = rz + _sideVec.z * endLocalX + _fwdVec.z * endLocalZ + _travelDirWorld.z * lookDist;
+    const rawLand = heightSampler(landX, landZ, sampleRefY, 0.045);
+    const landSurf = rawLand >= lowBoundY && rawLand <= highBoundY ? rawLand : treadSurf;
+    const rawLip = heightSampler((footTarget.x + landX) * 0.5, (footTarget.z + landZ) * 0.5, sampleRefY, 0.045);
+    const lipSurf = rawLip >= lowBoundY && rawLip <= highBoundY ? rawLip : treadSurf;
+    const targetStepY = Math.min(landSurf + 0.14, Math.max(landSurf, lipSurf));
+    const stepUpDelta = targetStepY - nextSwingStart;
+    const stepDownDelta = nextSwingStart - treadSurf;
+
+    if (stepUpDelta > 0.03) {
+      const riseT = THREE.MathUtils.smoothstep(swingProg, 0.12, 0.88);
+      const swingEnv = THREE.MathUtils.lerp(THREE.MathUtils.lerp(nextSwingStart, targetStepY, riseT), treadSurf, THREE.MathUtils.smoothstep(swingProg, 0.8, 1.0));
+      extraArc = Math.sin(THREE.MathUtils.smoothstep(swingProg, 0.08, 0.92) * Math.PI) * Math.min(0.085, stepUpDelta * 0.32);
+      surfY = THREE.MathUtils.lerp(swingEnv, Math.max(hardSurf, swingEnv), THREE.MathUtils.smoothstep(swingProg, 0.55, 0.92));
+    } else if (stepDownDelta > 0.04 && landSurf < nextSwingStart - 0.03) {
+      const swingEnv = THREE.MathUtils.lerp(nextSwingStart, treadSurf, THREE.MathUtils.smoothstep(swingProg, 0.26, 0.96));
+      extraArc = Math.sin(swingProg * Math.PI) * Math.min(0.06, stepDownDelta * 0.22);
+      surfY = Math.max(hardSurf, swingEnv);
+    } else {
+      surfY = Math.max(hardSurf, treadSurf);
+    }
+  }
+
+  if (isL) {
+    anim.lInSwing = nextInSwing;
+    anim.lSwingStartSurfY = nextSwingStart;
+    anim.lStanceLockSurfY = nextStanceLock;
+  } else {
+    anim.rInSwing = nextInSwing;
+    anim.rSwingStartSurfY = nextSwingStart;
+    anim.rStanceLockSurfY = nextStanceLock;
+  }
+  _envOut.surfY = surfY;
+  _envOut.extraArc = extraArc;
+}
+
+function stepSideFootY(
+  anim: AnimRuntimeState,
+  dt: number,
+  playerWorldY: number,
+  footIkMode: AnimFrameContext['footIkMode'],
+  useKineticGait: boolean,
+  kineticGaitWeight: number,
+  isSupportPlant: boolean,
+  isL: boolean,
+  footY: number,
+  hardFloorY: number,
+  pitchOut: number,
+  kineticSample: FootKineticSample,
+  desiredSurfY: number,
+  extraSwingArc: number,
+  supported: boolean
+): number {
+  const prevSurfY = isL ? anim.lFootSurfaceY : anim.rFootSurfaceY;
+  const surfRate = desiredSurfY > prevSurfY + 0.015 ? (useKineticGait ? 10.5 : 9.5) : useKineticGait ? 20 : 14;
+  const nextSurfY = THREE.MathUtils.damp(prevSurfY, desiredSurfY, surfRate, dt);
+  if (isL) anim.lFootSurfaceY = nextSurfY;
+  else anim.rFootSurfaceY = nextSurfY;
+
+  const poseClearance = Math.max(0, footY - (playerWorldY + FOOT_SOLE_HEIGHT));
+  const reqClearance = getRequiredAnkleClearance(pitchOut);
+  const ankleSurfaceY = nextSurfY + reqClearance;
+  const minHardAnkleY = hardFloorY + reqClearance;
+  const stepLiftY = isL ? anim.lStandStepLiftY : anim.rStandStepLiftY;
+
+  let desiredTargetY = footY;
+  let desiredBlend = 0;
+  let levelW = 0;
+  if (footIkMode === 'STAND' || isSupportPlant) {
+    desiredTargetY = ankleSurfaceY + stepLiftY;
+    desiredBlend = supported ? 0.96 : 0.78;
+    levelW = supported ? 0.92 : 0.46;
+  } else if (footIkMode === 'GAIT') {
+    const stance = 1 - THREE.MathUtils.smoothstep(poseClearance, 0.01, 0.11);
+    const minNoClip = Math.max(footY, ankleSurfaceY + 0.006, minHardAnkleY + 0.006);
+    const clipFix = ankleSurfaceY + 0.012 - footY;
+    const fkY = THREE.MathUtils.lerp(minNoClip, ankleSurfaceY + poseClearance * 0.45, stance);
+    const fkBlend = Math.max(stance * 0.92, THREE.MathUtils.clamp(clipFix * 10.0, 0, 0.95));
+    const fkLevel = 0.56 * stance + (clipFix > 0 ? 0.32 : 0);
+    if (useKineticGait) {
+      const hardProtect = kineticSample.swingProgress > 0.01 ? THREE.MathUtils.smoothstep(kineticSample.swingProgress, 0.55, 0.92) : 1.0;
+      const baseKinY = ankleSurfaceY + kineticSample.liftY + extraSwingArc;
+      const kinY = THREE.MathUtils.lerp(baseKinY, Math.max(minHardAnkleY, baseKinY), hardProtect);
+      desiredTargetY = THREE.MathUtils.lerp(fkY, kinY, kineticGaitWeight);
+      desiredBlend = THREE.MathUtils.lerp(fkBlend, 0.96, kineticGaitWeight);
+      levelW = THREE.MathUtils.lerp(fkLevel, 0.92, kineticGaitWeight);
+    } else {
+      desiredTargetY = fkY;
+      desiredBlend = fkBlend;
+      levelW = fkLevel;
+    }
+  }
+
+  const prevTargetY = isL ? anim.lFootTargetY : anim.rFootTargetY;
+  const prevBlend = isL ? anim.lFootIkBlend : anim.rFootIkBlend;
+  const steppingUp = desiredSurfY > nextSurfY + 0.02 || desiredTargetY > prevTargetY + 0.06;
+  const targetRate = useKineticGait
+    ? steppingUp
+      ? 14.5
+      : 34
+    : footIkMode === 'STAND' && stepLiftY > 0.005
+    ? 26
+    : steppingUp
+    ? 12
+    : 18;
+  const nextTargetY = THREE.MathUtils.damp(prevTargetY, desiredTargetY, targetRate, dt);
+  const nextBlend = THREE.MathUtils.damp(prevBlend, desiredBlend, isSupportPlant ? 28 : 16, dt);
+  if (isL) {
+    anim.lFootTargetY = nextTargetY;
+    anim.lFootIkBlend = nextBlend;
+  } else {
+    anim.rFootTargetY = nextTargetY;
+    anim.rFootIkBlend = nextBlend;
+  }
+  return levelW;
+}
+
 export function applyGroundedAndCombatFootIK(
   joints: PlayerJoints,
   anim: AnimRuntimeState,
@@ -134,28 +458,24 @@ export function applyGroundedAndCombatFootIK(
 
   const useKineticGait = !isLegStrike && footIkMode === 'GAIT' && kineticGaitWeight > 0.01;
   if (useKineticGait) {
-    const sampleKinetic = (sideSign: 1 | -1, out: FootKineticSample) =>
-      computeFootKineticStep(
-        {
-          gaitPhase: anim.gaitPhase,
-          sideSign,
-          moveFwd: anim.smoothMoveFwd,
-          moveLeft: anim.smoothMoveLeft,
-          amplitude: kineticAmplitude,
-          crouching: kineticCrouching,
-          strideFwd,
-          strideBack,
-          strideSide,
-          stanceHalfWidth: stanceHalfW,
-          swingHeight: swingH,
-          stairSlope: anim.smoothStairSlope,
-          dutyStance: kineticDuty,
-          runMix: kineticRunMix,
-        },
-        out
-      );
-    sampleKinetic(1, _lKinetic);
-    sampleKinetic(-1, _rKinetic);
+    _kineticParamsTmp.gaitPhase = anim.gaitPhase;
+    _kineticParamsTmp.moveFwd = anim.smoothMoveFwd;
+    _kineticParamsTmp.moveLeft = anim.smoothMoveLeft;
+    _kineticParamsTmp.amplitude = kineticAmplitude;
+    _kineticParamsTmp.crouching = kineticCrouching;
+    _kineticParamsTmp.strideFwd = strideFwd;
+    _kineticParamsTmp.strideBack = strideBack;
+    _kineticParamsTmp.strideSide = strideSide;
+    _kineticParamsTmp.stanceHalfWidth = stanceHalfW;
+    _kineticParamsTmp.swingHeight = swingH;
+    _kineticParamsTmp.stairSlope = anim.smoothStairSlope;
+    _kineticParamsTmp.dutyStance = kineticDuty;
+    _kineticParamsTmp.runMix = kineticRunMix;
+
+    _kineticParamsTmp.sideSign = 1;
+    computeFootKineticStep(_kineticParamsTmp, _lKinetic);
+    _kineticParamsTmp.sideSign = -1;
+    computeFootKineticStep(_kineticParamsTmp, _rKinetic);
 
     const rx = joints.root.position.x;
     const rz = joints.root.position.z;
@@ -182,94 +502,8 @@ export function applyGroundedAndCombatFootIK(
       const approxHipY = playerWorldY + 0.94 + anim.basePelvisY + anim.pelvisIkDrop - 0.055;
       const approxFootBaseY = playerWorldY + FOOT_SOLE_HEIGHT;
 
-      const solvePinnedFootXZ = (
-        sideSign: 1 | -1,
-        kinX: number,
-        kinZ: number,
-        swingProg: number,
-        liftY: number,
-        footWorld: THREE.Vector3,
-        outTarget: THREE.Vector3
-      ) => {
-        const isL = sideSign === 1;
-        const pinX = isL ? anim.lWorldPinX : anim.rWorldPinX;
-        const pinZ = isL ? anim.lWorldPinZ : anim.rWorldPinZ;
-        const pinValid = isL ? anim.lPinValid : anim.rPinValid;
-        const swingOrigX = isL ? anim.lSwingOriginX : anim.rSwingOriginX;
-        const swingOrigZ = isL ? anim.lSwingOriginZ : anim.rSwingOriginZ;
-        const wasSwinging = isL ? anim.lWasSwinging : anim.rWasSwinging;
-
-        const hipX = rx + _sideVec.x * (sideSign * 0.096);
-        const hipZ = rz + _sideVec.z * (sideSign * 0.096);
-        const dy = Math.max(0.22, approxHipY - (approxFootBaseY + liftY));
-        const maxReachXZ = Math.sqrt(Math.max(0.08, comfortLeg * comfortLeg - dy * dy));
-
-        let outX: number;
-        let outZ: number;
-        let nPinX = pinX;
-        let nPinZ = pinZ;
-        let nPinValid = pinValid;
-        let nOrigX = swingOrigX;
-        let nOrigZ = swingOrigZ;
-        let nWasSwinging = wasSwinging;
-
-        if (swingProg <= 0.015) {
-          nPinX = pinValid && !wasSwinging ? pinX : kinX;
-          nPinZ = pinValid && !wasSwinging ? pinZ : kinZ;
-          const dx = nPinX - hipX;
-          const dz = nPinZ - hipZ;
-          const dXZ = Math.hypot(dx, dz);
-          if (dXZ > maxReachXZ && dXZ > 1e-4) {
-            const s = maxReachXZ / dXZ;
-            nPinX = hipX + dx * s;
-            nPinZ = hipZ + dz * s;
-          }
-          outX = nPinX;
-          outZ = nPinZ;
-          nPinValid = true;
-          nOrigX = nPinX;
-          nOrigZ = nPinZ;
-          nWasSwinging = false;
-        } else {
-          nOrigX = wasSwinging ? swingOrigX : pinValid ? pinX : kinX;
-          nOrigZ = wasSwinging ? swingOrigZ : pinValid ? pinZ : kinZ;
-          const odx = nOrigX - rx;
-          const odz = nOrigZ - rz;
-          const oDist = Math.hypot(odx, odz);
-          if (oDist > 0.65 && oDist > 1e-4) {
-            nOrigX = rx + (odx / oDist) * 0.65;
-            nOrigZ = rz + (odz / oDist) * 0.65;
-          }
-          const swingT = THREE.MathUtils.smoothstep(swingProg, 0, 1);
-          outX = THREE.MathUtils.lerp(nOrigX, kinX, swingT);
-          outZ = THREE.MathUtils.lerp(nOrigZ, kinZ, swingT);
-          nWasSwinging = true;
-        }
-
-        if (isL) {
-          anim.lWorldPinX = nPinX;
-          anim.lWorldPinZ = nPinZ;
-          anim.lPinValid = nPinValid;
-          anim.lSwingOriginX = nOrigX;
-          anim.lSwingOriginZ = nOrigZ;
-          anim.lWasSwinging = nWasSwinging;
-        } else {
-          anim.rWorldPinX = nPinX;
-          anim.rWorldPinZ = nPinZ;
-          anim.rPinValid = nPinValid;
-          anim.rSwingOriginX = nOrigX;
-          anim.rSwingOriginZ = nOrigZ;
-          anim.rWasSwinging = nWasSwinging;
-        }
-        outTarget.set(
-          THREE.MathUtils.lerp(footWorld.x, outX, kineticGaitWeight),
-          footWorld.y,
-          THREE.MathUtils.lerp(footWorld.z, outZ, kineticGaitWeight)
-        );
-      };
-
-      solvePinnedFootXZ(1, lKinWorldX, lKinWorldZ, _lKinetic.swingProgress, _lKinetic.liftY, _lFootWorld, _lTargetWorld);
-      solvePinnedFootXZ(-1, rKinWorldX, rKinWorldZ, _rKinetic.swingProgress, _rKinetic.liftY, _rFootWorld, _rTargetWorld);
+      solvePinnedFootXZ(anim, rx, rz, approxHipY, approxFootBaseY, comfortLeg, kineticGaitWeight, 1, lKinWorldX, lKinWorldZ, _lKinetic.swingProgress, _lKinetic.liftY, _lFootWorld, _lTargetWorld);
+      solvePinnedFootXZ(anim, rx, rz, approxHipY, approxFootBaseY, comfortLeg, kineticGaitWeight, -1, rKinWorldX, rKinWorldZ, _rKinetic.swingProgress, _rKinetic.liftY, _rFootWorld, _rTargetWorld);
     } else {
       anim.lPinValid = false;
       anim.rPinValid = false;
@@ -293,13 +527,8 @@ export function applyGroundedAndCombatFootIK(
     if (standGuardW > 0.004) {
       const rx = joints.root.position.x;
       const rz = joints.root.position.z;
-      const setStandAnchor = (sideX: number, offX: number, offZ: number, footW: THREE.Vector3, out: THREE.Vector3) => {
-        const ax = rx + _sideVec.x * (sideX + offX) + _fwdVec.x * offZ;
-        const az = rz + _sideVec.z * (sideX + offX) + _fwdVec.z * offZ;
-        out.set(THREE.MathUtils.lerp(footW.x, ax, standGuardW), footW.y, THREE.MathUtils.lerp(footW.z, az, standGuardW));
-      };
-      setStandAnchor(0.098, anim.lStandFootOffX, anim.lStandFootOffZ, _lFootWorld, _lTargetWorld);
-      setStandAnchor(-0.098, anim.rStandFootOffX, anim.rStandFootOffZ, _rFootWorld, _rTargetWorld);
+      setStandAnchor(rx, rz, standGuardW, 0.098, anim.lStandFootOffX, anim.lStandFootOffZ, _lFootWorld, _lTargetWorld);
+      setStandAnchor(rx, rz, standGuardW, -0.098, anim.rStandFootOffX, anim.rStandFootOffZ, _rFootWorld, _rTargetWorld);
     } else {
       _lTargetWorld.copy(_lFootWorld);
       _rTargetWorld.copy(_rFootWorld);
@@ -327,24 +556,8 @@ export function applyGroundedAndCombatFootIK(
   }
 
   const nudgeW = footIkMode === 'STAND' ? 0.8 : Math.max(0.45, kineticGaitWeight);
-  const sampleAndNudge = (
-    target: THREE.Vector3,
-    res: FootprintSampleResult,
-    wallNorm: THREE.Vector2
-  ) => {
-    sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
-    if (res.nudgeFwd !== 0) {
-      const applyW = res.supported === false ? 0.55 : nudgeW;
-      target.x += _fwdVec.x * res.nudgeFwd * applyW;
-      target.z += _fwdVec.z * res.nudgeFwd * applyW;
-      if (resolveFootClearance) {
-        resolveFootClearance(rxRoot, rzRoot, sampleRefY, 0.068, target, wallNorm);
-      }
-      sampleStairAwareFootprint(heightSampler, target, _fwdVec, _sideVec, sampleRefY, lowBoundY, highBoundY, res);
-    }
-  };
-  sampleAndNudge(_lTargetWorld, _footprintResultL, _footWallNormL);
-  sampleAndNudge(_rTargetWorld, _footprintResultR, _footWallNormR);
+  sampleAndNudgeFootTarget(heightSampler, resolveFootClearance, rxRoot, rzRoot, sampleRefY, lowBoundY, highBoundY, nudgeW, _lTargetWorld, _footprintResultL, _footWallNormL);
+  sampleAndNudgeFootTarget(heightSampler, resolveFootClearance, rxRoot, rzRoot, sampleRefY, lowBoundY, highBoundY, nudgeW, _rTargetWorld, _footprintResultR, _footWallNormR);
 
   if (standRootJump) {
     anim.lFootTargetX = _lTargetWorld.x;
@@ -397,80 +610,11 @@ export function applyGroundedAndCombatFootIK(
     const effHalfW = stanceHalfW + strafeMag * (kineticCrouching ? 0.055 : 0.088 + kineticRunMix * 0.042);
     const fwdBias = kineticCrouching ? 0.04 : 0.015;
 
-    const solveFootStairEnvelope = (
-      sideSign: 1 | -1,
-      swingProg: number,
-      treadSurf: number,
-      hardSurf: number,
-      footTarget: THREE.Vector3
-    ) => {
-      const isL = sideSign === 1;
-      const inSwing = isL ? anim.lInSwing : anim.rInSwing;
-      let nextInSwing = inSwing;
-      let nextSwingStart = isL ? anim.lSwingStartSurfY : anim.rSwingStartSurfY;
-      let nextStanceLock = THREE.MathUtils.clamp(isL ? anim.lStanceLockSurfY : anim.rStanceLockSurfY, lowBoundY, highBoundY);
-      const isSwinging = swingProg > 0.01;
-
-      if (isSwinging && !inSwing) {
-        nextInSwing = true;
-        nextSwingStart = THREE.MathUtils.clamp(nextStanceLock, lowBoundY, highBoundY);
-      } else if (!isSwinging && inSwing) {
-        nextInSwing = false;
-        nextStanceLock = treadSurf;
-      }
-
-      let surfY = treadSurf;
-      let extraArc = 0;
-
-      if (!isSwinging) {
-        if (Math.abs(treadSurf - nextStanceLock) <= 0.06) nextStanceLock = treadSurf;
-        surfY = Math.max(hardSurf, nextStanceLock);
-      } else {
-        const lookDist = (1 - swingProg) * 0.07 * Math.min(1.2, anim.smoothSpeed);
-        const endLocalX = sideSign * effHalfW + anim.smoothMoveLeft * latStride;
-        const endLocalZ = anim.smoothMoveFwd * sagStride + fwdBias;
-        const landX = rx + _sideVec.x * endLocalX + _fwdVec.x * endLocalZ + _travelDirWorld.x * lookDist;
-        const landZ = rz + _sideVec.z * endLocalX + _fwdVec.z * endLocalZ + _travelDirWorld.z * lookDist;
-        const rawLand = heightSampler(landX, landZ, sampleRefY, 0.045);
-        const landSurf = rawLand >= lowBoundY && rawLand <= highBoundY ? rawLand : treadSurf;
-        const rawLip = heightSampler((footTarget.x + landX) * 0.5, (footTarget.z + landZ) * 0.5, sampleRefY, 0.045);
-        const lipSurf = rawLip >= lowBoundY && rawLip <= highBoundY ? rawLip : treadSurf;
-        const targetStepY = Math.min(landSurf + 0.14, Math.max(landSurf, lipSurf));
-        const stepUpDelta = targetStepY - nextSwingStart;
-        const stepDownDelta = nextSwingStart - treadSurf;
-
-        if (stepUpDelta > 0.03) {
-          const riseT = THREE.MathUtils.smoothstep(swingProg, 0.12, 0.88);
-          const swingEnv = THREE.MathUtils.lerp(THREE.MathUtils.lerp(nextSwingStart, targetStepY, riseT), treadSurf, THREE.MathUtils.smoothstep(swingProg, 0.8, 1.0));
-          extraArc = Math.sin(THREE.MathUtils.smoothstep(swingProg, 0.08, 0.92) * Math.PI) * Math.min(0.085, stepUpDelta * 0.32);
-          surfY = THREE.MathUtils.lerp(swingEnv, Math.max(hardSurf, swingEnv), THREE.MathUtils.smoothstep(swingProg, 0.55, 0.92));
-        } else if (stepDownDelta > 0.04 && landSurf < nextSwingStart - 0.03) {
-          const swingEnv = THREE.MathUtils.lerp(nextSwingStart, treadSurf, THREE.MathUtils.smoothstep(swingProg, 0.26, 0.96));
-          extraArc = Math.sin(swingProg * Math.PI) * Math.min(0.06, stepDownDelta * 0.22);
-          surfY = Math.max(hardSurf, swingEnv);
-        } else {
-          surfY = Math.max(hardSurf, treadSurf);
-        }
-      }
-
-      if (isL) {
-        anim.lInSwing = nextInSwing;
-        anim.lSwingStartSurfY = nextSwingStart;
-        anim.lStanceLockSurfY = nextStanceLock;
-      } else {
-        anim.rInSwing = nextInSwing;
-        anim.rSwingStartSurfY = nextSwingStart;
-        anim.rStanceLockSurfY = nextStanceLock;
-      }
-      _envOut.surfY = surfY;
-      _envOut.extraArc = extraArc;
-    };
-
-    solveFootStairEnvelope(1, _lKinetic.swingProgress, lTreadSurf, lRawHardFloorY, _lTargetWorld);
+    solveFootStairEnvelope(anim, heightSampler, rx, rz, sampleRefY, lowBoundY, highBoundY, effHalfW, latStride, sagStride, fwdBias, 1, _lKinetic.swingProgress, lTreadSurf, lRawHardFloorY, _lTargetWorld);
     lDesiredSurfY = _envOut.surfY;
     lExtraSwingArc = _envOut.extraArc;
 
-    solveFootStairEnvelope(-1, _rKinetic.swingProgress, rTreadSurf, rRawHardFloorY, _rTargetWorld);
+    solveFootStairEnvelope(anim, heightSampler, rx, rz, sampleRefY, lowBoundY, highBoundY, effHalfW, latStride, sagStride, fwdBias, -1, _rKinetic.swingProgress, rTreadSurf, rRawHardFloorY, _rTargetWorld);
     rDesiredSurfY = _envOut.surfY;
     rExtraSwingArc = _envOut.extraArc;
   }
@@ -516,83 +660,8 @@ export function applyGroundedAndCombatFootIK(
       ? anim.standRFootYaw
       : THREE.MathUtils.lerp(rGaitYaw, anim.standRFootYaw, rSupportFade);
 
-  const stepSideFootY = (
-    isL: boolean,
-    footY: number,
-    hardFloorY: number,
-    pitchOut: number,
-    kineticSample: FootKineticSample,
-    desiredSurfY: number,
-    extraSwingArc: number,
-    supported: boolean
-  ): number => {
-    const prevSurfY = isL ? anim.lFootSurfaceY : anim.rFootSurfaceY;
-    const surfRate = desiredSurfY > prevSurfY + 0.015 ? (useKineticGait ? 10.5 : 9.5) : useKineticGait ? 20 : 14;
-    const nextSurfY = THREE.MathUtils.damp(prevSurfY, desiredSurfY, surfRate, dt);
-    if (isL) anim.lFootSurfaceY = nextSurfY;
-    else anim.rFootSurfaceY = nextSurfY;
-
-    const poseClearance = Math.max(0, footY - (playerWorldY + FOOT_SOLE_HEIGHT));
-    const reqClearance = getRequiredAnkleClearance(pitchOut);
-    const ankleSurfaceY = nextSurfY + reqClearance;
-    const minHardAnkleY = hardFloorY + reqClearance;
-    const isSupportPlant = isL ? lLegStrikeSupport : rLegStrikeSupport;
-    const stepLiftY = isL ? anim.lStandStepLiftY : anim.rStandStepLiftY;
-
-    let desiredTargetY = footY;
-    let desiredBlend = 0;
-    let levelW = 0;
-    if (footIkMode === 'STAND' || isSupportPlant) {
-      desiredTargetY = ankleSurfaceY + stepLiftY;
-      desiredBlend = supported ? 0.96 : 0.78;
-      levelW = supported ? 0.92 : 0.46;
-    } else if (footIkMode === 'GAIT') {
-      const stance = 1 - THREE.MathUtils.smoothstep(poseClearance, 0.01, 0.11);
-      const minNoClip = Math.max(footY, ankleSurfaceY + 0.006, minHardAnkleY + 0.006);
-      const clipFix = ankleSurfaceY + 0.012 - footY;
-      const fkY = THREE.MathUtils.lerp(minNoClip, ankleSurfaceY + poseClearance * 0.45, stance);
-      const fkBlend = Math.max(stance * 0.92, THREE.MathUtils.clamp(clipFix * 10.0, 0, 0.95));
-      const fkLevel = 0.56 * stance + (clipFix > 0 ? 0.32 : 0);
-      if (useKineticGait) {
-        const hardProtect = kineticSample.swingProgress > 0.01 ? THREE.MathUtils.smoothstep(kineticSample.swingProgress, 0.55, 0.92) : 1.0;
-        const baseKinY = ankleSurfaceY + kineticSample.liftY + extraSwingArc;
-        const kinY = THREE.MathUtils.lerp(baseKinY, Math.max(minHardAnkleY, baseKinY), hardProtect);
-        desiredTargetY = THREE.MathUtils.lerp(fkY, kinY, kineticGaitWeight);
-        desiredBlend = THREE.MathUtils.lerp(fkBlend, 0.96, kineticGaitWeight);
-        levelW = THREE.MathUtils.lerp(fkLevel, 0.92, kineticGaitWeight);
-      } else {
-        desiredTargetY = fkY;
-        desiredBlend = fkBlend;
-        levelW = fkLevel;
-      }
-    }
-
-    const prevTargetY = isL ? anim.lFootTargetY : anim.rFootTargetY;
-    const prevBlend = isL ? anim.lFootIkBlend : anim.rFootIkBlend;
-    const steppingUp = desiredSurfY > nextSurfY + 0.02 || desiredTargetY > prevTargetY + 0.06;
-    const targetRate = useKineticGait
-      ? steppingUp
-        ? 14.5
-        : 34
-      : footIkMode === 'STAND' && stepLiftY > 0.005
-      ? 26
-      : steppingUp
-      ? 12
-      : 18;
-    const nextTargetY = THREE.MathUtils.damp(prevTargetY, desiredTargetY, targetRate, dt);
-    const nextBlend = THREE.MathUtils.damp(prevBlend, desiredBlend, isSupportPlant ? 28 : 16, dt);
-    if (isL) {
-      anim.lFootTargetY = nextTargetY;
-      anim.lFootIkBlend = nextBlend;
-    } else {
-      anim.rFootTargetY = nextTargetY;
-      anim.rFootIkBlend = nextBlend;
-    }
-    return levelW;
-  };
-
-  const lLevelWeight = stepSideFootY(true, _lFootWorld.y, lRawHardFloorY, lPitchOut, _lKinetic, lDesiredSurfY, lExtraSwingArc, lSupported);
-  const rLevelWeight = stepSideFootY(false, _rFootWorld.y, rRawHardFloorY, rPitchOut, _rKinetic, rDesiredSurfY, rExtraSwingArc, rSupported);
+  const lLevelWeight = stepSideFootY(anim, dt, playerWorldY, footIkMode, useKineticGait, kineticGaitWeight, lLegStrikeSupport, true, _lFootWorld.y, lRawHardFloorY, lPitchOut, _lKinetic, lDesiredSurfY, lExtraSwingArc, lSupported);
+  const rLevelWeight = stepSideFootY(anim, dt, playerWorldY, footIkMode, useKineticGait, kineticGaitWeight, rLegStrikeSupport, false, _rFootWorld.y, rRawHardFloorY, rPitchOut, _rKinetic, rDesiredSurfY, rExtraSwingArc, rSupported);
 
   _lTargetWorld.y = anim.lFootTargetY;
   _rTargetWorld.y = anim.rFootTargetY;

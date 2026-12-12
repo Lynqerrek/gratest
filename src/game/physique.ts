@@ -45,9 +45,16 @@ export function getFitStage(muscle: number): FitStage {
   return 'Ripped';
 }
 
+let _cachedM = -1;
+let _cachedF = -1;
+let _cachedModifiers: PhysiqueModifiers | null = null;
+
 export function getPhysiqueModifiers(muscle: number, fat: number): PhysiqueModifiers {
   const m = THREE.MathUtils.clamp(muscle, 0, 100);
   const f = THREE.MathUtils.clamp(fat, 0, 100);
+  if (_cachedModifiers !== null && m === _cachedM && f === _cachedF) {
+    return _cachedModifiers;
+  }
 
   const fatStage = getFatStage(f);
   const fitStage = getFitStage(m);
@@ -102,7 +109,9 @@ export function getPhysiqueModifiers(muscle: number, fat: number): PhysiqueModif
   else if (f < 15 && m < 25) buildTitle = 'Lean Runner';
   else if (f >= 40 && f < 60 && m < 40) buildTitle = 'Stocky';
 
-  return {
+  _cachedM = m;
+  _cachedF = f;
+  _cachedModifiers = {
     fatStage,
     fitStage,
     buildTitle,
@@ -116,4 +125,5 @@ export function getPhysiqueModifiers(muscle: number, fat: number): PhysiqueModif
     debuffCanceledByFit,
     fitSpeedBoostActive,
   };
+  return _cachedModifiers;
 }

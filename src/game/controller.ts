@@ -12,14 +12,56 @@ import { AnimClipId, AnimClipSpec, getClipSpecById } from './locomotion/spec';
 import { MAX_STAMINA, MovementEngine } from './movement';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from './physics';
 import { getPhysiqueModifiers } from './physique';
-import { AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './animation';
+import { AnimPoseInput, AnimRuntimeState, createAnimRuntime, updatePlayerAnimation } from './animation';
 import { createPlayerRig, PlayerRig } from './playerModel';
 import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from './ragdoll';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import { ControllerSettings, HudTelemetry, MovementState, SurfaceType } from './types';
 import { createSanAndreasWorld, WorldEnvironment } from './world';
+import type { MovementStepContext } from './movement';
+import type { SanAndreasCameraBridgeState } from './camera/sanAndreasAdapter';
 
 const { STEP_UP_MAX_GROUNDED, STEP_UP_MAX_AIR } = PHYSICS_CONSTANTS;
+
+function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
+  return (
+    a.state === b.state &&
+    a.moveBlendRatio === b.moveBlendRatio &&
+    a.sprintMeter === b.sprintMeter &&
+    a.speed === b.speed &&
+    a.verticalSpeed === b.verticalSpeed &&
+    a.moveFwd === b.moveFwd &&
+    a.moveLeft === b.moveLeft &&
+    a.movingBackward === b.movingBackward &&
+    a.previewClipId === b.previewClipId &&
+    a.health === b.health &&
+    a.maxHealth === b.maxHealth &&
+    a.recentDamage === b.recentDamage &&
+    a.wasted === b.wasted &&
+    a.stamina === b.stamina &&
+    a.maxStamina === b.maxStamina &&
+    a.fatStage === b.fatStage &&
+    a.fitStage === b.fitStage &&
+    a.buildTitle === b.buildTitle &&
+    a.crouching === b.crouching &&
+    a.grounded === b.grounded &&
+    a.surface === b.surface &&
+    a.altitude === b.altitude &&
+    a.facingDeg === b.facingDeg &&
+    a.pointerLocked === b.pointerLocked &&
+    a.combatGuardActive === b.combatGuardActive &&
+    a.combatRangeLabel === b.combatRangeLabel &&
+    a.lastStrikeType === b.lastStrikeType &&
+    a.lastHitPart === b.lastHitPart &&
+    a.lastStrikeDamage === b.lastStrikeDamage &&
+    a.combatComboCount === b.combatComboCount &&
+    a.combatComboDamage === b.combatComboDamage &&
+    a.landRollKind === b.landRollKind &&
+    a.rollJumpPrimed === b.rollJumpPrimed &&
+    a.ragdollMode === b.ragdollMode &&
+    a.ragdollVulnerability === b.ragdollVulnerability
+  );
+}
 
 export class SanAndreasController {
   private container: HTMLElement;
@@ -74,6 +116,13 @@ export class SanAndreasController {
   private previewTime = 0;
   private previewPaused = false;
 
+  // Reusable per-frame input & telemetry objects (zero GC pressure in tick loop)
+  private movementStepInput!: MovementStepContext;
+  private animInput!: AnimPoseInput;
+  private cameraBridgeState!: SanAndreasCameraBridgeState;
+  private telemetrySnap: HudTelemetry | null = null;
+  private lastEmittedTelemetry: HudTelemetry | null = null;
+
   private cleanupFns: Array<() => void> = [];
 
   constructor(
@@ -89,11 +138,90 @@ export class SanAndreasController {
 
     this.initRendererAndScene();
     this.cameraRig = new RockstarCameraRig(this.settings.cameraDistance, this.movement.pos);
+    this.initReusableBuffers();
     this.bindEvents();
 
     this.lastTimestamp = performance.now();
     this.movement.lastInputTime = this.lastTimestamp / 1000;
     this.tick(this.lastTimestamp);
+  }
+
+  private initReusableBuffers(): void {
+    this.movementStepInput = {
+      keys: this.keys,
+      settings: this.settings,
+      camYaw: this.cameraRig.yaw,
+      camPitch: this.cameraRig.pitch,
+      camCurrentPos: this.cameraRig.currentPos,
+      camCurrentLook: this.cameraRig.currentLook,
+      lookBehind: this.lookBehind,
+      playerRig: this.playerRig,
+      playerRagdoll: this.playerRagdoll,
+      animRuntime: this.animRuntime,
+      resetAnimRuntime: this.resetAnimRuntime,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: this.addCameraImpactVel,
+      onWasted: this.handleWasted,
+      onTriggerAirKick: this.handleTriggerAirKick,
+    };
+    this.cameraBridgeState = {
+      dt: 0.016,
+      nowSec: 0,
+      movement: this.movement,
+      combat: this.combat,
+      ragdollEngine: this.ragdollEngine,
+      playerRagdoll: this.playerRagdoll,
+      animRuntime: this.animRuntime,
+      physics: this.physics,
+      settings: this.settings,
+      lookBehind: this.lookBehind,
+    };
+    this.animInput = {
+      state: this.movement.state,
+      moveBlendRatio: 0,
+      sprintMeter: 0,
+      velX: 0,
+      velZ: 0,
+      verticalSpeed: 0,
+      yawRate: 0,
+      muscle: this.settings.muscle,
+      fat: this.settings.fat,
+      dt: 0.016,
+      playerWorldY: 0,
+      physicsWorldY: 0,
+      landingImpact: 0,
+      landingImpactSide: 1,
+      landHardDuration: 0.52,
+      landRollKind: null,
+      rollJumpPrimed: false,
+      ragdollDirX: 0,
+      ragdollDirZ: 1,
+      ragdollOnGround: false,
+      ragdollAirTime: 0,
+      ragdollRecoverTime: 0,
+      ragdollRecoverDuration: 0.5,
+      ragdollImpactSpeed: 0,
+      wallSlamSide: 1,
+      ladder: null,
+      doorReach: null,
+      doorBargeProgress: 0,
+      doorBargeSide: 1,
+      doorBargeStrength: 0,
+      combatGuard: false,
+      punchProgress: 0,
+      punchType: 'JAB',
+      combatTargetWorld: null,
+      combatStrikeId: 0,
+      combatStanceSign: 1,
+      combatImpactSeq: 0,
+      combatImpactSide: 1,
+      combatImpactDirWorld: null,
+      combatImpactStrength: 0,
+      combatTargetLower: false,
+      sampleSurfaceHeight: this.sampleSurfaceAtFoot,
+      resolveFootClearance: this.physics.resolveFootClearance,
+      sampleKickObstacle: this.physics.sweepKickObstacle,
+    };
   }
 
   private detectSoftwareGl(): boolean {
@@ -248,6 +376,10 @@ export class SanAndreasController {
 
   private addCameraImpactVel = (delta: number): void => {
     this.cameraRig?.addImpactVelocity(delta);
+  };
+
+  private handleTriggerAirKick = (): void => {
+    this.combat.handleKickAttackPressed(this.createCombatContext());
   };
 
   private updateImpactFx(dt: number): void {
@@ -594,21 +726,14 @@ export class SanAndreasController {
   private updateCamera(dt: number, nowSec: number): void {
     this.combat.updateCameraRecoil(dt);
 
-    this.cameraRig.update(
-      this.camera,
-      buildSanAndreasCameraInput({
-        dt,
-        nowSec,
-        movement: this.movement,
-        combat: this.combat,
-        ragdollEngine: this.ragdollEngine,
-        playerRagdoll: this.playerRagdoll,
-        animRuntime: this.animRuntime,
-        physics: this.physics,
-        settings: this.settings,
-        lookBehind: this.lookBehind,
-      })
-    );
+    const bridge = this.cameraBridgeState;
+    bridge.dt = dt;
+    bridge.nowSec = nowSec;
+    bridge.animRuntime = this.animRuntime;
+    bridge.settings = this.settings;
+    bridge.lookBehind = this.lookBehind;
+
+    this.cameraRig.update(this.camera, buildSanAndreasCameraInput(bridge));
 
     this.sunLight.position.set(
       this.movement.pos.x + 28,
@@ -616,6 +741,18 @@ export class SanAndreasController {
       this.movement.pos.z + 18
     );
     this.sunLight.target.position.copy(this.movement.pos);
+  }
+
+  private emitTelemetryIfChanged(next: HudTelemetry): void {
+    if (!this.lastEmittedTelemetry) {
+      this.lastEmittedTelemetry = { ...next };
+      this.onTelemetry({ ...next });
+      return;
+    }
+    if (!areTelemetryEqual(next, this.lastEmittedTelemetry)) {
+      Object.assign(this.lastEmittedTelemetry, next);
+      this.onTelemetry({ ...next });
+    }
   }
 
   private afterDraw(cb: () => void): void {
@@ -698,55 +835,92 @@ export class SanAndreasController {
         const deg =
           ((THREE.MathUtils.radToDeg(this.movement.currentRotation) % 360) + 360) % 360;
         const phys = getPhysiqueModifiers(this.settings.muscle, this.settings.fat);
-        this.onTelemetry({
-          state: spec.state,
-          moveBlendRatio: spec.moveBlendRatio,
-          sprintMeter: spec.sprintMeter,
-          speed: spec.speed,
-          verticalSpeed: 0,
-          moveFwd: spec.moveFwd,
-          moveLeft: spec.moveLeft,
-          movingBackward: spec.moveFwd < -0.15,
-          previewClipId: spec.id,
-          health: this.movement.health,
-          maxHealth: this.movement.maxHealth,
-          recentDamage: 0,
-          wasted: false,
-          stamina: this.movement.stamina,
-          maxStamina: MAX_STAMINA,
-          fatStage: phys.fatStage,
-          fitStage: phys.fitStage,
-          buildTitle: phys.buildTitle,
-          crouching: spec.state === 'CROUCH_IDLE' || spec.state === 'CROUCH_WALK',
-          grounded: spec.state !== 'JUMP' && spec.state !== 'FALL',
-          surface: this.movement.currentSurface,
-          altitude: this.movement.pos.y,
-          facingDeg: Math.round(deg),
-          pointerLocked: this.pointerLocked,
-          landRollKind: spec.state === 'LAND_HARD' ? 'PARKOUR' : null,
-          rollJumpPrimed: false,
-          ragdollMode: null,
-          ragdollVulnerability: 0,
-        });
+        if (!this.telemetrySnap) {
+          this.telemetrySnap = {
+            state: spec.state,
+            moveBlendRatio: spec.moveBlendRatio,
+            sprintMeter: spec.sprintMeter,
+            speed: spec.speed,
+            verticalSpeed: 0,
+            moveFwd: spec.moveFwd,
+            moveLeft: spec.moveLeft,
+            movingBackward: spec.moveFwd < -0.15,
+            previewClipId: spec.id,
+            health: this.movement.health,
+            maxHealth: this.movement.maxHealth,
+            recentDamage: 0,
+            wasted: false,
+            stamina: this.movement.stamina,
+            maxStamina: MAX_STAMINA,
+            fatStage: phys.fatStage,
+            fitStage: phys.fitStage,
+            buildTitle: phys.buildTitle,
+            crouching: spec.state === 'CROUCH_IDLE' || spec.state === 'CROUCH_WALK',
+            grounded: spec.state !== 'JUMP' && spec.state !== 'FALL',
+            surface: this.movement.currentSurface,
+            altitude: this.movement.pos.y,
+            facingDeg: Math.round(deg),
+            pointerLocked: this.pointerLocked,
+            combatGuardActive: false,
+            combatRangeLabel: undefined,
+            lastStrikeType: null,
+            lastHitPart: null,
+            lastStrikeDamage: 0,
+            combatComboCount: 0,
+            combatComboDamage: 0,
+            landRollKind: spec.state === 'LAND_HARD' ? 'PARKOUR' : null,
+            rollJumpPrimed: false,
+            ragdollMode: null,
+            ragdollVulnerability: 0,
+          };
+        } else {
+          const t = this.telemetrySnap;
+          t.state = spec.state;
+          t.moveBlendRatio = spec.moveBlendRatio;
+          t.sprintMeter = spec.sprintMeter;
+          t.speed = spec.speed;
+          t.verticalSpeed = 0;
+          t.moveFwd = spec.moveFwd;
+          t.moveLeft = spec.moveLeft;
+          t.movingBackward = spec.moveFwd < -0.15;
+          t.previewClipId = spec.id;
+          t.health = this.movement.health;
+          t.maxHealth = this.movement.maxHealth;
+          t.recentDamage = 0;
+          t.wasted = false;
+          t.stamina = this.movement.stamina;
+          t.maxStamina = MAX_STAMINA;
+          t.fatStage = phys.fatStage;
+          t.fitStage = phys.fitStage;
+          t.buildTitle = phys.buildTitle;
+          t.crouching = spec.state === 'CROUCH_IDLE' || spec.state === 'CROUCH_WALK';
+          t.grounded = spec.state !== 'JUMP' && spec.state !== 'FALL';
+          t.surface = this.movement.currentSurface;
+          t.altitude = this.movement.pos.y;
+          t.facingDeg = Math.round(deg);
+          t.pointerLocked = this.pointerLocked;
+          t.combatGuardActive = false;
+          t.combatRangeLabel = undefined;
+          t.lastStrikeType = null;
+          t.lastHitPart = null;
+          t.lastStrikeDamage = 0;
+          t.combatComboCount = 0;
+          t.combatComboDamage = 0;
+          t.landRollKind = spec.state === 'LAND_HARD' ? 'PARKOUR' : null;
+          t.rollJumpPrimed = false;
+          t.ragdollMode = null;
+          t.ragdollVulnerability = 0;
+        }
+        this.emitTelemetryIfChanged(this.telemetrySnap);
       }
     } else {
-      this.movement.step(dt, nowSec, {
-        keys: this.keys,
-        settings: this.settings,
-        camYaw: this.cameraRig.yaw,
-        camPitch: this.cameraRig.pitch,
-        camCurrentPos: this.cameraRig.currentPos,
-        camCurrentLook: this.cameraRig.currentLook,
-        lookBehind: this.lookBehind,
-        playerRig: this.playerRig,
-        playerRagdoll: this.playerRagdoll,
-        animRuntime: this.animRuntime,
-        resetAnimRuntime: this.resetAnimRuntime,
-        onSpawnImpactFx: this.spawnFloorImpact,
-        onCameraImpactVel: this.addCameraImpactVel,
-        onWasted: this.handleWasted,
-        onTriggerAirKick: () => this.combat.handleKickAttackPressed(this.createCombatContext()),
-      });
+      const mInput = this.movementStepInput;
+      mInput.settings = this.settings;
+      mInput.camYaw = this.cameraRig.yaw;
+      mInput.camPitch = this.cameraRig.pitch;
+      mInput.lookBehind = this.lookBehind;
+      mInput.animRuntime = this.animRuntime;
+      this.movement.step(dt, nowSec, mInput);
       this.updateImpactFx(dt);
 
       const renderY = this.movement.getRenderY();
@@ -775,62 +949,57 @@ export class SanAndreasController {
         (this.playerRig.joints.contactShadow.material as THREE.MeshBasicMaterial).opacity =
           0.55 * shadowScale;
 
-        const ladderPose = this.movement.buildLadderPoseInfo();
-        const doorReachPose = this.movement.computeDoorReachPose();
+        const aInput = this.animInput;
+        aInput.state = this.movement.state;
+        aInput.moveBlendRatio = this.movement.moveBlendRatio;
+        aInput.sprintMeter = this.movement.sprintMeter;
+        aInput.velX = this.movement.vel.x;
+        aInput.velZ = this.movement.vel.z;
+        aInput.verticalSpeed = this.movement.vel.y;
+        aInput.yawRate = this.movement.lastYawRate;
+        aInput.muscle = this.settings.muscle;
+        aInput.fat = this.settings.fat;
+        aInput.dt = dt;
+        aInput.playerWorldY = renderY;
+        aInput.physicsWorldY = this.movement.pos.y;
+        aInput.landingImpact = this.movement.landingImpact;
+        aInput.landingImpactSide = this.movement.landingImpactSide;
+        aInput.landHardDuration = this.movement.landHardDuration;
+        aInput.landRollKind = this.movement.landRollKind;
+        aInput.rollJumpPrimed = this.movement.rollJumpQueued;
+        aInput.ragdollDirX = this.ragdollEngine.playerState.dirX;
+        aInput.ragdollDirZ = this.ragdollEngine.playerState.dirZ;
+        aInput.ragdollOnGround = this.ragdollEngine.playerState.onGround;
+        aInput.ragdollAirTime = this.ragdollEngine.playerState.airTime;
+        aInput.ragdollRecoverTime = this.ragdollEngine.playerState.recoverTimer;
+        aInput.ragdollRecoverDuration = this.ragdollEngine.playerState.recoverDuration;
+        aInput.ragdollImpactSpeed = this.ragdollEngine.playerState.impactSpeed;
+        aInput.wallSlamSide = this.movement.wallSlamSide;
+        aInput.ladder = this.movement.buildLadderPoseInfo();
+        aInput.doorReach = this.movement.computeDoorReachPose();
+        aInput.doorBargeProgress =
+          this.movement.doorBargeTimer > 0
+            ? THREE.MathUtils.clamp(
+                1 - this.movement.doorBargeTimer / this.movement.doorBargeDuration,
+                0,
+                1
+              )
+            : 0;
+        aInput.doorBargeSide = this.movement.doorBargeSide;
+        aInput.doorBargeStrength = this.movement.doorBargeStrength;
+        aInput.combatGuard = this.combat.attackModeActive;
+        aInput.punchProgress = this.combat.getPunchProgress();
+        aInput.punchType = this.combat.punchType;
+        aInput.combatTargetWorld = this.combat.getCombatTargetWorld();
+        aInput.combatStrikeId = this.combat.combatStrikeId;
+        aInput.combatStanceSign = this.combat.combatStanceSign;
+        aInput.combatImpactSeq = this.combat.combatImpactSeq;
+        aInput.combatImpactSide = this.combat.combatImpactSide;
+        aInput.combatImpactDirWorld = this.combat.combatImpactDirWorld;
+        aInput.combatImpactStrength = this.combat.combatImpactStrength;
+        aInput.combatTargetLower = this.combat.combatTargetLower;
 
-        updatePlayerAnimation(this.playerRig.joints, this.animRuntime, {
-          state: this.movement.state,
-          moveBlendRatio: this.movement.moveBlendRatio,
-          sprintMeter: this.movement.sprintMeter,
-          velX: this.movement.vel.x,
-          velZ: this.movement.vel.z,
-          verticalSpeed: this.movement.vel.y,
-          yawRate: this.movement.lastYawRate,
-          muscle: this.settings.muscle,
-          fat: this.settings.fat,
-          dt,
-          playerWorldY: renderY,
-          physicsWorldY: this.movement.pos.y,
-          landingImpact: this.movement.landingImpact,
-          landingImpactSide: this.movement.landingImpactSide,
-          landHardDuration: this.movement.landHardDuration,
-          landRollKind: this.movement.landRollKind,
-          rollJumpPrimed: this.movement.rollJumpQueued,
-          ragdollDirX: this.ragdollEngine.playerState.dirX,
-          ragdollDirZ: this.ragdollEngine.playerState.dirZ,
-          ragdollOnGround: this.ragdollEngine.playerState.onGround,
-          ragdollAirTime: this.ragdollEngine.playerState.airTime,
-          ragdollRecoverTime: this.ragdollEngine.playerState.recoverTimer,
-          ragdollRecoverDuration: this.ragdollEngine.playerState.recoverDuration,
-          ragdollImpactSpeed: this.ragdollEngine.playerState.impactSpeed,
-          wallSlamSide: this.movement.wallSlamSide,
-          ladder: ladderPose,
-          doorReach: doorReachPose,
-          doorBargeProgress:
-            this.movement.doorBargeTimer > 0
-              ? THREE.MathUtils.clamp(
-                  1 - this.movement.doorBargeTimer / this.movement.doorBargeDuration,
-                  0,
-                  1
-                )
-              : 0,
-          doorBargeSide: this.movement.doorBargeSide,
-          doorBargeStrength: this.movement.doorBargeStrength,
-          combatGuard: this.combat.attackModeActive,
-          punchProgress: this.combat.getPunchProgress(),
-          punchType: this.combat.punchType,
-          combatTargetWorld: this.combat.getCombatTargetWorld(),
-          combatStrikeId: this.combat.combatStrikeId,
-          combatStanceSign: this.combat.combatStanceSign,
-          combatImpactSeq: this.combat.combatImpactSeq,
-          combatImpactSide: this.combat.combatImpactSide,
-          combatImpactDirWorld: this.combat.combatImpactDirWorld,
-          combatImpactStrength: this.combat.combatImpactStrength,
-          combatTargetLower: this.combat.combatTargetLower,
-          sampleSurfaceHeight: this.sampleSurfaceAtFoot,
-          resolveFootClearance: this.physics.resolveFootClearance,
-          sampleKickObstacle: this.physics.sweepKickObstacle,
-        });
+        updatePlayerAnimation(this.playerRig.joints, this.animRuntime, aInput);
         this.physics.stepDuffelBag(
           this.playerRig,
           dt,
@@ -866,43 +1035,83 @@ export class SanAndreasController {
             : ragMode === 'LIMP'
             ? 1
             : 0;
-        this.onTelemetry({
-          state: this.movement.state,
-          moveBlendRatio: this.movement.moveBlendRatio,
-          sprintMeter: this.movement.sprintMeter,
-          speed: horizSpeed,
-          verticalSpeed: this.movement.vel.y,
-          moveFwd: this.movement.hasActiveMoveInput ? this.movement.lastMoveFwd : 0,
-          moveLeft: this.movement.hasActiveMoveInput ? this.movement.lastMoveLeft : 0,
-          movingBackward: this.movement.movingBackward,
-          previewClipId: null,
-          health: this.movement.health,
-          maxHealth: this.movement.maxHealth,
-          recentDamage: this.movement.recentDamage,
-          wasted: this.movement.wasted,
-          stamina: this.movement.stamina,
-          maxStamina: MAX_STAMINA,
-          fatStage: phys.fatStage,
-          fitStage: phys.fitStage,
-          buildTitle: phys.buildTitle,
-          crouching: this.movement.crouching,
-          grounded: this.movement.grounded,
-          surface: this.movement.currentSurface,
-          altitude: this.movement.pos.y,
-          facingDeg: Math.round(deg),
-          pointerLocked: this.pointerLocked,
-          combatGuardActive: this.combat.attackModeActive || this.combat.punchTimer > 0,
-          combatRangeLabel,
-          lastStrikeType: this.combat.lastStrikeLandedType,
-          lastHitPart: this.combat.lastStrikeLandedPart,
-          lastStrikeDamage: this.combat.lastStrikeLandedDamage,
-          combatComboCount: this.combat.combatComboCount,
-          combatComboDamage: this.combat.combatComboDamage,
-          landRollKind: this.movement.landRollKind,
-          rollJumpPrimed: this.movement.rollJumpQueued,
-          ragdollMode: ragMode,
-          ragdollVulnerability: ragVuln,
-        });
+        if (!this.telemetrySnap) {
+          this.telemetrySnap = {
+            state: this.movement.state,
+            moveBlendRatio: this.movement.moveBlendRatio,
+            sprintMeter: this.movement.sprintMeter,
+            speed: horizSpeed,
+            verticalSpeed: this.movement.vel.y,
+            moveFwd: this.movement.hasActiveMoveInput ? this.movement.lastMoveFwd : 0,
+            moveLeft: this.movement.hasActiveMoveInput ? this.movement.lastMoveLeft : 0,
+            movingBackward: this.movement.movingBackward,
+            previewClipId: null,
+            health: this.movement.health,
+            maxHealth: this.movement.maxHealth,
+            recentDamage: this.movement.recentDamage,
+            wasted: this.movement.wasted,
+            stamina: this.movement.stamina,
+            maxStamina: MAX_STAMINA,
+            fatStage: phys.fatStage,
+            fitStage: phys.fitStage,
+            buildTitle: phys.buildTitle,
+            crouching: this.movement.crouching,
+            grounded: this.movement.grounded,
+            surface: this.movement.currentSurface,
+            altitude: this.movement.pos.y,
+            facingDeg: Math.round(deg),
+            pointerLocked: this.pointerLocked,
+            combatGuardActive: this.combat.attackModeActive || this.combat.punchTimer > 0,
+            combatRangeLabel,
+            lastStrikeType: this.combat.lastStrikeLandedType,
+            lastHitPart: this.combat.lastStrikeLandedPart,
+            lastStrikeDamage: this.combat.lastStrikeLandedDamage,
+            combatComboCount: this.combat.combatComboCount,
+            combatComboDamage: this.combat.combatComboDamage,
+            landRollKind: this.movement.landRollKind,
+            rollJumpPrimed: this.movement.rollJumpQueued,
+            ragdollMode: ragMode,
+            ragdollVulnerability: ragVuln,
+          };
+        } else {
+          const t = this.telemetrySnap;
+          t.state = this.movement.state;
+          t.moveBlendRatio = this.movement.moveBlendRatio;
+          t.sprintMeter = this.movement.sprintMeter;
+          t.speed = horizSpeed;
+          t.verticalSpeed = this.movement.vel.y;
+          t.moveFwd = this.movement.hasActiveMoveInput ? this.movement.lastMoveFwd : 0;
+          t.moveLeft = this.movement.hasActiveMoveInput ? this.movement.lastMoveLeft : 0;
+          t.movingBackward = this.movement.movingBackward;
+          t.previewClipId = null;
+          t.health = this.movement.health;
+          t.maxHealth = this.movement.maxHealth;
+          t.recentDamage = this.movement.recentDamage;
+          t.wasted = this.movement.wasted;
+          t.stamina = this.movement.stamina;
+          t.maxStamina = MAX_STAMINA;
+          t.fatStage = phys.fatStage;
+          t.fitStage = phys.fitStage;
+          t.buildTitle = phys.buildTitle;
+          t.crouching = this.movement.crouching;
+          t.grounded = this.movement.grounded;
+          t.surface = this.movement.currentSurface;
+          t.altitude = this.movement.pos.y;
+          t.facingDeg = Math.round(deg);
+          t.pointerLocked = this.pointerLocked;
+          t.combatGuardActive = this.combat.attackModeActive || this.combat.punchTimer > 0;
+          t.combatRangeLabel = combatRangeLabel;
+          t.lastStrikeType = this.combat.lastStrikeLandedType;
+          t.lastHitPart = this.combat.lastStrikeLandedPart;
+          t.lastStrikeDamage = this.combat.lastStrikeLandedDamage;
+          t.combatComboCount = this.combat.combatComboCount;
+          t.combatComboDamage = this.combat.combatComboDamage;
+          t.landRollKind = this.movement.landRollKind;
+          t.rollJumpPrimed = this.movement.rollJumpQueued;
+          t.ragdollMode = ragMode;
+          t.ragdollVulnerability = ragVuln;
+        }
+        this.emitTelemetryIfChanged(this.telemetrySnap);
       }
     }
 

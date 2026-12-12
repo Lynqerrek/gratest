@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WorldBoxCollider } from '../types';
 import { AirBangHit, PHYSICS_CONSTANTS, PhysicsWorldData, WallCollisionHit } from './types';
 import { WorldQuerySolver } from './worldQueries';
 
@@ -50,6 +51,96 @@ export class CollisionResolver {
     this.airBangHit.isThinObstacle = false;
     this.airBangHit.obstacleRelTop = 1.8;
     this.airBangHit.obstacleRelBot = 0;
+  }
+
+  private recordWallAndAirBangHit(
+    box: WorldBoxCollider,
+    pos: THREE.Vector3,
+    height: number,
+    radius: number,
+    preVx: number,
+    preVz: number,
+    nx: number,
+    nz: number,
+    dot: number,
+    trackAirBang: boolean,
+    preAirVy: number,
+    climbRejectedForRagdoll: boolean
+  ): void {
+    const vLen = Math.hypot(preVx, preVz);
+    const dirDot = vLen > 1e-4 ? dot / vLen : -1;
+    const relTop = box.maxY - pos.y;
+    const relBot = box.minY - pos.y;
+    const isUpperBeam = relBot >= 0.92 && relBot <= height - 0.01 && box.maxY - box.minY <= 0.75;
+    const isThinLowHurdle =
+      relTop >= 0.36 &&
+      relTop <= 1.15 &&
+      relBot < 0.45 &&
+      Math.min(box.maxX - box.minX, box.maxZ - box.minZ) <= 0.65;
+    const isTallWall = box.maxY >= pos.y + 1.62 && box.minY <= pos.y + 1.48;
+    if (
+      -dot > this.wallCollisionHit.inwardSpeed &&
+      (isUpperBeam || isThinLowHurdle || isTallWall)
+    ) {
+      this.wallCollisionHit.hit = true;
+      this.wallCollisionHit.nx = nx;
+      this.wallCollisionHit.nz = nz;
+      this.wallCollisionHit.inwardSpeed = -dot;
+      this.wallCollisionHit.dirDot = dirDot;
+      this.wallCollisionHit.maxBoxY = box.maxY;
+      this.wallCollisionHit.minBoxY = box.minY;
+      this.wallCollisionHit.wallSlamKind = isUpperBeam
+        ? 'UPPER_BONK'
+        : isThinLowHurdle && !isTallWall
+        ? 'LOW_TRIP'
+        : 'WALL_SLAM';
+    }
+    const isLowRailOrCrate = relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
+    const minAirBangSpd = climbRejectedForRagdoll
+      ? 1.45
+      : isLowRailOrCrate
+      ? 1.55
+      : isUpperBeam
+      ? 1.65
+      : 3.1;
+    const minAirBangDot = climbRejectedForRagdoll
+      ? -0.18
+      : isLowRailOrCrate
+      ? -0.22
+      : isUpperBeam
+      ? -0.25
+      : -0.45;
+    if (
+      trackAirBang &&
+      !box.isStairStep &&
+      -dot >= minAirBangSpd &&
+      dirDot <= minAirBangDot &&
+      relTop >= 0.16 &&
+      relBot <= height - 0.01 &&
+      (!this.airBangHit.hit || -dot > this.airBangHit.inwardSpeed)
+    ) {
+      const spanAlongApproach =
+        Math.abs(nx) >= Math.abs(nz) ? box.maxX - box.minX : box.maxZ - box.minZ;
+      this.airBangHit.hit = true;
+      this.airBangHit.kind = 'wall';
+      this.airBangHit.isThinObstacle = spanAlongApproach <= 0.65;
+      this.airBangHit.obstacleRelTop = relTop;
+      this.airBangHit.obstacleRelBot = relBot;
+      this.airBangHit.nx = nx;
+      this.airBangHit.ny = 0;
+      this.airBangHit.nz = nz;
+      this.airBangHit.inwardSpeed = -dot;
+      this.airBangHit.preVx = preVx;
+      this.airBangHit.preVy = preAirVy;
+      this.airBangHit.preVz = preVz;
+      this.airBangHit.contactX = pos.x - nx * radius;
+      this.airBangHit.contactY = THREE.MathUtils.clamp(
+        pos.y + (isUpperBeam ? relBot + 0.14 : Math.min(0.95, Math.max(0.22, relTop * 0.72))),
+        box.minY + 0.05,
+        box.maxY - 0.05
+      );
+      this.airBangHit.contactZ = pos.z - nz * radius;
+    }
   }
 
   public resolveCeilingCollisions(
@@ -141,80 +232,20 @@ export class CollisionResolver {
             if (dot < 0) {
               const preVx = vel.x;
               const preVz = vel.z;
-              const vLen = Math.hypot(preVx, preVz);
-              const dirDot = vLen > 1e-4 ? dot / vLen : -1;
-              const relTop = box.maxY - pos.y;
-              const relBot = box.minY - pos.y;
-              const isUpperBeam = relBot >= 0.92 && relBot <= height - 0.01 && box.maxY - box.minY <= 0.75;
-              const isThinLowHurdle =
-                relTop >= 0.36 &&
-                relTop <= 1.15 &&
-                relBot < 0.45 &&
-                Math.min(box.maxX - box.minX, box.maxZ - box.minZ) <= 0.65;
-              const isTallWall = box.maxY >= pos.y + 1.62 && box.minY <= pos.y + 1.48;
-              if (
-                -dot > this.wallCollisionHit.inwardSpeed &&
-                (isUpperBeam || isThinLowHurdle || isTallWall)
-              ) {
-                this.wallCollisionHit.hit = true;
-                this.wallCollisionHit.nx = nx;
-                this.wallCollisionHit.nz = nz;
-                this.wallCollisionHit.inwardSpeed = -dot;
-                this.wallCollisionHit.dirDot = dirDot;
-                this.wallCollisionHit.maxBoxY = box.maxY;
-                this.wallCollisionHit.minBoxY = box.minY;
-                this.wallCollisionHit.wallSlamKind = isUpperBeam
-                  ? 'UPPER_BONK'
-                  : isThinLowHurdle && !isTallWall
-                  ? 'LOW_TRIP'
-                  : 'WALL_SLAM';
-              }
-              const isLowRailOrCrate = relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
-              const minAirBangSpd = climbRejectedForRagdoll
-                ? 1.45
-                : isLowRailOrCrate
-                ? 1.55
-                : isUpperBeam
-                ? 1.65
-                : 3.1;
-              const minAirBangDot = climbRejectedForRagdoll
-                ? -0.18
-                : isLowRailOrCrate
-                ? -0.22
-                : isUpperBeam
-                ? -0.25
-                : -0.45;
-              if (
-                trackAirBang &&
-                !box.isStairStep &&
-                -dot >= minAirBangSpd &&
-                dirDot <= minAirBangDot &&
-                relTop >= 0.16 &&
-                relBot <= height - 0.01 &&
-                (!this.airBangHit.hit || -dot > this.airBangHit.inwardSpeed)
-              ) {
-                const spanAlongApproach =
-                  Math.abs(nx) >= Math.abs(nz) ? box.maxX - box.minX : box.maxZ - box.minZ;
-                this.airBangHit.hit = true;
-                this.airBangHit.kind = 'wall';
-                this.airBangHit.isThinObstacle = spanAlongApproach <= 0.65;
-                this.airBangHit.obstacleRelTop = relTop;
-                this.airBangHit.obstacleRelBot = relBot;
-                this.airBangHit.nx = nx;
-                this.airBangHit.ny = 0;
-                this.airBangHit.nz = nz;
-                this.airBangHit.inwardSpeed = -dot;
-                this.airBangHit.preVx = preVx;
-                this.airBangHit.preVy = preAirVy;
-                this.airBangHit.preVz = preVz;
-                this.airBangHit.contactX = pos.x - nx * radius;
-                this.airBangHit.contactY = THREE.MathUtils.clamp(
-                  pos.y + (isUpperBeam ? relBot + 0.14 : Math.min(0.95, Math.max(0.22, relTop * 0.72))),
-                  box.minY + 0.05,
-                  box.maxY - 0.05
-                );
-                this.airBangHit.contactZ = pos.z - nz * radius;
-              }
+              this.recordWallAndAirBangHit(
+                box,
+                pos,
+                height,
+                radius,
+                preVx,
+                preVz,
+                nx,
+                nz,
+                dot,
+                trackAirBang,
+                preAirVy,
+                climbRejectedForRagdoll
+              );
               vel.x -= (1 + bounceFactor) * dot * nx;
               vel.z -= (1 + bounceFactor) * dot * nz;
             }
@@ -257,80 +288,20 @@ export class CollisionResolver {
             }
             const dot = preVx * nx + preVz * nz;
             if (dot < 0) {
-              const vLen = Math.hypot(preVx, preVz);
-              const dirDot = vLen > 1e-4 ? dot / vLen : -1;
-              const relTop = box.maxY - pos.y;
-              const relBot = box.minY - pos.y;
-              const isUpperBeam = relBot >= 0.92 && relBot <= height - 0.01 && box.maxY - box.minY <= 0.75;
-              const isThinLowHurdle =
-                relTop >= 0.36 &&
-                relTop <= 1.15 &&
-                relBot < 0.45 &&
-                Math.min(box.maxX - box.minX, box.maxZ - box.minZ) <= 0.65;
-              const isTallWall = box.maxY >= pos.y + 1.62 && box.minY <= pos.y + 1.48;
-              if (
-                -dot > this.wallCollisionHit.inwardSpeed &&
-                (isUpperBeam || isThinLowHurdle || isTallWall)
-              ) {
-                this.wallCollisionHit.hit = true;
-                this.wallCollisionHit.nx = nx;
-                this.wallCollisionHit.nz = nz;
-                this.wallCollisionHit.inwardSpeed = -dot;
-                this.wallCollisionHit.dirDot = dirDot;
-                this.wallCollisionHit.maxBoxY = box.maxY;
-                this.wallCollisionHit.minBoxY = box.minY;
-                this.wallCollisionHit.wallSlamKind = isUpperBeam
-                  ? 'UPPER_BONK'
-                  : isThinLowHurdle && !isTallWall
-                  ? 'LOW_TRIP'
-                  : 'WALL_SLAM';
-              }
-              const isLowRailOrCrate = relTop >= 0.16 && relTop <= 1.38 && relBot < 0.85;
-              const minAirBangSpd = climbRejectedForRagdoll
-                ? 1.45
-                : isLowRailOrCrate
-                ? 1.55
-                : isUpperBeam
-                ? 1.65
-                : 3.1;
-              const minAirBangDot = climbRejectedForRagdoll
-                ? -0.18
-                : isLowRailOrCrate
-                ? -0.22
-                : isUpperBeam
-                ? -0.25
-                : -0.45;
-              if (
-                trackAirBang &&
-                !box.isStairStep &&
-                -dot >= minAirBangSpd &&
-                dirDot <= minAirBangDot &&
-                relTop >= 0.16 &&
-                relBot <= height - 0.01 &&
-                (!this.airBangHit.hit || -dot > this.airBangHit.inwardSpeed)
-              ) {
-                const spanAlongApproach =
-                  Math.abs(nx) >= Math.abs(nz) ? box.maxX - box.minX : box.maxZ - box.minZ;
-                this.airBangHit.hit = true;
-                this.airBangHit.kind = 'wall';
-                this.airBangHit.isThinObstacle = spanAlongApproach <= 0.65;
-                this.airBangHit.obstacleRelTop = relTop;
-                this.airBangHit.obstacleRelBot = relBot;
-                this.airBangHit.nx = nx;
-                this.airBangHit.ny = 0;
-                this.airBangHit.nz = nz;
-                this.airBangHit.inwardSpeed = -dot;
-                this.airBangHit.preVx = preVx;
-                this.airBangHit.preVy = preAirVy;
-                this.airBangHit.preVz = preVz;
-                this.airBangHit.contactX = pos.x - nx * radius;
-                this.airBangHit.contactY = THREE.MathUtils.clamp(
-                  pos.y + (isUpperBeam ? relBot + 0.14 : Math.min(0.95, Math.max(0.22, relTop * 0.72))),
-                  box.minY + 0.05,
-                  box.maxY - 0.05
-                );
-                this.airBangHit.contactZ = pos.z - nz * radius;
-              }
+              this.recordWallAndAirBangHit(
+                box,
+                pos,
+                height,
+                radius,
+                preVx,
+                preVz,
+                nx,
+                nz,
+                dot,
+                trackAirBang,
+                preAirVy,
+                climbRejectedForRagdoll
+              );
             }
           }
         }

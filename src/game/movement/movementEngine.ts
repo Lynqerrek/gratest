@@ -171,6 +171,93 @@ export class MovementEngine implements MovementRuntimeState {
   public lastMoveLeft = 0;
   public movingBackward = false;
 
+  private readonly wallQueryDirTmp: {
+    inputX: number;
+    inputZ: number;
+    hasMoveInput: boolean;
+    movingBackward: boolean;
+    desiredDirX: number;
+    desiredDirZ: number;
+    normFwd: number;
+    normSide: number;
+  } = {
+    inputX: 0,
+    inputZ: 0,
+    hasMoveInput: false,
+    movingBackward: false,
+    desiredDirX: 0,
+    desiredDirZ: 0,
+    normFwd: 0,
+    normSide: 0,
+  };
+  private readonly combatModeCheckTmp: CombatModeCheckContext = {
+    grounded: true,
+    rollJumpActive: false,
+    jumpLaunchPending: false,
+    activeLadder: false,
+    climbActive: false,
+    ragdollActive: false,
+    wallSlamActive: false,
+    landHardActive: false,
+    doorBargeActive: false,
+    wasted: false,
+  };
+  private activeCombatInfiniteStamina = false;
+  private readonly combatSetRotation = (nextYaw: number): void => {
+    this.currentRotation = nextYaw;
+  };
+  private readonly combatSpendStamina = (amount: number): void => {
+    this.spendCombatStamina(amount, this.activeCombatInfiniteStamina);
+  };
+  private readonly combatClearIdleQuirk = (): void => {
+    this.idleQuirkTimer = 0;
+    this.nextQuirkAt = 10.0;
+  };
+  private combatContextTmp: CombatContext | null = null;
+  private readonly sprintStepParamsTmp = {
+    hasMoveInput: false,
+    blockedAgainstWall: false,
+    movingBackward: false,
+    staminaDrainMult: 1,
+    infiniteStamina: false,
+    timeStep: 0,
+    dt: 0,
+  };
+  private moveBlendParamsTmp: Parameters<LocomotionController['computeMoveBlendAndTargetSpeed']>[2] | null = null;
+  private rotSkidParamsTmp: Parameters<LocomotionController['updateRotationAndSkid']>[2] | null = null;
+  private readonly horizVelParamsTmp = {
+    grounded: true,
+    blockedAgainstWall: false,
+    hasMoveInput: false,
+    decelerating: false,
+    strikeCommitted: false,
+    desiredDirX: 0,
+    desiredDirZ: 0,
+    targetSpeed: 0,
+    currentHorizSpeed: 0,
+    punchLungeVelX: 0,
+    punchLungeVelZ: 0,
+  };
+  private readonly charSweepParamsTmp = {
+    wasGrounded: true,
+    crouching: false,
+    rollActive: false,
+    jumpLaunchPending: false,
+    currentRotation: 0,
+    activeLadder: false,
+    climbActive: false,
+    ragdollActive: false,
+    wallSlamActive: false,
+    doorBargeCooldown: 0,
+    sprintMeter: 0,
+    preImpactSprintMeter: 0,
+    jumpedIntoAir: false,
+    airborneTime: 0,
+    climbRejectedForRagdoll: false,
+    airKickActive: false,
+  };
+  private headStateParamsTmp: Parameters<LocomotionController['updateHeadLookAndResolveState']>[4] | null = null;
+
   constructor(physics: PhysicsEngine, ragdollEngine: RagdollEngine, combat: CombatEngine) {
     this.physics = physics;
     this.ragdollEngine = ragdollEngine;
@@ -283,56 +370,102 @@ export class MovementEngine implements MovementRuntimeState {
   }
 
   public getCombatModeCheckContext(): CombatModeCheckContext {
-    return {
-      grounded: this.grounded,
-      rollJumpActive: this.rollJumpQueued,
-      jumpLaunchPending: this.jumpLaunchPending,
-      activeLadder: Boolean(this.activeLadder),
-      climbActive: this.climbTimer > 0,
-      ragdollActive: this.ragdollEngine.playerState.active,
-      wallSlamActive: this.wallSlamTimer > 0,
-      landHardActive: this.landHardTimer > 0,
-      doorBargeActive: this.doorBargeTimer > 0,
-      wasted: this.wasted,
-    };
+    const out = this.combatModeCheckTmp;
+    out.grounded = this.grounded;
+    out.rollJumpActive = this.rollJumpQueued;
+    out.jumpLaunchPending = this.jumpLaunchPending;
+    out.activeLadder = Boolean(this.activeLadder);
+    out.climbActive = this.climbTimer > 0;
+    out.ragdollActive = this.ragdollEngine.playerState.active;
+    out.wallSlamActive = this.wallSlamTimer > 0;
+    out.landHardActive = this.landHardTimer > 0;
+    out.doorBargeActive = this.doorBargeTimer > 0;
+    out.wasted = this.wasted;
+    return out;
   }
 
   public createCombatContext(deps: CombatBridgeDeps): CombatContext {
-    return {
-      ...this.getCombatModeCheckContext(),
-      pos: this.pos,
-      currentRotation: this.currentRotation,
-      setRotation: (nextYaw: number) => {
-        this.currentRotation = nextYaw;
-      },
-      crouching: this.crouching,
-      stamina: this.stamina,
-      exhaustedTimer: this.exhaustedTimer,
-      muscle: deps.muscle,
-      infiniteStamina: deps.infiniteStamina,
-      hasActiveMoveInput: this.hasActiveMoveInput,
-      lastMoveFwd: this.lastMoveFwd,
-      lastMoveLeft: this.lastMoveLeft,
-      camYaw: deps.camYaw,
-      camPitch: deps.camPitch,
-      camCurrentPos: deps.camCurrentPos,
-      camCurrentLook: deps.camCurrentLook,
-      leftHandJoint: deps.playerRig.joints.leftHand,
-      rightHandJoint: deps.playerRig.joints.rightHand,
-      leftElbowJoint: deps.playerRig.joints.leftElbow,
-      rightElbowJoint: deps.playerRig.joints.rightElbow,
-      leftFootJoint: deps.playerRig.joints.leftFoot,
-      rightFootJoint: deps.playerRig.joints.rightFoot,
-      leftKneeJoint: deps.playerRig.joints.leftKnee,
-      rightKneeJoint: deps.playerRig.joints.rightKnee,
-      onSpendStamina: (amount: number) => this.spendCombatStamina(amount, deps.infiniteStamina),
-      onClearIdleQuirk: () => {
-        this.idleQuirkTimer = 0;
-        this.nextQuirkAt = 10.0;
-      },
-      onSpawnImpactFx: deps.onSpawnImpactFx,
-      onCameraImpactVel: deps.onCameraImpactVel,
-    };
+    this.activeCombatInfiniteStamina = deps.infiniteStamina;
+    const j = deps.playerRig.joints;
+    if (!this.combatContextTmp) {
+      this.combatContextTmp = {
+        grounded: this.grounded,
+        rollJumpActive: this.rollJumpQueued,
+        jumpLaunchPending: this.jumpLaunchPending,
+        activeLadder: Boolean(this.activeLadder),
+        climbActive: this.climbTimer > 0,
+        ragdollActive: this.ragdollEngine.playerState.active,
+        wallSlamActive: this.wallSlamTimer > 0,
+        landHardActive: this.landHardTimer > 0,
+        doorBargeActive: this.doorBargeTimer > 0,
+        wasted: this.wasted,
+        pos: this.pos,
+        currentRotation: this.currentRotation,
+        setRotation: this.combatSetRotation,
+        crouching: this.crouching,
+        stamina: this.stamina,
+        exhaustedTimer: this.exhaustedTimer,
+        muscle: deps.muscle,
+        infiniteStamina: deps.infiniteStamina,
+        hasActiveMoveInput: this.hasActiveMoveInput,
+        lastMoveFwd: this.lastMoveFwd,
+        lastMoveLeft: this.lastMoveLeft,
+        camYaw: deps.camYaw,
+        camPitch: deps.camPitch,
+        camCurrentPos: deps.camCurrentPos,
+        camCurrentLook: deps.camCurrentLook,
+        leftHandJoint: j.leftHand,
+        rightHandJoint: j.rightHand,
+        leftElbowJoint: j.leftElbow,
+        rightElbowJoint: j.rightElbow,
+        leftFootJoint: j.leftFoot,
+        rightFootJoint: j.rightFoot,
+        leftKneeJoint: j.leftKnee,
+        rightKneeJoint: j.rightKnee,
+        onSpendStamina: this.combatSpendStamina,
+        onClearIdleQuirk: this.combatClearIdleQuirk,
+        onSpawnImpactFx: deps.onSpawnImpactFx,
+        onCameraImpactVel: deps.onCameraImpactVel,
+      };
+      return this.combatContextTmp;
+    }
+
+    const c = this.combatContextTmp;
+    c.grounded = this.grounded;
+    c.rollJumpActive = this.rollJumpQueued;
+    c.jumpLaunchPending = this.jumpLaunchPending;
+    c.activeLadder = Boolean(this.activeLadder);
+    c.climbActive = this.climbTimer > 0;
+    c.ragdollActive = this.ragdollEngine.playerState.active;
+    c.wallSlamActive = this.wallSlamTimer > 0;
+    c.landHardActive = this.landHardTimer > 0;
+    c.doorBargeActive = this.doorBargeTimer > 0;
+    c.wasted = this.wasted;
+    c.pos = this.pos;
+    c.currentRotation = this.currentRotation;
+    c.crouching = this.crouching;
+    c.stamina = this.stamina;
+    c.exhaustedTimer = this.exhaustedTimer;
+    c.muscle = deps.muscle;
+    c.infiniteStamina = deps.infiniteStamina;
+    c.hasActiveMoveInput = this.hasActiveMoveInput;
+    c.lastMoveFwd = this.lastMoveFwd;
+    c.lastMoveLeft = this.lastMoveLeft;
+    c.camYaw = deps.camYaw;
+    c.camPitch = deps.camPitch;
+    c.camCurrentPos = deps.camCurrentPos;
+    c.camCurrentLook = deps.camCurrentLook;
+    c.leftHandJoint = j.leftHand;
+    c.rightHandJoint = j.rightHand;
+    c.leftElbowJoint = j.leftElbow;
+    c.rightElbowJoint = j.rightElbow;
+    c.leftFootJoint = j.leftFoot;
+    c.rightFootJoint = j.rightFoot;
+    c.leftKneeJoint = j.leftKnee;
+    c.rightKneeJoint = j.rightKnee;
+    c.onSpawnImpactFx = deps.onSpawnImpactFx;
+    c.onCameraImpactVel = deps.onCameraImpactVel;
+    return c;
   }
 
   public spendCombatStamina(amount: number, infiniteStamina: boolean): void {
@@ -621,35 +754,35 @@ export class MovementEngine implements MovementRuntimeState {
     const preLungeSpeed = preStrikeCommitted
       ? Math.hypot(this.combat.punchLungeVelX, this.combat.punchLungeVelZ)
       : 0;
-    const wallQueryDir =
-      this.landHardTimer > 0
-        ? {
-            ...dir,
-            hasMoveInput: true,
-            desiredDirX: rollDirX,
-            desiredDirZ: rollDirZ,
-          }
-        : preStrikeCommitted
-        ? {
-            ...dir,
-            hasMoveInput: preLungeSpeed > 0.05,
-            desiredDirX:
-              preLungeSpeed > 0.05
-                ? this.combat.punchLungeVelX / preLungeSpeed
-                : Math.sin(this.currentRotation),
-            desiredDirZ:
-              preLungeSpeed > 0.05
-                ? this.combat.punchLungeVelZ / preLungeSpeed
-                : Math.cos(this.currentRotation),
-          }
-        : this.landStepTimer > 0 && !dir.hasMoveInput
-        ? {
-            ...dir,
-            hasMoveInput: true,
-            desiredDirX: this.landStepDirX,
-            desiredDirZ: this.landStepDirZ,
-          }
-        : dir;
+    let wallQueryDir = dir;
+    if (this.landHardTimer > 0 || preStrikeCommitted || (this.landStepTimer > 0 && !dir.hasMoveInput)) {
+      const wq = this.wallQueryDirTmp;
+      wq.inputX = dir.inputX;
+      wq.inputZ = dir.inputZ;
+      wq.movingBackward = dir.movingBackward;
+      wq.normFwd = dir.normFwd;
+      wq.normSide = dir.normSide;
+      if (this.landHardTimer > 0) {
+        wq.hasMoveInput = true;
+        wq.desiredDirX = rollDirX;
+        wq.desiredDirZ = rollDirZ;
+      } else if (preStrikeCommitted) {
+        wq.hasMoveInput = preLungeSpeed > 0.05;
+        wq.desiredDirX =
+          preLungeSpeed > 0.05
+            ? this.combat.punchLungeVelX / preLungeSpeed
+            : Math.sin(this.currentRotation);
+        wq.desiredDirZ =
+          preLungeSpeed > 0.05
+            ? this.combat.punchLungeVelZ / preLungeSpeed
+            : Math.cos(this.currentRotation);
+      } else {
+        wq.hasMoveInput = true;
+        wq.desiredDirX = this.landStepDirX;
+        wq.desiredDirZ = this.landStepDirZ;
+      }
+      wallQueryDir = wq;
+    }
     const wall = this.locomotion.resolveWallContact(this, this.physics, wallQueryDir);
     const {
       desiredDirX,
@@ -861,15 +994,15 @@ export class MovementEngine implements MovementRuntimeState {
     const strikeCommitted =
       this.combat.punchTimer > 0 && this.combat.getPunchProgress() < 0.78;
 
-    const isSprintingActive = this.staminaSprint.stepSprintAndStamina(this, this.combat, {
-      hasMoveInput: strikeCommitted ? false : dir.hasMoveInput,
-      blockedAgainstWall,
-      movingBackward: strikeCommitted ? false : dir.movingBackward,
-      staminaDrainMult,
-      infiniteStamina: ctx.settings.infiniteStamina,
-      timeStep,
-      dt,
-    });
+    const sp = this.sprintStepParamsTmp;
+    sp.hasMoveInput = strikeCommitted ? false : dir.hasMoveInput;
+    sp.blockedAgainstWall = blockedAgainstWall;
+    sp.movingBackward = strikeCommitted ? false : dir.movingBackward;
+    sp.staminaDrainMult = staminaDrainMult;
+    sp.infiniteStamina = ctx.settings.infiniteStamina;
+    sp.timeStep = timeStep;
+    sp.dt = dt;
+    const isSprintingActive = this.staminaSprint.stepSprintAndStamina(this, this.combat, sp);
 
     this.sprintRollQueued = false;
 
@@ -992,32 +1125,67 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     // 7. Move Blend Ratio & Speed
-    const targetSpeedBase = this.locomotion.computeMoveBlendAndTargetSpeed(this, this.combat, {
-      keys: ctx.keys,
-      hasMoveInput: dir.hasMoveInput,
-      blockedAgainstWall,
-      movingBackward: dir.movingBackward,
-      isSprintingActive,
-      normFwd: dir.normFwd,
-      normSide: dir.normSide,
-      fatSpeedMult,
-      dt,
-    });
+    if (!this.moveBlendParamsTmp) {
+      this.moveBlendParamsTmp = {
+        keys: ctx.keys,
+        hasMoveInput: dir.hasMoveInput,
+        blockedAgainstWall,
+        movingBackward: dir.movingBackward,
+        isSprintingActive,
+        normFwd: dir.normFwd,
+        normSide: dir.normSide,
+        fatSpeedMult,
+        dt,
+      };
+    } else {
+      this.moveBlendParamsTmp.keys = ctx.keys;
+      this.moveBlendParamsTmp.hasMoveInput = dir.hasMoveInput;
+      this.moveBlendParamsTmp.blockedAgainstWall = blockedAgainstWall;
+      this.moveBlendParamsTmp.movingBackward = dir.movingBackward;
+      this.moveBlendParamsTmp.isSprintingActive = isSprintingActive;
+      this.moveBlendParamsTmp.normFwd = dir.normFwd;
+      this.moveBlendParamsTmp.normSide = dir.normSide;
+      this.moveBlendParamsTmp.fatSpeedMult = fatSpeedMult;
+      this.moveBlendParamsTmp.dt = dt;
+    }
+    const targetSpeedBase = this.locomotion.computeMoveBlendAndTargetSpeed(
+      this,
+      this.combat,
+      this.moveBlendParamsTmp
+    );
 
     // 8. Camera-Aligned Movement Rotation + Idle Freelook
     const currentHorizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    const targetSpeed = this.locomotion.updateRotationAndSkid(this, this.combat, {
-      hasMoveInput: dir.hasMoveInput,
-      blockedAgainstWall,
-      movingBackward: dir.movingBackward,
-      desiredDirX,
-      desiredDirZ,
-      currentHorizSpeed,
-      targetSpeed: targetSpeedBase,
-      camYaw: ctx.camYaw,
-      dt,
-      animRuntime: ctx.animRuntime,
-    });
+    if (!this.rotSkidParamsTmp) {
+      this.rotSkidParamsTmp = {
+        hasMoveInput: dir.hasMoveInput,
+        blockedAgainstWall,
+        movingBackward: dir.movingBackward,
+        desiredDirX,
+        desiredDirZ,
+        currentHorizSpeed,
+        targetSpeed: targetSpeedBase,
+        camYaw: ctx.camYaw,
+        dt,
+        animRuntime: ctx.animRuntime,
+      };
+    } else {
+      this.rotSkidParamsTmp.hasMoveInput = dir.hasMoveInput;
+      this.rotSkidParamsTmp.blockedAgainstWall = blockedAgainstWall;
+      this.rotSkidParamsTmp.movingBackward = dir.movingBackward;
+      this.rotSkidParamsTmp.desiredDirX = desiredDirX;
+      this.rotSkidParamsTmp.desiredDirZ = desiredDirZ;
+      this.rotSkidParamsTmp.currentHorizSpeed = currentHorizSpeed;
+      this.rotSkidParamsTmp.targetSpeed = targetSpeedBase;
+      this.rotSkidParamsTmp.camYaw = ctx.camYaw;
+      this.rotSkidParamsTmp.dt = dt;
+      this.rotSkidParamsTmp.animRuntime = ctx.animRuntime;
+    }
+    const targetSpeed = this.locomotion.updateRotationAndSkid(
+      this,
+      this.combat,
+      this.rotSkidParamsTmp
+    );
 
     // 9. Horizontal Velocity Integration
     const rollActive = this.landHardTimer > 0;
@@ -1046,49 +1214,40 @@ export class MovementEngine implements MovementRuntimeState {
     const integDirX = landStepPassive ? this.landStepDirX : moveDirX;
     const integDirZ = landStepPassive ? this.landStepDirZ : moveDirZ;
 
-    this.physics.integrateHorizontalVelocity(
-      this.vel,
-      {
-        grounded: this.grounded,
-        blockedAgainstWall,
-        hasMoveInput: strikeCommitted ? false : dir.hasMoveInput || rollActive || landStepActive,
-        decelerating: landStepPassive,
-        strikeCommitted,
-        desiredDirX: integDirX,
-        desiredDirZ: integDirZ,
-        targetSpeed,
-        currentHorizSpeed,
-        punchLungeVelX: this.combat.punchLungeVelX,
-        punchLungeVelZ: this.combat.punchLungeVelZ,
-      },
-      dt
-    );
+    const hv = this.horizVelParamsTmp;
+    hv.grounded = this.grounded;
+    hv.blockedAgainstWall = blockedAgainstWall;
+    hv.hasMoveInput = strikeCommitted ? false : dir.hasMoveInput || rollActive || landStepActive;
+    hv.decelerating = landStepPassive;
+    hv.strikeCommitted = strikeCommitted;
+    hv.desiredDirX = integDirX;
+    hv.desiredDirZ = integDirZ;
+    hv.targetSpeed = targetSpeed;
+    hv.currentHorizSpeed = currentHorizSpeed;
+    hv.punchLungeVelX = this.combat.punchLungeVelX;
+    hv.punchLungeVelZ = this.combat.punchLungeVelZ;
+    this.physics.integrateHorizontalVelocity(this.vel, hv, dt);
 
     // 10. Gravity, Sub-stepped Vertical Floor Sweep (before horizontal resolve!), Step-Down & Heavy Floor Impact
     const wasGrounded = this.grounded;
-    const sweep = this.physics.stepCharacterBody(
-      this.pos,
-      this.vel,
-      {
-        wasGrounded,
-        crouching: this.crouching,
-        rollActive,
-        jumpLaunchPending: this.jumpLaunchPending,
-        currentRotation: this.currentRotation,
-        activeLadder: Boolean(this.activeLadder),
-        climbActive: this.climbTimer > 0,
-        ragdollActive: this.ragdollEngine.playerState.active,
-        wallSlamActive: this.wallSlamTimer > 0,
-        doorBargeCooldown: this.doorBargeCooldown,
-        sprintMeter: this.sprintMeter,
-        preImpactSprintMeter,
-        jumpedIntoAir: this.jumpedIntoAir,
-        airborneTime: this.airborneTime,
-        climbRejectedForRagdoll,
-        airKickActive,
-      },
-      dt
-    );
+    const cs = this.charSweepParamsTmp;
+    cs.wasGrounded = wasGrounded;
+    cs.crouching = this.crouching;
+    cs.rollActive = rollActive;
+    cs.jumpLaunchPending = this.jumpLaunchPending;
+    cs.currentRotation = this.currentRotation;
+    cs.activeLadder = Boolean(this.activeLadder);
+    cs.climbActive = this.climbTimer > 0;
+    cs.ragdollActive = this.ragdollEngine.playerState.active;
+    cs.wallSlamActive = this.wallSlamTimer > 0;
+    cs.doorBargeCooldown = this.doorBargeCooldown;
+    cs.sprintMeter = this.sprintMeter;
+    cs.preImpactSprintMeter = preImpactSprintMeter;
+    cs.jumpedIntoAir = this.jumpedIntoAir;
+    cs.airborneTime = this.airborneTime;
+    cs.climbRejectedForRagdoll = climbRejectedForRagdoll;
+    cs.airKickActive = airKickActive;
+    const sweep = this.physics.stepCharacterBody(this.pos, this.vel, cs, dt);
 
     if (sweep.doorBargeEvent) {
       this.doorInteraction.applyDoorBargeEvent(this, sweep.doorBargeEvent, ctx);
@@ -1167,12 +1326,8 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     // 12 & 13. Head Look IK + Movement State Resolution
-    this.locomotion.updateHeadLookAndResolveState(
-      this,
-      this.physics,
-      this.ragdollEngine,
-      this.combat,
-      {
+    if (!this.headStateParamsTmp) {
+      this.headStateParamsTmp = {
         preStepX: sweep.preStepX,
         preStepZ: sweep.preStepZ,
         hasMoveInput: dir.hasMoveInput,
@@ -1183,7 +1338,25 @@ export class MovementEngine implements MovementRuntimeState {
         dt,
         nowSec,
         ctx,
-      }
+      };
+    } else {
+      this.headStateParamsTmp.preStepX = sweep.preStepX;
+      this.headStateParamsTmp.preStepZ = sweep.preStepZ;
+      this.headStateParamsTmp.hasMoveInput = dir.hasMoveInput;
+      this.headStateParamsTmp.blockedAgainstWall = blockedAgainstWall;
+      this.headStateParamsTmp.wallContact = wallContact;
+      this.headStateParamsTmp.movingBackward = dir.movingBackward;
+      this.headStateParamsTmp.isSprintingActive = isSprintingActive;
+      this.headStateParamsTmp.dt = dt;
+      this.headStateParamsTmp.nowSec = nowSec;
+      this.headStateParamsTmp.ctx = ctx;
+    }
+    this.locomotion.updateHeadLookAndResolveState(
+      this,
+      this.physics,
+      this.ragdollEngine,
+      this.combat,
+      this.headStateParamsTmp
     );
   }
 }

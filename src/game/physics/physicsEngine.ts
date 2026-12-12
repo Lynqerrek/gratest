@@ -58,9 +58,10 @@ export class PhysicsEngine {
     x: number,
     z: number,
     currentY: number,
-    stepAllowance: number
+    stepAllowance: number,
+    out?: { y: number; surface: SurfaceType }
   ): { y: number; surface: SurfaceType } {
-    return this.queries.getFloorHeightUnder(this.world, x, z, currentY, stepAllowance);
+    return this.queries.getFloorHeightUnder(this.world, x, z, currentY, stepAllowance, out);
   }
 
   public sampleSurfaceAtFoot = (

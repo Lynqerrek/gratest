@@ -107,6 +107,9 @@ export class DuffelBagPhysics {
   private readonly tmpLocalNorm = new THREE.Vector3();
   private readonly sphereWorld = new THREE.Vector3();
   private readonly sphereLocal = new THREE.Vector3();
+  private angAccPitchTmp = 0;
+  private angAccYawTmp = 0;
+  private angAccRollTmp = 0;
 
   constructor(queries: WorldQuerySolver) {
     this.queries = queries;
@@ -260,9 +263,9 @@ export class DuffelBagPhysics {
       this.loadZ = THREE.MathUtils.clamp(this.loadZ + this.loadVelZ * subDt, -0.045, 0.045);
 
       // Accumulate local angular accelerations (principal inertias: roll-over-barrel < end-over-end)
-      let angAccPitch = 0;
-      let angAccYaw = 0;
-      let angAccRoll = 0;
+      this.angAccPitchTmp = 0;
+      this.angAccYawTmp = 0;
+      this.angAccRollTmp = 0;
 
       // Torque from off-center shifting internal weight (r_load x (g - a_chest))
       this.tmpVec.set(
@@ -270,59 +273,17 @@ export class DuffelBagPhysics {
         this.tmpLocalGrav.y - this.tmpLocalAcc.y * 0.75,
         this.tmpLocalGrav.z - this.tmpLocalAcc.z * 0.75
       );
-      angAccRoll += this.loadX * this.tmpVec.y * 2.2;
-      angAccYaw += (-this.loadX * this.tmpVec.z + this.loadZ * this.tmpVec.x) * 2.8;
-      angAccPitch += -this.loadZ * this.tmpVec.y * 2.4;
+      this.angAccRollTmp += this.loadX * this.tmpVec.y * 2.2;
+      this.angAccYawTmp += (-this.loadX * this.tmpVec.z + this.loadZ * this.tmpVec.x) * 2.8;
+      this.angAccPitchTmp += -this.loadZ * this.tmpVec.y * 2.4;
 
       // 3. Asymmetric Dual-D-Ring Slack-Strap Forces + Real r x F Torques
       this.angVelLocal.set(this.pitchVel, this.yawVel, this.rollVel);
       this.angVelWorld.copy(this.angVelLocal).applyQuaternion(this.bagWorldQ);
 
-      const applyStrapTether = (
-        ringX: number,
-        anchorPosW: THREE.Vector3,
-        slackLen: number,
-        stiffness: number,
-        damping: number
-      ) => {
-        this.ringOffsetLocal.set(ringX, RING_LOCAL_Y, RING_LOCAL_Z);
-        this.ringOffsetWorld.copy(this.ringOffsetLocal).applyQuaternion(this.bagWorldQ);
-        this.ringWorld.copy(this.worldPos).add(this.ringOffsetWorld);
-
-        this.strapDirWorld.copy(anchorPosW).sub(this.ringWorld);
-        const dist = this.strapDirWorld.length();
-        if (dist <= slackLen || dist < 1e-5) {
-          return; // Strap is slack — free ballistic arc!
-        }
-
-        this.strapDirWorld.divideScalar(dist);
-        const stretch = dist - slackLen;
-
-        // World velocity of this specific D-ring = bagVel + w x r
-        this.ringVelWorld.crossVectors(this.angVelWorld, this.ringOffsetWorld).add(this.worldVel);
-        this.tmpVec.copy(this.anchorVel).sub(this.ringVelWorld);
-        const relAlongStrap = this.tmpVec.dot(this.strapDirWorld);
-
-        // Tension-only webbing force (cannot push)
-        const forceMag = Math.max(0, stiffness * stretch + damping * relAlongStrap);
-        this.strapForceWorld.copy(this.strapDirWorld).multiplyScalar(forceMag);
-
-        // Linear acceleration = F / m
-        this.worldVel.addScaledVector(this.strapForceWorld, subDt / BAG_MASS);
-
-        // Rotational torque = r x F (converted to bag local inertia frame)
-        this.strapTorqueWorld.crossVectors(this.ringOffsetWorld, this.strapForceWorld);
-        this.strapTorqueLocal.copy(this.strapTorqueWorld).applyQuaternion(this.bagInvQ);
-
-        // Approximate principal moments of inertia of packed cylindrical duffel (keep Z-roll stable & horizontal)
-        angAccPitch += this.strapTorqueLocal.x / 0.068;
-        angAccYaw += this.strapTorqueLocal.y / 0.145;
-        angAccRoll += this.strapTorqueLocal.z / 0.42;
-      };
-
       const strapScale = isRagdoll ? 0.72 : 1.0;
-      applyStrapTether(PLUS_RING_LOCAL_X, this.plusAnchorWorld, this.plusStrapSlackLen, 520 * strapScale, 32 * strapScale);
-      applyStrapTether(MINUS_RING_LOCAL_X, this.minusAnchorWorld, this.minusStrapSlackLen, 450 * strapScale, 28 * strapScale);
+      this.applyStrapTether(PLUS_RING_LOCAL_X, this.plusAnchorWorld, this.plusStrapSlackLen, 520 * strapScale, 32 * strapScale, subDt);
+      this.applyStrapTether(MINUS_RING_LOCAL_X, this.minusAnchorWorld, this.minusStrapSlackLen, 450 * strapScale, 28 * strapScale, subDt);
 
       // Shoulder-sling yoke tension (supports static bag weight cleanly at rest without sideways torque)
       this.strapDirWorld.copy(this.yokeWorld).sub(this.worldPos);
@@ -355,13 +316,13 @@ export class DuffelBagPhysics {
       const twistRestRoll = THREE.MathUtils.clamp(-yawRate * 0.014, -0.12, 0.12);
       const twistRestYaw = THREE.MathUtils.clamp(yawRate * 0.036, -0.36, 0.36);
 
-      angAccPitch += 18 * (restPitch - this.pitch) - 3.6 * this.pitchVel;
-      angAccRoll += 52 * (twistRestRoll - this.roll) - 6.2 * this.rollVel;
-      angAccYaw += 16 * (twistRestYaw - this.yaw) - 3.4 * this.yawVel;
+      this.angAccPitchTmp += 18 * (restPitch - this.pitch) - 3.6 * this.pitchVel;
+      this.angAccRollTmp += 52 * (twistRestRoll - this.roll) - 6.2 * this.rollVel;
+      this.angAccYawTmp += 16 * (twistRestYaw - this.yaw) - 3.4 * this.yawVel;
 
-      this.pitchVel = THREE.MathUtils.clamp(this.pitchVel + angAccPitch * subDt, -14, 14);
-      this.rollVel = THREE.MathUtils.clamp(this.rollVel + angAccRoll * subDt, -8, 8);
-      this.yawVel = THREE.MathUtils.clamp(this.yawVel + angAccYaw * subDt, -14, 14);
+      this.pitchVel = THREE.MathUtils.clamp(this.pitchVel + this.angAccPitchTmp * subDt, -14, 14);
+      this.rollVel = THREE.MathUtils.clamp(this.rollVel + this.angAccRollTmp * subDt, -8, 8);
+      this.yawVel = THREE.MathUtils.clamp(this.yawVel + this.angAccYawTmp * subDt, -14, 14);
 
       this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * subDt, -MAX_PITCH, MAX_PITCH);
       this.roll = THREE.MathUtils.clamp(this.roll + this.rollVel * subDt, MIN_ROLL, MAX_ROLL);
@@ -471,13 +432,9 @@ export class DuffelBagPhysics {
     this.bagWorldQ.copy(this.chestWorldQ).multiply(this.bagLocalQ);
 
     // Ensure torso/pelvis self-collision spheres sit just inside the resting bag surface so idle never overlaps
-    const maxBodyRadiusFor = (centerW: THREE.Vector3, nominalRadius: number) => {
-      const restDist = centerW.distanceTo(this.anchorWorld);
-      return Math.min(nominalRadius, Math.max(0.06, restDist - SPHERE_RADII[0] - 0.008));
-    };
-    const torsoBackRadius = maxBodyRadiusFor(this.torsoBackPos, 0.118);
-    const lowerBackRadius = maxBodyRadiusFor(this.lowerBackPos, 0.114);
-    const pelvisRadius = maxBodyRadiusFor(this.pelvisWorldPos, 0.116);
+    const torsoBackRadius = this.maxBodyRadiusFor(this.torsoBackPos, 0.118);
+    const lowerBackRadius = this.maxBodyRadiusFor(this.lowerBackPos, 0.114);
+    const pelvisRadius = this.maxBodyRadiusFor(this.pelvisWorldPos, 0.116);
 
     for (let s = 0; s < SPHERE_OFFSETS_X.length; s++) {
       const offX = SPHERE_OFFSETS_X[s];
@@ -720,41 +677,91 @@ export class DuffelBagPhysics {
       }
 
       // 6. Self-collision against torso, lower back, glutes & pumping thighs (creates authentic hip/leg bumps!)
-      const pushOutBodySphere = (bodyCenter: THREE.Vector3, bodyRadius: number, bounce = 0.24) => {
-        const dx = this.sphereWorld.x - bodyCenter.x;
-        const dy = this.sphereWorld.y - bodyCenter.y;
-        const dz = this.sphereWorld.z - bodyCenter.z;
-        const minDist = radius + bodyRadius;
-        const dSq = dx * dx + dy * dy + dz * dz;
-        if (dSq < minDist * minDist && dSq > 1e-8) {
-          const d = Math.sqrt(dSq);
-          const pen = minDist - d;
-          this.applyContactResponse(
-            dx / d,
-            dy / d,
-            dz / d,
-            pen,
-            offX,
-            subDt,
-            this.anchorVel.x,
-            this.anchorVel.y,
-            this.anchorVel.z,
-            bounce,
-            0.22
-          );
-          this.sphereWorld.copy(this.worldPos).add(this.sphereLocal);
-        }
-      };
-
-      pushOutBodySphere(this.torsoBackPos, torsoBackRadius, 0.22);
-      pushOutBodySphere(this.lowerBackPos, lowerBackRadius, 0.26);
-      pushOutBodySphere(this.pelvisWorldPos, pelvisRadius, 0.28);
+      this.pushOutBodySphere(this.torsoBackPos, torsoBackRadius, radius, offX, subDt, 0.22);
+      this.pushOutBodySphere(this.lowerBackPos, lowerBackRadius, radius, offX, subDt, 0.26);
+      this.pushOutBodySphere(this.pelvisWorldPos, pelvisRadius, radius, offX, subDt, 0.28);
 
       // Upper & mid thighs (striding/kicking/vaulting legs slap/deflect the hanging bag asymmetrically!)
       this.thighSamplePos.lerpVectors(this.lHipWorldPos, this.lKneeWorldPos, 0.34);
-      pushOutBodySphere(this.thighSamplePos, 0.088, 0.34);
+      this.pushOutBodySphere(this.thighSamplePos, 0.088, radius, offX, subDt, 0.34);
       this.thighSamplePos.lerpVectors(this.rHipWorldPos, this.rKneeWorldPos, 0.34);
-      pushOutBodySphere(this.thighSamplePos, 0.088, 0.34);
+      this.pushOutBodySphere(this.thighSamplePos, 0.088, radius, offX, subDt, 0.34);
+    }
+  }
+
+  private applyStrapTether(
+    ringX: number,
+    anchorPosW: THREE.Vector3,
+    slackLen: number,
+    stiffness: number,
+    damping: number,
+    subDt: number
+  ): void {
+    this.ringOffsetLocal.set(ringX, RING_LOCAL_Y, RING_LOCAL_Z);
+    this.ringOffsetWorld.copy(this.ringOffsetLocal).applyQuaternion(this.bagWorldQ);
+    this.ringWorld.copy(this.worldPos).add(this.ringOffsetWorld);
+
+    this.strapDirWorld.copy(anchorPosW).sub(this.ringWorld);
+    const dist = this.strapDirWorld.length();
+    if (dist <= slackLen || dist < 1e-5) {
+      return;
+    }
+
+    this.strapDirWorld.divideScalar(dist);
+    const stretch = dist - slackLen;
+
+    this.ringVelWorld.crossVectors(this.angVelWorld, this.ringOffsetWorld).add(this.worldVel);
+    this.tmpVec.copy(this.anchorVel).sub(this.ringVelWorld);
+    const relAlongStrap = this.tmpVec.dot(this.strapDirWorld);
+
+    const forceMag = Math.max(0, stiffness * stretch + damping * relAlongStrap);
+    this.strapForceWorld.copy(this.strapDirWorld).multiplyScalar(forceMag);
+
+    this.worldVel.addScaledVector(this.strapForceWorld, subDt / BAG_MASS);
+
+    this.strapTorqueWorld.crossVectors(this.ringOffsetWorld, this.strapForceWorld);
+    this.strapTorqueLocal.copy(this.strapTorqueWorld).applyQuaternion(this.bagInvQ);
+
+    this.angAccPitchTmp += this.strapTorqueLocal.x / 0.068;
+    this.angAccYawTmp += this.strapTorqueLocal.y / 0.145;
+    this.angAccRollTmp += this.strapTorqueLocal.z / 0.42;
+  }
+
+  private maxBodyRadiusFor(centerW: THREE.Vector3, nominalRadius: number): number {
+    const restDist = centerW.distanceTo(this.anchorWorld);
+    return Math.min(nominalRadius, Math.max(0.06, restDist - SPHERE_RADII[0] - 0.008));
+  }
+
+  private pushOutBodySphere(
+    bodyCenter: THREE.Vector3,
+    bodyRadius: number,
+    radius: number,
+    offX: number,
+    subDt: number,
+    bounce = 0.24
+  ): void {
+    const dx = this.sphereWorld.x - bodyCenter.x;
+    const dy = this.sphereWorld.y - bodyCenter.y;
+    const dz = this.sphereWorld.z - bodyCenter.z;
+    const minDist = radius + bodyRadius;
+    const dSq = dx * dx + dy * dy + dz * dz;
+    if (dSq < minDist * minDist && dSq > 1e-8) {
+      const d = Math.sqrt(dSq);
+      const pen = minDist - d;
+      this.applyContactResponse(
+        dx / d,
+        dy / d,
+        dz / d,
+        pen,
+        offX,
+        subDt,
+        this.anchorVel.x,
+        this.anchorVel.y,
+        this.anchorVel.z,
+        bounce,
+        0.22
+      );
+      this.sphereWorld.copy(this.worldPos).add(this.sphereLocal);
     }
   }
 }

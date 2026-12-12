@@ -39,6 +39,38 @@ import {
   TARGET,
 } from './types';
 
+function isActionState(s: MovementState): boolean {
+  return (
+    s === 'CROUCH_IDLE' ||
+    s === 'CROUCH_WALK' ||
+    s === 'LADDER_CLIMB' ||
+    s === 'RAGDOLL_FALL' ||
+    s === 'JUMP' ||
+    s === 'FALL' ||
+    s === 'EXHAUSTED' ||
+    s === 'EXHAUSTED_WALK'
+  );
+}
+
+function wrapPi(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function dampRot(
+  e: THREE.Euler,
+  x: number,
+  y: number,
+  z: number,
+  lambda: number,
+  dt: number
+): void {
+  e.set(
+    THREE.MathUtils.damp(e.x, x, lambda, dt),
+    THREE.MathUtils.damp(e.y, y, lambda, dt),
+    THREE.MathUtils.damp(e.z, z, lambda, dt)
+  );
+}
+
 export function updatePlayerAnimation(
   joints: PlayerJoints,
   anim: AnimRuntimeState,
@@ -55,17 +87,7 @@ export function updatePlayerAnimation(
 
   if (state !== anim.lastState) {
     const prev = anim.lastState;
-    const isAction = (s: MovementState) =>
-      s === 'CROUCH_IDLE' ||
-      s === 'CROUCH_WALK' ||
-      s === 'LADDER_CLIMB' ||
-      s === 'RAGDOLL_FALL' ||
-      s === 'JUMP' ||
-      s === 'FALL' ||
-      s === 'EXHAUSTED' ||
-      s === 'EXHAUSTED_WALK';
     if (prev === 'LAND_HARD' && state !== 'LAND_HARD') {
-      const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
       joints.rollPivot.rotation.x = wrapPi(joints.rollPivot.rotation.x);
       joints.rollPivot.rotation.y = wrapPi(joints.rollPivot.rotation.y);
       joints.rollPivot.rotation.z = wrapPi(joints.rollPivot.rotation.z);
@@ -99,7 +121,7 @@ export function updatePlayerAnimation(
       transDur = 0.14;
     } else if ((prev === 'WALK' && state === 'RUN') || (prev === 'RUN' && state === 'WALK')) {
       transDur = 0.22;
-    } else if (isAction(state) || isAction(prev)) {
+    } else if (isActionState(state) || isActionState(prev)) {
       transDur = 0.26;
     }
     anim.transitionDuration = transDur;
@@ -169,9 +191,7 @@ export function updatePlayerAnimation(
     effLambda = THREE.MathUtils.lerp(Math.min(ctx.blendLambda, minCrossLambda), ctx.blendLambda, ease);
   }
 
-  const d = (cur: number, tgt: number) => THREE.MathUtils.damp(cur, tgt, effLambda, dt);
-
-  anim.basePelvisY = d(anim.basePelvisY, TARGET.pelvisY);
+  anim.basePelvisY = THREE.MathUtils.damp(anim.basePelvisY, TARGET.pelvisY, effLambda, dt);
   if (ctx.footIkMode === 'NONE') {
     anim.pelvisIkDrop = THREE.MathUtils.damp(anim.pelvisIkDrop, 0, 10, dt);
     anim.lFootIkBlend = THREE.MathUtils.damp(anim.lFootIkBlend, 0, 10, dt);
@@ -185,61 +205,60 @@ export function updatePlayerAnimation(
     anim.rWasSwinging = false;
   }
 
-  joints.pelvis.position.x = d(joints.pelvis.position.x, TARGET.pelvisX);
+  joints.pelvis.position.x = THREE.MathUtils.damp(joints.pelvis.position.x, TARGET.pelvisX, effLambda, dt);
   joints.pelvis.position.y = anim.basePelvisY + anim.pelvisIkDrop;
   joints.pelvis.position.z = 0;
   joints.rollPivot.position.x = 0;
   joints.rollPivot.position.y = ctx.useDirectRagdollHeight
     ? TARGET.rollPivotY
-    : d(joints.rollPivot.position.y, TARGET.rollPivotY);
+    : THREE.MathUtils.damp(joints.rollPivot.position.y, TARGET.rollPivotY, effLambda, dt);
   joints.rollPivot.position.z = 0;
 
   if (ctx.useDirectRagdollOrientation) {
     joints.rollPivot.rotation.set(TARGET.rollPivotX, TARGET.rollPivotYRot, TARGET.rollPivotZ);
   } else {
-    joints.rollPivot.rotation.x = d(joints.rollPivot.rotation.x, TARGET.rollPivotX);
-    joints.rollPivot.rotation.y = d(joints.rollPivot.rotation.y, TARGET.rollPivotYRot);
-    joints.rollPivot.rotation.z = d(joints.rollPivot.rotation.z, TARGET.rollPivotZ);
+    joints.rollPivot.rotation.x = THREE.MathUtils.damp(joints.rollPivot.rotation.x, TARGET.rollPivotX, effLambda, dt);
+    joints.rollPivot.rotation.y = THREE.MathUtils.damp(joints.rollPivot.rotation.y, TARGET.rollPivotYRot, effLambda, dt);
+    joints.rollPivot.rotation.z = THREE.MathUtils.damp(joints.rollPivot.rotation.z, TARGET.rollPivotZ, effLambda, dt);
   }
 
-  joints.pelvis.rotation.y = d(joints.pelvis.rotation.y, TARGET.pelvisYaw);
-  joints.pelvis.rotation.x = d(joints.pelvis.rotation.x, TARGET.pelvisPitch);
-  joints.pelvis.rotation.z = d(joints.pelvis.rotation.z, TARGET.pelvisRoll);
+  joints.pelvis.rotation.y = THREE.MathUtils.damp(joints.pelvis.rotation.y, TARGET.pelvisYaw, effLambda, dt);
+  joints.pelvis.rotation.x = THREE.MathUtils.damp(joints.pelvis.rotation.x, TARGET.pelvisPitch, effLambda, dt);
+  joints.pelvis.rotation.z = THREE.MathUtils.damp(joints.pelvis.rotation.z, TARGET.pelvisRoll, effLambda, dt);
 
-  joints.spine.rotation.x = d(joints.spine.rotation.x, TARGET.spinePitch);
-  joints.spine.rotation.y = d(joints.spine.rotation.y, TARGET.spineYaw);
-  joints.spine.rotation.z = d(joints.spine.rotation.z, 0);
-  joints.chest.rotation.x = d(joints.chest.rotation.x, TARGET.chestPitch);
-  joints.chest.rotation.y = d(joints.chest.rotation.y, TARGET.chestYaw);
-  joints.chest.rotation.z = d(joints.chest.rotation.z, TARGET.chestRoll);
+  joints.spine.rotation.x = THREE.MathUtils.damp(joints.spine.rotation.x, TARGET.spinePitch, effLambda, dt);
+  joints.spine.rotation.y = THREE.MathUtils.damp(joints.spine.rotation.y, TARGET.spineYaw, effLambda, dt);
+  joints.spine.rotation.z = THREE.MathUtils.damp(joints.spine.rotation.z, 0, effLambda, dt);
+  joints.chest.rotation.x = THREE.MathUtils.damp(joints.chest.rotation.x, TARGET.chestPitch, effLambda, dt);
+  joints.chest.rotation.y = THREE.MathUtils.damp(joints.chest.rotation.y, TARGET.chestYaw, effLambda, dt);
+  joints.chest.rotation.z = THREE.MathUtils.damp(joints.chest.rotation.z, TARGET.chestRoll, effLambda, dt);
 
-  joints.neck.rotation.x = d(joints.neck.rotation.x, 0);
-  joints.neck.rotation.y = d(joints.neck.rotation.y, 0);
-  joints.neck.rotation.z = d(joints.neck.rotation.z, 0);
+  joints.neck.rotation.x = THREE.MathUtils.damp(joints.neck.rotation.x, 0, effLambda, dt);
+  joints.neck.rotation.y = THREE.MathUtils.damp(joints.neck.rotation.y, 0, effLambda, dt);
+  joints.neck.rotation.z = THREE.MathUtils.damp(joints.neck.rotation.z, 0, effLambda, dt);
 
-  joints.head.rotation.x = d(joints.head.rotation.x, TARGET.headPitch);
-  joints.head.rotation.y = d(joints.head.rotation.y, TARGET.headYaw);
-  joints.head.rotation.z = d(joints.head.rotation.z, 0);
+  joints.head.rotation.x = THREE.MathUtils.damp(joints.head.rotation.x, TARGET.headPitch, effLambda, dt);
+  joints.head.rotation.y = THREE.MathUtils.damp(joints.head.rotation.y, TARGET.headYaw, effLambda, dt);
+  joints.head.rotation.z = THREE.MathUtils.damp(joints.head.rotation.z, 0, effLambda, dt);
 
-  const dampRot = (e: THREE.Euler, x: number, y = 0, z = 0) => e.set(d(e.x, x), d(e.y, y), d(e.z, z));
-  dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ);
-  dampRot(joints.leftElbow.rotation, TARGET.lElbowX);
-  dampRot(joints.leftHand.rotation, TARGET.lHandX);
+  dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ, effLambda, dt);
+  dampRot(joints.leftElbow.rotation, TARGET.lElbowX, 0, 0, effLambda, dt);
+  dampRot(joints.leftHand.rotation, TARGET.lHandX, 0, 0, effLambda, dt);
 
-  dampRot(joints.rightShoulder.rotation, TARGET.rShoulderX, 0, TARGET.rShoulderZ);
-  dampRot(joints.rightElbow.rotation, TARGET.rElbowX);
-  dampRot(joints.rightHand.rotation, TARGET.rHandX);
+  dampRot(joints.rightShoulder.rotation, TARGET.rShoulderX, 0, TARGET.rShoulderZ, effLambda, dt);
+  dampRot(joints.rightElbow.rotation, TARGET.rElbowX, 0, 0, effLambda, dt);
+  dampRot(joints.rightHand.rotation, TARGET.rHandX, 0, 0, effLambda, dt);
 
-  anim.fkLHipX = d(anim.fkLHipX, TARGET.lHipX);
-  anim.fkLHipY = d(anim.fkLHipY, TARGET.lHipY);
-  anim.fkLHipZ = d(anim.fkLHipZ, TARGET.lHipZ);
-  anim.fkLKneeX = d(anim.fkLKneeX, TARGET.lKneeX);
-  anim.fkLFootX = d(anim.fkLFootX, TARGET.lFootX);
-  anim.fkRHipX = d(anim.fkRHipX, TARGET.rHipX);
-  anim.fkRHipY = d(anim.fkRHipY, TARGET.rHipY);
-  anim.fkRHipZ = d(anim.fkRHipZ, TARGET.rHipZ);
-  anim.fkRKneeX = d(anim.fkRKneeX, TARGET.rKneeX);
-  anim.fkRFootX = d(anim.fkRFootX, TARGET.rFootX);
+  anim.fkLHipX = THREE.MathUtils.damp(anim.fkLHipX, TARGET.lHipX, effLambda, dt);
+  anim.fkLHipY = THREE.MathUtils.damp(anim.fkLHipY, TARGET.lHipY, effLambda, dt);
+  anim.fkLHipZ = THREE.MathUtils.damp(anim.fkLHipZ, TARGET.lHipZ, effLambda, dt);
+  anim.fkLKneeX = THREE.MathUtils.damp(anim.fkLKneeX, TARGET.lKneeX, effLambda, dt);
+  anim.fkLFootX = THREE.MathUtils.damp(anim.fkLFootX, TARGET.lFootX, effLambda, dt);
+  anim.fkRHipX = THREE.MathUtils.damp(anim.fkRHipX, TARGET.rHipX, effLambda, dt);
+  anim.fkRHipY = THREE.MathUtils.damp(anim.fkRHipY, TARGET.rHipY, effLambda, dt);
+  anim.fkRHipZ = THREE.MathUtils.damp(anim.fkRHipZ, TARGET.rHipZ, effLambda, dt);
+  anim.fkRKneeX = THREE.MathUtils.damp(anim.fkRKneeX, TARGET.rKneeX, effLambda, dt);
+  anim.fkRFootX = THREE.MathUtils.damp(anim.fkRFootX, TARGET.rFootX, effLambda, dt);
 
   joints.leftHip.rotation.set(anim.fkLHipX, anim.fkLHipY, anim.fkLHipZ);
   joints.leftKnee.rotation.set(anim.fkLKneeX, 0, 0);

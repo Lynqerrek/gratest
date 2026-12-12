@@ -149,13 +149,13 @@ export function evaluateClimbStatePose(
   }
 
   if (mir < 0) {
-    [TARGET.lHipX, TARGET.rHipX] = [TARGET.rHipX, TARGET.lHipX];
-    [TARGET.lHipY, TARGET.rHipY] = [-TARGET.rHipY, -TARGET.lHipY];
-    [TARGET.lHipZ, TARGET.rHipZ] = [-TARGET.rHipZ, -TARGET.lHipZ];
-    [TARGET.lKneeX, TARGET.rKneeX] = [TARGET.rKneeX, TARGET.lKneeX];
-    [TARGET.lFootX, TARGET.rFootX] = [TARGET.rFootX, TARGET.lFootX];
-    [TARGET.lShoulderX, TARGET.rShoulderX] = [TARGET.rShoulderX, TARGET.lShoulderX];
-    [TARGET.lElbowX, TARGET.rElbowX] = [TARGET.rElbowX, TARGET.lElbowX];
+    let tmp = TARGET.lHipX; TARGET.lHipX = TARGET.rHipX; TARGET.rHipX = tmp;
+    tmp = TARGET.lHipY; TARGET.lHipY = -TARGET.rHipY; TARGET.rHipY = -tmp;
+    tmp = TARGET.lHipZ; TARGET.lHipZ = -TARGET.rHipZ; TARGET.rHipZ = -tmp;
+    tmp = TARGET.lKneeX; TARGET.lKneeX = TARGET.rKneeX; TARGET.rKneeX = tmp;
+    tmp = TARGET.lFootX; TARGET.lFootX = TARGET.rFootX; TARGET.rFootX = tmp;
+    tmp = TARGET.lShoulderX; TARGET.lShoulderX = TARGET.rShoulderX; TARGET.rShoulderX = tmp;
+    tmp = TARGET.lElbowX; TARGET.lElbowX = TARGET.rElbowX; TARGET.rElbowX = tmp;
   }
 
   ctx.blendLambda = 22;
@@ -248,10 +248,10 @@ export function evaluateVaultStatePose(
       TARGET.pelvisYaw = -TARGET.pelvisYaw;
       TARGET.pelvisRoll = -TARGET.pelvisRoll;
       TARGET.chestYaw = -TARGET.chestYaw;
-      [TARGET.lHipX, TARGET.rHipX] = [TARGET.rHipX, TARGET.lHipX];
-      [TARGET.lKneeX, TARGET.rKneeX] = [TARGET.rKneeX, TARGET.lKneeX];
-      [TARGET.lHipZ, TARGET.rHipZ] = [-TARGET.rHipZ, -TARGET.lHipZ];
-      [TARGET.lShoulderX, TARGET.rShoulderX] = [TARGET.rShoulderX, TARGET.lShoulderX];
+      let tmp = TARGET.lHipX; TARGET.lHipX = TARGET.rHipX; TARGET.rHipX = tmp;
+      tmp = TARGET.lKneeX; TARGET.lKneeX = TARGET.rKneeX; TARGET.rKneeX = tmp;
+      tmp = TARGET.lHipZ; TARGET.lHipZ = -TARGET.rHipZ; TARGET.rHipZ = -tmp;
+      tmp = TARGET.lShoulderX; TARGET.lShoulderX = TARGET.rShoulderX; TARGET.rShoulderX = tmp;
     }
     ctx.blendLambda = 28;
     return;
@@ -405,13 +405,13 @@ export function evaluateVaultStatePose(
     TARGET.chestYaw = -TARGET.chestYaw;
     TARGET.chestRoll = -TARGET.chestRoll;
     TARGET.headYaw = -TARGET.headYaw;
-    [TARGET.lHipX, TARGET.rHipX] = [TARGET.rHipX, TARGET.lHipX];
-    [TARGET.lKneeX, TARGET.rKneeX] = [TARGET.rKneeX, TARGET.lKneeX];
-    [TARGET.lFootX, TARGET.rFootX] = [TARGET.rFootX, TARGET.lFootX];
-    [TARGET.lHipZ, TARGET.rHipZ] = [-TARGET.rHipZ, -TARGET.lHipZ];
-    [TARGET.lShoulderX, TARGET.rShoulderX] = [TARGET.rShoulderX, TARGET.lShoulderX];
-    [TARGET.lShoulderZ, TARGET.rShoulderZ] = [-TARGET.rShoulderZ, -TARGET.lShoulderZ];
-    [TARGET.lElbowX, TARGET.rElbowX] = [TARGET.rElbowX, TARGET.lElbowX];
+    let tmp = TARGET.lHipX; TARGET.lHipX = TARGET.rHipX; TARGET.rHipX = tmp;
+    tmp = TARGET.lKneeX; TARGET.lKneeX = TARGET.rKneeX; TARGET.rKneeX = tmp;
+    tmp = TARGET.lFootX; TARGET.lFootX = TARGET.rFootX; TARGET.rFootX = tmp;
+    tmp = TARGET.lHipZ; TARGET.lHipZ = -TARGET.rHipZ; TARGET.rHipZ = -tmp;
+    tmp = TARGET.lShoulderX; TARGET.lShoulderX = TARGET.rShoulderX; TARGET.rShoulderX = tmp;
+    tmp = TARGET.lShoulderZ; TARGET.lShoulderZ = -TARGET.rShoulderZ; TARGET.rShoulderZ = -tmp;
+    tmp = TARGET.lElbowX; TARGET.lElbowX = TARGET.rElbowX; TARGET.rElbowX = tmp;
   }
 
   ctx.blendLambda = isFast ? 34 : 28;

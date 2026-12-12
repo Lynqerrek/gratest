@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -92,7 +92,86 @@ function getDirectionSuffix(moveFwd: number, moveLeft: number): string {
   return f || s;
 }
 
-export const HudOverlay: React.FC<HudOverlayProps> = ({
+const KeymapPanel = React.memo<{
+  sprintKeyLabel: string;
+  jumpKeyLabel: string;
+  onClose: () => void;
+}>(({ sprintKeyLabel, jumpKeyLabel, onClose }) => (
+  <div className="pointer-events-auto mb-2.5 w-full max-w-[820px] rounded-md border border-white/12 bg-[#14171c]/95 px-4 py-3 text-xs text-stone-200 shadow-xl">
+    <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
+      <span className="font-display text-sm font-medium tracking-wide text-stone-100">
+        San Andreas Controls & Mechanics
+      </span>
+      <button
+        type="button"
+        onClick={onClose}
+        className="rounded px-2 py-0.5 text-stone-400 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#4ea84f]"
+      >
+        Close
+      </button>
+    </div>
+    <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">W / A / D</span>
+        <span className="text-stone-400"> · Walk / Jog / Strafe</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">S / Down</span>
+        <span className="text-stone-400"> · Walk Back (No Back-Run)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Hold {sprintKeyLabel}</span>
+        <span className="text-stone-400"> · Sprint (Fwd / Strafe)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Tap {sprintKeyLabel}</span>
+        <span className="text-stone-400"> · Hyper-Sprint (10.0)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">{jumpKeyLabel}</span>
+        <span className="text-stone-400"> · Jump / Climb / Vault</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">C + WASD</span>
+        <span className="text-stone-400"> · Crouch & 8-Way Sneak</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Alt / Caps</span>
+        <span className="text-stone-400"> · Walk (Foot Kinetics)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Mouse / Scroll</span>
+        <span className="text-stone-400"> · Orbit & Zoom</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Space / Air Auto</span>
+        <span className="text-stone-400"> · Grab Ladder (W/S Climb · C Drop)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Hold RMB + LMB</span>
+        <span className="text-stone-400"> · Guard, Punches &amp; Combos</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">F (or RMB + F)</span>
+        <span className="text-stone-400"> · Kicks, Low Sweep &amp; Knee</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">RMB + {jumpKeyLabel} + WASD</span>
+        <span className="text-stone-400"> · 8-Way Combat Roll (2.5m)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">Air C / Crouch+Move+{jumpKeyLabel}</span>
+        <span className="text-stone-400"> · Parkour Roll-Jump (Sprint+C Roll)</span>
+      </div>
+      <div>
+        <span className="font-mono-tabular text-[#7ce07d]">G</span>
+        <span className="text-stone-400"> · Ragdoll / Stand Up</span>
+      </div>
+    </div>
+  </div>
+));
+
+export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
   telemetry,
   settings,
   contextLost,
@@ -101,6 +180,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showKeymap, setShowKeymap] = useState(false);
+
+  const handleCloseKeymap = useCallback(() => setShowKeymap(false), []);
+  const handleToggleKeymap = useCallback(() => setShowKeymap((prev) => !prev), []);
+  const handleToggleDock = useCallback(() => setDockCollapsed((prev) => !prev), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -115,6 +198,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   const sprintKeyLabel = settings.controlScheme === 'modern' ? 'Shift' : 'Space';
   const jumpKeyLabel = settings.controlScheme === 'modern' ? 'Space' : 'Shift';
+  const phys = useMemo(
+    () => getPhysiqueModifiers(settings.muscle, settings.fat),
+    [settings.muscle, settings.fat]
+  );
 
   const staminaRatio = Math.max(
     0,
@@ -409,83 +496,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Collapsible Bottom Control Dock */}
       <div className="pointer-events-none flex flex-col items-center">
         {showKeymap && !dockCollapsed && (
-          <div className="pointer-events-auto mb-2.5 w-full max-w-[820px] rounded-md border border-white/12 bg-[#14171c]/95 px-4 py-3 text-xs text-stone-200 shadow-xl">
-            <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
-              <span className="font-display text-sm font-medium tracking-wide text-stone-100">
-                San Andreas Controls & Mechanics
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowKeymap(false)}
-                className="rounded px-2 py-0.5 text-stone-400 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#4ea84f]"
-              >
-                Close
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">W / A / D</span>
-                <span className="text-stone-400"> · Walk / Jog / Strafe</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">S / Down</span>
-                <span className="text-stone-400"> · Walk Back (No Back-Run)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Hold {sprintKeyLabel}</span>
-                <span className="text-stone-400"> · Sprint (Fwd / Strafe)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Tap {sprintKeyLabel}</span>
-                <span className="text-stone-400"> · Hyper-Sprint (10.0)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">{jumpKeyLabel}</span>
-                <span className="text-stone-400"> · Jump / Climb / Vault</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">C + WASD</span>
-                <span className="text-stone-400"> · Crouch & 8-Way Sneak</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Alt / Caps</span>
-                <span className="text-stone-400"> · Walk (Foot Kinetics)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Mouse / Scroll</span>
-                <span className="text-stone-400"> · Orbit & Zoom</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Space / Air Auto</span>
-                <span className="text-stone-400"> · Grab Ladder (W/S Climb · C Drop)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Hold RMB + LMB</span>
-                <span className="text-stone-400"> · Guard, Punches &amp; Combos</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">F (or RMB + F)</span>
-                <span className="text-stone-400"> · Kicks, Low Sweep &amp; Knee</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">RMB + {jumpKeyLabel} + WASD</span>
-                <span className="text-stone-400"> · 8-Way Combat Roll (2.5m)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">Air C / Crouch+Move+{jumpKeyLabel}</span>
-                <span className="text-stone-400"> · Parkour Roll-Jump (Sprint+C Roll)</span>
-              </div>
-              <div>
-                <span className="font-mono-tabular text-[#7ce07d]">G</span>
-                <span className="text-stone-400"> · Ragdoll / Stand Up</span>
-              </div>
-            </div>
-          </div>
+          <KeymapPanel
+            sprintKeyLabel={sprintKeyLabel}
+            jumpKeyLabel={jumpKeyLabel}
+            onClose={handleCloseKeymap}
+          />
         )}
 
         <button
           type="button"
-          onClick={() => setDockCollapsed((prev) => !prev)}
+          onClick={handleToggleDock}
           className="pointer-events-auto flex items-center gap-1.5 rounded-t-md border border-b-0 border-white/15 bg-[#14171c]/95 px-3 py-1 text-xs font-medium text-stone-300 hover:text-white focus-visible:outline-2 focus-visible:outline-[#4ea84f] whitespace-nowrap shrink-0"
         >
           {dockCollapsed ? (
@@ -510,64 +530,59 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             {/* Body Stats & San Andreas Physique Stages */}
-            {(() => {
-              const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
-              return (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
-                    <span>Fit</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={settings.muscle}
-                      onChange={(e) => onUpdateSettings({ muscle: Number(e.target.value) })}
-                      className="sa-slider w-20"
-                    />
-                    <span className="font-mono-tabular w-6 text-right text-stone-400">
-                      {settings.muscle}
-                    </span>
-                    <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#9df29e]">
-                      {phys.fitStage}
-                    </span>
-                  </label>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
+                <span>Fit</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={settings.muscle}
+                  onChange={(e) => onUpdateSettings({ muscle: Number(e.target.value) })}
+                  className="sa-slider w-20"
+                />
+                <span className="font-mono-tabular w-6 text-right text-stone-400">
+                  {settings.muscle}
+                </span>
+                <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#9df29e]">
+                  {phys.fitStage}
+                </span>
+              </label>
 
-                  <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
-                    <span>Fat</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={settings.fat}
-                      onChange={(e) => onUpdateSettings({ fat: Number(e.target.value) })}
-                      className="sa-slider w-20"
-                    />
-                    <span className="font-mono-tabular w-6 text-right text-stone-400">
-                      {settings.fat}
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                        phys.debuffActive
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-white/8 text-stone-200'
-                      }`}
-                    >
-                      {phys.fatStage}
-                    </span>
-                  </label>
+              <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
+                <span>Fat</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={settings.fat}
+                  onChange={(e) => onUpdateSettings({ fat: Number(e.target.value) })}
+                  className="sa-slider w-20"
+                />
+                <span className="font-mono-tabular w-6 text-right text-stone-400">
+                  {settings.fat}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    phys.debuffActive
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-white/8 text-stone-200'
+                  }`}
+                >
+                  {phys.fatStage}
+                </span>
+              </label>
 
-                  {(phys.fitSpeedBoostActive || phys.debuffActive || phys.debuffCanceledByFit) && (
-                    <span className="text-[10px] font-medium text-stone-400 whitespace-nowrap">
-                      {phys.debuffActive
-                        ? `Heavy Climb/Speed (${Math.round(phys.moveSpeedMult * 100)}%)`
-                        : phys.debuffCanceledByFit
-                        ? 'Fit Cancels Weight Debuff'
-                        : `Agile Boost (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
-                    </span>
-                  )}
-                </div>
-              );
-            })()}
+              {(phys.fitSpeedBoostActive || phys.debuffActive || phys.debuffCanceledByFit) && (
+                <span className="text-[10px] font-medium text-stone-400 whitespace-nowrap">
+                  {phys.debuffActive
+                    ? `Heavy Climb/Speed (${Math.round(phys.moveSpeedMult * 100)}%)`
+                    : phys.debuffCanceledByFit
+                    ? 'Fit Cancels Weight Debuff'
+                    : `Agile Boost (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
+                </span>
+              )}
+            </div>
 
             {/* Control Scheme & Utility Actions */}
             <div className="flex flex-wrap items-center gap-2">
@@ -618,7 +633,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
               <button
                 type="button"
-                onClick={() => setShowKeymap((prev) => !prev)}
+                onClick={handleToggleKeymap}
                 className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f] ${
                   showKeymap
                     ? 'border-[#4ea84f]/70 bg-[#4ea84f]/20 text-[#9df29e]'
@@ -644,4 +659,4 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       </div>
     </div>
   );
-};
+});

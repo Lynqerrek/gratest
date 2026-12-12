@@ -505,13 +505,6 @@ function updateClosedStrapGeometry(
   }
 
   const arr = posAttr.array as Float32Array;
-  const corners: [number, number][] = [
-    [halfWidth, halfThickness],
-    [-halfWidth, halfThickness],
-    [-halfWidth, -halfThickness],
-    [halfWidth, -halfThickness],
-  ];
-
   let ptr = 0;
   for (let i = 0; i < segments; i++) {
     curve.getPointAt(i / segments, _strapCenter);
@@ -521,11 +514,31 @@ function updateClosedStrapGeometry(
     _strapOut.normalize().addScaledVector(_strapTang, -_strapOut.dot(_strapTang)).normalize();
     _strapBinorm.crossVectors(_strapTang, _strapOut).normalize();
 
-    for (const [w, t] of corners) {
-      arr[ptr++] = _strapCenter.x + _strapBinorm.x * w + _strapOut.x * t;
-      arr[ptr++] = _strapCenter.y + _strapBinorm.y * w + _strapOut.y * t;
-      arr[ptr++] = _strapCenter.z + _strapBinorm.z * w + _strapOut.z * t;
-    }
+    const bx = _strapBinorm.x * halfWidth;
+    const by = _strapBinorm.y * halfWidth;
+    const bz = _strapBinorm.z * halfWidth;
+    const ox = _strapOut.x * halfThickness;
+    const oy = _strapOut.y * halfThickness;
+    const oz = _strapOut.z * halfThickness;
+    const cx = _strapCenter.x;
+    const cy = _strapCenter.y;
+    const cz = _strapCenter.z;
+
+    arr[ptr++] = cx + bx + ox;
+    arr[ptr++] = cy + by + oy;
+    arr[ptr++] = cz + bz + oz;
+
+    arr[ptr++] = cx - bx + ox;
+    arr[ptr++] = cy - by + oy;
+    arr[ptr++] = cz - bz + oz;
+
+    arr[ptr++] = cx - bx - ox;
+    arr[ptr++] = cy - by - oy;
+    arr[ptr++] = cz - bz - oz;
+
+    arr[ptr++] = cx + bx - ox;
+    arr[ptr++] = cy + by - oy;
+    arr[ptr++] = cz + bz - oz;
   }
 
   posAttr.needsUpdate = true;

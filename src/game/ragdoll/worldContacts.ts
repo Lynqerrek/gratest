@@ -96,6 +96,8 @@ function evalDoorProbe(door: SwingingDoor, px: number, pz: number, minDist: numb
   return true;
 }
 
+const _standClearanceOut: [number, number] = [0, 0];
+
 export function resolveHorizontalStandClearance(
   ctx: RagdollInternalContext,
   x: number,
@@ -148,7 +150,9 @@ export function resolveHorizontalStandClearance(
     }
   }
 
-  return [THREE.MathUtils.clamp(rx, -44, 44), THREE.MathUtils.clamp(rz, -44, 44)];
+  _standClearanceOut[0] = THREE.MathUtils.clamp(rx, -44, 44);
+  _standClearanceOut[1] = THREE.MathUtils.clamp(rz, -44, 44);
+  return _standClearanceOut;
 }
 
 export function sampleLocalCeilingHeight(
@@ -183,6 +187,8 @@ export interface CylinderObstaclePush {
   pushZ: number;
   speed: number;
 }
+
+const _cylPushOut: CylinderObstaclePush = { pushX: 0, pushZ: 0, speed: 0 };
 
 export function resolveCylinderObstacle(
   ctx: RagdollInternalContext,
@@ -228,7 +234,11 @@ export function resolveCylinderObstacle(
       hadHit = true;
     }
   }
-  return hadHit ? { pushX, pushZ, speed: maxInto } : null;
+  if (!hadHit) return null;
+  _cylPushOut.pushX = pushX;
+  _cylPushOut.pushZ = pushZ;
+  _cylPushOut.speed = maxInto;
+  return _cylPushOut;
 }
 
 function recordRagdollImpact(
@@ -305,6 +315,18 @@ export interface PlayerPushAirBangContact {
   contactZ: number;
 }
 
+const _playerPushAirBangOut: PlayerPushAirBangContact = {
+  nx: 0,
+  nz: 0,
+  relInto: 0,
+  preVx: 0,
+  preVy: 0,
+  preVz: 0,
+  contactX: 0,
+  contactY: 0,
+  contactZ: 0,
+};
+
 function isArmSegmentIndex(segIdx: number): boolean {
   return (
     segIdx === SEG.L_UPPER_ARM ||
@@ -315,6 +337,15 @@ function isArmSegmentIndex(segIdx: number): boolean {
     segIdx === SEG.R_HAND
   );
 }
+
+const STAND_OVER_CORE_INDICES = [
+  SEG.PELVIS,
+  SEG.SPINE,
+  SEG.CHEST,
+  SEG.HEAD,
+  SEG.L_THIGH,
+  SEG.R_THIGH,
+] as const;
 
 export function resolveStandingPlayerPush(
   ctx: RagdollInternalContext,
@@ -336,9 +367,8 @@ export function resolveStandingPlayerPush(
 
   // 1. Check if player is standing ON or directly OVER the NPC (adds weight & probably ragdolls rising GET_UP)
   let standingOver = false;
-  const coreIndices = [SEG.PELVIS, SEG.SPINE, SEG.CHEST, SEG.HEAD, SEG.L_THIGH, SEG.R_THIGH];
-  for (let k = 0; k < coreIndices.length; k++) {
-    const b = ctx.bodies[coreIndices[k]];
+  for (let k = 0; k < STAND_OVER_CORE_INDICES.length; k++) {
+    const b = ctx.bodies[STAND_OVER_CORE_INDICES[k]];
     const dx = pos.x - b.pos.x;
     const dz = pos.z - b.pos.z;
     const overRadius = playerRadius + b.radius + (airborne ? 0.12 : 0.03);
@@ -369,21 +399,20 @@ export function resolveStandingPlayerPush(
       }
     }
     if (airborne && (effVy < -0.35 || (Math.hypot(vel.x, vel.z) >= 3.0 && effVy < 1.8))) {
-      return {
-        nx: -Math.sin(ctx.currentYaw),
-        nz: -Math.cos(ctx.currentYaw),
-        relInto: Math.max(2.8, Math.hypot(vel.x, vel.z) + Math.max(0, -effVy) * 0.65),
-        preVx: vel.x,
-        preVy: effVy,
-        preVz: vel.z,
-        contactX: pel.pos.x,
-        contactY: pel.pos.y + 0.12,
-        contactZ: pel.pos.z,
-      };
+      _playerPushAirBangOut.nx = -Math.sin(ctx.currentYaw);
+      _playerPushAirBangOut.nz = -Math.cos(ctx.currentYaw);
+      _playerPushAirBangOut.relInto = Math.max(2.8, Math.hypot(vel.x, vel.z) + Math.max(0, -effVy) * 0.65);
+      _playerPushAirBangOut.preVx = vel.x;
+      _playerPushAirBangOut.preVy = effVy;
+      _playerPushAirBangOut.preVz = vel.z;
+      _playerPushAirBangOut.contactX = pel.pos.x;
+      _playerPushAirBangOut.contactY = pel.pos.y + 0.12;
+      _playerPushAirBangOut.contactZ = pel.pos.z;
+      return _playerPushAirBangOut;
     }
     // Push down overlapped core segments into the ground under player's weight
-    for (let k = 0; k < coreIndices.length; k++) {
-      const b = ctx.bodies[coreIndices[k]];
+    for (let k = 0; k < STAND_OVER_CORE_INDICES.length; k++) {
+      const b = ctx.bodies[STAND_OVER_CORE_INDICES[k]];
       const dx = b.pos.x - pos.x;
       const dz = b.pos.z - pos.z;
       const r = playerRadius + b.radius + 0.14;
@@ -477,17 +506,16 @@ export function resolveStandingPlayerPush(
             );
           }
           if (!airBangContact || relInto > airBangContact.relInto) {
-            airBangContact = {
-              nx: -nx,
-              nz: -nz,
-              relInto,
-              preVx,
-              preVy,
-              preVz,
-              contactX: b.pos.x - nx * b.radius,
-              contactY: b.pos.y,
-              contactZ: b.pos.z - nz * b.radius,
-            };
+            _playerPushAirBangOut.nx = -nx;
+            _playerPushAirBangOut.nz = -nz;
+            _playerPushAirBangOut.relInto = relInto;
+            _playerPushAirBangOut.preVx = preVx;
+            _playerPushAirBangOut.preVy = preVy;
+            _playerPushAirBangOut.preVz = preVz;
+            _playerPushAirBangOut.contactX = b.pos.x - nx * b.radius;
+            _playerPushAirBangOut.contactY = b.pos.y;
+            _playerPushAirBangOut.contactZ = b.pos.z - nz * b.radius;
+            airBangContact = _playerPushAirBangOut;
           }
         } else if (preMode === 'GET_UP' && relInto > 2.9 && ctx.getUpBumpCooldown <= 0) {
           ctx.getUpBumpCooldown = 0.25;
@@ -779,6 +807,8 @@ export function resolveSweeperGeometryContacts(ctx: RagdollInternalContext): voi
   }
 }
 
+const _sweeperLaunchTmp = { x: 0, y: 0, z: 0 };
+
 export function applySweeperImpulses(ctx: RagdollInternalContext): void {
   if (ctx.sweepers.length === 0) return;
   for (let sIdx = 0; sIdx < ctx.sweepers.length; sIdx++) {
@@ -861,6 +891,9 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
         const minFootY = Math.min(ctx.bodies[SEG.L_FOOT].pos.y, ctx.bodies[SEG.R_FOOT].pos.y) - 0.08;
         const hitH = THREE.MathUtils.clamp(armY - minFootY, 0.12, 1.75);
         const launchHoriz = THREE.MathUtils.clamp(maxTipSpd * 0.88, 2.2, 5.2);
+        _sweeperLaunchTmp.x = nx * launchHoriz;
+        _sweeperLaunchTmp.y = THREE.MathUtils.clamp(maxTipSpd * 0.28, 0.85, 2.1);
+        _sweeperLaunchTmp.z = nz * launchHoriz;
         applyLimpEntryImpulses(
           ctx,
           ctx._comVel.x,
@@ -874,11 +907,7 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
           false,
           'SWEEPER_HIT',
           hitH,
-          {
-            x: nx * launchHoriz,
-            y: THREE.MathUtils.clamp(maxTipSpd * 0.28, 0.85, 2.1),
-            z: nz * launchHoriz,
-          }
+          _sweeperLaunchTmp
         );
         return;
       }
@@ -886,62 +915,73 @@ export function applySweeperImpulses(ctx: RagdollInternalContext): void {
   }
 }
 
+const ARM_PROBE_CHAINS = [
+  [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, SEG.L_HAND],
+  [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, SEG.R_HAND],
+] as const;
+
+const LEG_PROBE_CHAINS = [
+  [SEG.L_THIGH, SEG.L_SHIN, SEG.L_FOOT],
+  [SEG.R_THIGH, SEG.R_SHIN, SEG.R_FOOT],
+] as const;
+
 export function solveAllProbeContacts(
   ctx: RagdollInternalContext,
   recordImpact: boolean,
   allowDynamic: boolean
 ): void {
-  const probe = (seg: number, pt: THREE.Vector3, r: number) =>
-    solveProbeWorldContact(ctx, ctx.bodies[seg], pt, r, recordImpact, allowDynamic);
+  const bodies = ctx.bodies;
 
-  probe(SEG.PELVIS, ctx._ptZero, 0.118);
-  probe(SEG.PELVIS, ctx._ptPelvisFront, 0.088);
-  probe(SEG.PELVIS, ctx._ptPelvisBack, 0.088);
-  probe(SEG.PELVIS, ctx._vecPelvisToLHip, 0.092);
-  probe(SEG.PELVIS, ctx._vecPelvisToRHip, 0.092);
+  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptZero, 0.118, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptPelvisFront, 0.088, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptPelvisBack, 0.088, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._vecPelvisToLHip, 0.092, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._vecPelvisToRHip, 0.092, recordImpact, allowDynamic);
 
-  probe(SEG.SPINE, ctx._ptZero, 0.125);
-  probe(SEG.SPINE, ctx._ptSpineTop, 0.125);
+  solveProbeWorldContact(ctx, bodies[SEG.SPINE], ctx._ptZero, 0.125, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.SPINE], ctx._ptSpineTop, 0.125, recordImpact, allowDynamic);
 
-  probe(SEG.CHEST, ctx._ptZero, 0.138);
-  probe(SEG.CHEST, ctx._ptChestBot, 0.132);
-  probe(SEG.CHEST, ctx._ptChestTop, 0.140);
-  probe(SEG.CHEST, ctx._ptChestLeft, 0.095);
-  probe(SEG.CHEST, ctx._ptChestRight, 0.095);
-  probe(SEG.CHEST, ctx._vecChestToLSh, 0.084);
-  probe(SEG.CHEST, ctx._vecChestToRSh, 0.084);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptZero, 0.138, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestBot, 0.132, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestTop, 0.140, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestLeft, 0.095, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestRight, 0.095, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._vecChestToLSh, 0.084, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._vecChestToRSh, 0.084, recordImpact, allowDynamic);
 
-  probe(SEG.NECK, ctx._ptZero, 0.060);
+  solveProbeWorldContact(ctx, bodies[SEG.NECK], ctx._ptZero, 0.060, recordImpact, allowDynamic);
 
-  probe(SEG.HEAD, ctx._ptZero, 0.118);
-  probe(SEG.HEAD, ctx._ptHeadCrown, 0.100);
-  probe(SEG.HEAD, ctx._ptHeadChin, 0.084);
+  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptZero, 0.118, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptHeadCrown, 0.100, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptHeadChin, 0.084, recordImpact, allowDynamic);
 
-  for (const [ua, fa, hd] of [
-    [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, SEG.L_HAND],
-    [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, SEG.R_HAND],
-  ]) {
-    probe(ua, ctx._ptZero, 0.056);
-    probe(ua, ctx._ptUpperArmMid, 0.052);
-    probe(ua, ctx._vecUpperArmBot, 0.052);
-    probe(fa, ctx._ptZero, 0.048);
-    probe(fa, ctx._ptForeArmMid, 0.046);
-    probe(fa, ctx._vecForeArmBot, 0.044);
-    probe(hd, ctx._ptZero, 0.042);
-    probe(hd, ctx._ptHandTip, 0.038);
+  for (let i = 0; i < ARM_PROBE_CHAINS.length; i++) {
+    const chain = ARM_PROBE_CHAINS[i];
+    const ua = bodies[chain[0]];
+    const fa = bodies[chain[1]];
+    const hd = bodies[chain[2]];
+    solveProbeWorldContact(ctx, ua, ctx._ptZero, 0.056, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, ua, ctx._ptUpperArmMid, 0.052, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, ua, ctx._vecUpperArmBot, 0.052, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, fa, ctx._ptZero, 0.048, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, fa, ctx._ptForeArmMid, 0.046, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, fa, ctx._vecForeArmBot, 0.044, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, hd, ctx._ptZero, 0.042, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, hd, ctx._ptHandTip, 0.038, recordImpact, allowDynamic);
   }
-  for (const [th, sh, ft] of [
-    [SEG.L_THIGH, SEG.L_SHIN, SEG.L_FOOT],
-    [SEG.R_THIGH, SEG.R_SHIN, SEG.R_FOOT],
-  ]) {
-    probe(th, ctx._ptZero, 0.076);
-    probe(th, ctx._ptThighMid, 0.072);
-    probe(th, ctx._vecThighBot, 0.068);
-    probe(sh, ctx._ptZero, 0.062);
-    probe(sh, ctx._ptShinMid, 0.058);
-    probe(sh, ctx._vecShinBot, 0.056);
-    probe(ft, ctx._ptFootHeel, 0.042);
-    probe(ft, ctx._ptFootToe, 0.042);
+  for (let i = 0; i < LEG_PROBE_CHAINS.length; i++) {
+    const chain = LEG_PROBE_CHAINS[i];
+    const th = bodies[chain[0]];
+    const sh = bodies[chain[1]];
+    const ft = bodies[chain[2]];
+    solveProbeWorldContact(ctx, th, ctx._ptZero, 0.076, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, th, ctx._ptThighMid, 0.072, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, th, ctx._vecThighBot, 0.068, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, sh, ctx._ptZero, 0.062, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, sh, ctx._ptShinMid, 0.058, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, sh, ctx._vecShinBot, 0.056, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, ft, ctx._ptFootHeel, 0.042, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, ft, ctx._ptFootToe, 0.042, recordImpact, allowDynamic);
   }
 }
 

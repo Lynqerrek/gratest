@@ -4,12 +4,15 @@ import { CollisionResolver } from './collisionResolver';
 import { DoorPhysicsSolver } from './doorPhysics';
 import { DummyAndSweeperPhysics } from './dummyAndSweeperPhysics';
 import {
+  AirBangHit,
   CharacterSweepParams,
   CharacterSweepResult,
   DoorBargeEvent,
+  DoorCollisionOptions,
   HorizontalVelocityParams,
   PHYSICS_CONSTANTS,
   PhysicsWorldData,
+  WallSlamHit,
 } from './types';
 import { WorldQuerySolver } from './worldQueries';
 
@@ -22,6 +25,61 @@ export class CharacterBodyStepper {
   private readonly collisions: CollisionResolver;
   private readonly doors: DoorPhysicsSolver;
   private readonly dummiesAndSweepers: DummyAndSweeperPhysics;
+
+  private readonly doorOptsTmp: DoorCollisionOptions = {
+    allowPush: true,
+    allowHandPush: true,
+    allowBarge: false,
+    grounded: true,
+    activeLadder: false,
+    climbActive: false,
+    ragdollActive: false,
+    wallSlamActive: false,
+    crouching: false,
+    doorBargeCooldown: 0,
+    sprintMeter: 0,
+    airBangEligible: false,
+  };
+  private readonly wallSlamStateOut: { grounded: boolean; surface: SurfaceType } = {
+    grounded: false,
+    surface: 'asphalt',
+  };
+  private readonly wallSlamHitOut: WallSlamHit = {
+    nx: 0,
+    nz: 0,
+    inwardSpeed: 0,
+    kind: 'WALL_SLAM',
+  };
+  private readonly airBangHitOut: AirBangHit = {
+    hit: false,
+    kind: 'wall',
+    nx: 0,
+    ny: 0,
+    nz: 0,
+    inwardSpeed: 0,
+    preVx: 0,
+    preVy: 0,
+    preVz: 0,
+    contactX: 0,
+    contactY: 0,
+    contactZ: 0,
+  };
+  private readonly floorTmp: { y: number; surface: SurfaceType } = { y: 0, surface: 'asphalt' };
+  private readonly postHorizFloorTmp: { y: number; surface: SurfaceType } = {
+    y: 0,
+    surface: 'asphalt',
+  };
+  private readonly sweepResultTmp: CharacterSweepResult = {
+    wallSlamHit: null,
+    airBangHit: null,
+    doorBargeEvent: null,
+    floor: { y: 0, surface: 'asphalt' },
+    supported: true,
+    prevVelY: 0,
+    preStepX: 0,
+    preStepY: 0,
+    preStepZ: 0,
+  };
 
   constructor(
     queries: WorldQuerySolver,
@@ -102,7 +160,7 @@ export class CharacterBodyStepper {
     const slamMove = Math.hypot(vel.x * dt, vel.y * dt, vel.z * dt);
     const subSteps = Math.max(1, Math.ceil(slamMove / 0.08));
     const subDt = dt / subSteps;
-    let floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance);
+    let floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance, this.floorTmp);
     let nextGrounded = grounded;
 
     for (let s = 0; s < subSteps; s++) {
@@ -113,7 +171,14 @@ export class CharacterBodyStepper {
       pos.z += vel.z * subDt;
       pos.y += vel.y * subDt;
       this.collisions.resolveCeilingCollisions(world, pos, vel, activeHeight);
-      floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, Math.max(preY, pos.y), stepAllowance);
+      floor = this.queries.getFloorHeightUnder(
+        world,
+        pos.x,
+        pos.z,
+        Math.max(preY, pos.y),
+        stepAllowance,
+        this.floorTmp
+      );
       if (pos.y <= floor.y + 0.08 && vel.y <= 0.15) {
         pos.y = floor.y;
         vel.y = 0;
@@ -129,19 +194,20 @@ export class CharacterBodyStepper {
         preX,
         preZ
       );
-      this.doors.resolveDoorCollisions(world, pos, vel, currentRotation, activeHeight, {
-        allowPush: true,
-        allowHandPush: false,
-        allowBarge: false,
-        grounded: nextGrounded,
-        activeLadder: false,
-        climbActive: false,
-        ragdollActive: false,
-        wallSlamActive: true,
-        crouching,
-        doorBargeCooldown: 1,
-        sprintMeter: 0,
-      });
+      const opts = this.doorOptsTmp;
+      opts.allowPush = true;
+      opts.allowHandPush = false;
+      opts.allowBarge = false;
+      opts.grounded = nextGrounded;
+      opts.activeLadder = false;
+      opts.climbActive = false;
+      opts.ragdollActive = false;
+      opts.wallSlamActive = true;
+      opts.crouching = crouching;
+      opts.doorBargeCooldown = 1;
+      opts.sprintMeter = 0;
+      opts.airBangEligible = false;
+      this.doors.resolveDoorCollisions(world, pos, vel, currentRotation, activeHeight, opts);
       this.dummiesAndSweepers.resolveDummyCollisions(
         world,
         pos,
@@ -153,7 +219,7 @@ export class CharacterBodyStepper {
       );
     }
 
-    floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance);
+    floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance, this.floorTmp);
     if (pos.y <= floor.y + 0.08 && vel.y <= 0.15) {
       pos.y = floor.y;
       vel.y = 0;
@@ -162,7 +228,9 @@ export class CharacterBodyStepper {
       nextGrounded = false;
     }
 
-    return { grounded: nextGrounded, surface: floor.surface };
+    this.wallSlamStateOut.grounded = nextGrounded;
+    this.wallSlamStateOut.surface = floor.surface;
+    return this.wallSlamStateOut;
   }
 
   public stepCharacterBody(
@@ -194,7 +262,7 @@ export class CharacterBodyStepper {
     const subSteps = Math.max(1, Math.ceil(moveDist / 0.08));
     const subDt = dt / subSteps;
 
-    let floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance);
+    let floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance, this.floorTmp);
     let landedInStep = false;
     this.collisions.resetWallCollisionHit();
 
@@ -228,7 +296,14 @@ export class CharacterBodyStepper {
       // Resolve vertical support BEFORE horizontal box push-out so landing never sinks below a deck/pad and ejects sideways
       const preHorizVelY = vel.y;
       let snappedInSubstep = false;
-      floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, Math.max(preY, pos.y), stepAllowance);
+      floor = this.queries.getFloorHeightUnder(
+        world,
+        pos.x,
+        pos.z,
+        Math.max(preY, pos.y),
+        stepAllowance,
+        this.floorTmp
+      );
       if (pos.y < floor.y) {
         pos.y = floor.y;
         if (wasGrounded || vel.y <= 0) {
@@ -257,7 +332,14 @@ export class CharacterBodyStepper {
 
       // If horizontal collision pushed a falling player off a wall/trunk edge into open air, restore downward fall speed
       if (snappedInSubstep) {
-        const postHorizFloor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance);
+        const postHorizFloor = this.queries.getFloorHeightUnder(
+          world,
+          pos.x,
+          pos.z,
+          pos.y,
+          stepAllowance,
+          this.postHorizFloorTmp
+        );
         if (pos.y <= postHorizFloor.y + (wasGrounded ? 0.08 : 0.03)) {
           landedInStep = true;
         } else {
@@ -265,26 +347,26 @@ export class CharacterBodyStepper {
         }
       }
 
+      const opts = this.doorOptsTmp;
+      opts.allowPush = true;
+      opts.allowHandPush = true;
+      opts.allowBarge = params.preImpactSprintMeter > PHYSICS_CONSTANTS.PLAYER_SPRINT_THRESHOLD;
+      opts.grounded = wasGrounded;
+      opts.activeLadder = params.activeLadder;
+      opts.climbActive = params.climbActive;
+      opts.ragdollActive = params.ragdollActive;
+      opts.wallSlamActive = params.wallSlamActive;
+      opts.crouching = params.crouching;
+      opts.doorBargeCooldown = localDoorCooldown;
+      opts.sprintMeter = localSprintMeter;
+      opts.airBangEligible = airBangEligible;
       const barge = this.doors.resolveDoorCollisions(
         world,
         pos,
         vel,
         params.currentRotation,
         activeHeight,
-        {
-          allowPush: true,
-          allowHandPush: true,
-          allowBarge: params.preImpactSprintMeter > PHYSICS_CONSTANTS.PLAYER_SPRINT_THRESHOLD,
-          grounded: wasGrounded,
-          activeLadder: params.activeLadder,
-          climbActive: params.climbActive,
-          ragdollActive: params.ragdollActive,
-          wallSlamActive: params.wallSlamActive,
-          crouching: params.crouching,
-          doorBargeCooldown: localDoorCooldown,
-          sprintMeter: localSprintMeter,
-          airBangEligible,
-        },
+        opts,
         this.collisions.airBangHit
       );
       if (barge) {
@@ -307,17 +389,19 @@ export class CharacterBodyStepper {
       );
 
       if (airBangEligible && this.collisions.airBangHit.hit) {
-        return {
-          wallSlamHit: null,
-          airBangHit: { ...this.collisions.airBangHit },
-          doorBargeEvent,
-          floor,
-          supported: false,
-          prevVelY,
-          preStepX,
-          preStepY,
-          preStepZ,
-        };
+        Object.assign(this.airBangHitOut, this.collisions.airBangHit);
+        const res = this.sweepResultTmp;
+        res.wallSlamHit = null;
+        res.airBangHit = this.airBangHitOut;
+        res.doorBargeEvent = doorBargeEvent;
+        res.floor.y = floor.y;
+        res.floor.surface = floor.surface;
+        res.supported = false;
+        res.prevVelY = prevVelY;
+        res.preStepX = preStepX;
+        res.preStepY = preStepY;
+        res.preStepZ = preStepZ;
+        return res;
       }
     }
 
@@ -341,25 +425,25 @@ export class CharacterBodyStepper {
           wallHit.maxBoxY >= pos.y + 1.62 &&
           wallHit.minBoxY <= pos.y + 1.48));
     if (wallHitTriggered) {
-      return {
-        wallSlamHit: {
-          nx: wallHit.nx,
-          nz: wallHit.nz,
-          inwardSpeed: wallHit.inwardSpeed,
-          kind: hitKind,
-        },
-        airBangHit: null,
-        doorBargeEvent,
-        floor,
-        supported: true,
-        prevVelY,
-        preStepX,
-        preStepY,
-        preStepZ,
-      };
+      this.wallSlamHitOut.nx = wallHit.nx;
+      this.wallSlamHitOut.nz = wallHit.nz;
+      this.wallSlamHitOut.inwardSpeed = wallHit.inwardSpeed;
+      this.wallSlamHitOut.kind = hitKind;
+      const res = this.sweepResultTmp;
+      res.wallSlamHit = this.wallSlamHitOut;
+      res.airBangHit = null;
+      res.doorBargeEvent = doorBargeEvent;
+      res.floor.y = floor.y;
+      res.floor.surface = floor.surface;
+      res.supported = true;
+      res.prevVelY = prevVelY;
+      res.preStepX = preStepX;
+      res.preStepY = preStepY;
+      res.preStepZ = preStepZ;
+      return res;
     }
 
-    floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance);
+    floor = this.queries.getFloorHeightUnder(world, pos.x, pos.z, pos.y, stepAllowance, this.floorTmp);
 
     // Smooth stair/curb step-down magnet so stepping down normal/big stairs stays grounded with feet
     const steppedDown =
@@ -375,16 +459,17 @@ export class CharacterBodyStepper {
 
     const supported = (landedInStep && finalOnFloor) || steppedDown || finalOnFloor;
 
-    return {
-      wallSlamHit: null,
-      airBangHit: null,
-      doorBargeEvent,
-      floor,
-      supported,
-      prevVelY,
-      preStepX,
-      preStepY,
-      preStepZ,
-    };
+    const res = this.sweepResultTmp;
+    res.wallSlamHit = null;
+    res.airBangHit = null;
+    res.doorBargeEvent = doorBargeEvent;
+    res.floor.y = floor.y;
+    res.floor.surface = floor.surface;
+    res.supported = supported;
+    res.prevVelY = prevVelY;
+    res.preStepX = preStepX;
+    res.preStepY = preStepY;
+    res.preStepZ = preStepZ;
+    return res;
   }
 }

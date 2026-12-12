@@ -20,15 +20,105 @@ export interface ClimbOrRagdollEvaluation {
   ragdollPreferred: boolean;
 }
 
+const _edgeClampOut: [number, number] = [0, 0];
+const _climbCurvePts: THREE.Vector3[] = [
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+];
+
+function clampToBoxMargin(
+  wx: number,
+  wz: number,
+  box: WorldBoxCollider,
+  inset: number,
+  edgeFrac: number,
+  out: [number, number]
+): void {
+  const marginX = Math.min(inset, (box.maxX - box.minX) * edgeFrac);
+  const marginZ = Math.min(inset, (box.maxZ - box.minZ) * edgeFrac);
+  out[0] = THREE.MathUtils.clamp(wx, box.minX + marginX, box.maxX - marginX);
+  out[1] = THREE.MathUtils.clamp(wz, box.minZ + marginZ, box.maxZ - marginZ);
+}
+
+function evalCatmullPoints(
+  pts: readonly THREE.Vector3[],
+  count: number,
+  u: number,
+  out: THREE.Vector3
+): void {
+  const n = count - 1;
+  const scaled = THREE.MathUtils.clamp(u, 0, 1) * n;
+  const idx = Math.min(n - 1, Math.floor(scaled));
+  const t = scaled - idx;
+  const p0 = pts[Math.max(0, idx - 1)];
+  const p1 = pts[idx];
+  const p2 = pts[idx + 1];
+  const p3 = pts[Math.min(n, idx + 2)];
+  const t2 = t * t;
+  const t3 = t2 * t;
+  out.set(
+    0.5 *
+      (2 * p1.x +
+        (-p0.x + p2.x) * t +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+    0.5 *
+      (2 * p1.y +
+        (-p0.y + p2.y) * t +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+    0.5 *
+      (2 * p1.z +
+        (-p0.z + p2.z) * t +
+        (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 +
+        (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3)
+  );
+}
+
 /**
  * Handles CTaskSimpleClimb ledge detection, thin-wall vaulting, stair-style LOW step-up,
  * TALL ledge hoisting, multi-factor climb-vs-ragdoll arbitration, and C1-smooth Catmull-Rom climb evaluation.
  */
 export class ClimbController {
   private readonly staminaSprint: StaminaSprintController;
+  private readonly climbPlanStartPos = new THREE.Vector3();
+  private readonly climbPlanHangPos = new THREE.Vector3();
+  private readonly climbPlanEdgePos = new THREE.Vector3();
+  private readonly climbPlanEndPos = new THREE.Vector3();
+  private readonly climbPlanLeftHand = new THREE.Vector3();
+  private readonly climbPlanRightHand = new THREE.Vector3();
+  private readonly climbPlanTmp: ClimbPlan = {
+    box: null!,
+    mode: 'LOW',
+    vaultTier: undefined,
+    exitSpeed: undefined,
+    fromAir: false,
+    duration: 0,
+    targetYaw: 0,
+    startPos: this.climbPlanStartPos,
+    hangPos: this.climbPlanHangPos,
+    edgePos: this.climbPlanEdgePos,
+    endPos: this.climbPlanEndPos,
+    leftHandWorld: this.climbPlanLeftHand,
+    rightHandWorld: this.climbPlanRightHand,
+    ledgeTopY: 0,
+    startFloorY: 0,
+  };
+  private readonly evalOut: ClimbOrRagdollEvaluation = {
+    plan: null,
+    ragdollPreferred: false,
+  };
 
   constructor(staminaSprint: StaminaSprintController) {
     this.staminaSprint = staminaSprint;
+  }
+
+  private rejectEval(ragdollPreferred: boolean): ClimbOrRagdollEvaluation {
+    this.evalOut.plan = null;
+    this.evalOut.ragdollPreferred = ragdollPreferred;
+    return this.evalOut;
   }
 
   public tryFindClimbableLedge(
@@ -195,7 +285,7 @@ export class ClimbController {
     }
 
     if (!best) {
-      return { plan: null, ragdollPreferred: false };
+      return this.rejectEval(false);
     }
 
     const edgeX = THREE.MathUtils.clamp(state.pos.x, best.minX, best.maxX);
@@ -213,7 +303,7 @@ export class ClimbController {
 
     const facingDot = inX * fwdX + inZ * fwdZ;
     if (facingDot < 0.25) {
-      return { plan: null, ragdollPreferred: fromAir };
+      return this.rejectEval(fromAir);
     }
 
     const targetYaw = Math.atan2(inX, inZ);
@@ -269,16 +359,16 @@ export class ClimbController {
 
       // Hard physical disqualifiers where grabbing a ledge is unrealistic or dangerous
       if (state.movingBackward || facingDot < 0.42) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
       if (state.vel.y <= -6.2) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
       if (relTop < 0.36 && inwardHoriz > 2.1) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
       if (!state.hasActiveMoveInput && inwardHoriz > 3.1) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
       if (
         relTop > 1.42 &&
@@ -286,7 +376,7 @@ export class ClimbController {
         !isThinObstacle &&
         !(isDeliberateJumpClimb && state.vel.y > 0.4 && relTop <= 1.85 && state.exhaustedTimer <= 0)
       ) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
 
       // Weighted multi-factor comparison: Climb Affinity vs. Ragdoll Risk
@@ -385,7 +475,7 @@ export class ClimbController {
       }
 
       if (ragdollScore > climbScore) {
-        return { plan: null, ragdollPreferred: true };
+        return this.rejectEval(true);
       }
     } else {
       // Grounded climb check: reject only if tap-sprinting headfirst into a shin-level thin hurdle while exhausted/off-axis
@@ -396,34 +486,31 @@ export class ClimbController {
         inwardHoriz > 5.05 &&
         (state.exhaustedTimer > 0 || glancingRatio < 0.65)
       ) {
-        return { plan: null, ragdollPreferred: false };
+        return this.rejectEval(false);
       }
     }
 
     const tanX = inZ;
     const tanZ = -inX;
-    const clampToBoxEdge = (wx: number, wz: number, inset: number): [number, number] => {
-      const marginX = Math.min(inset, (best.maxX - best.minX) * 0.25);
-      const marginZ = Math.min(inset, (best.maxZ - best.minZ) * 0.25);
-      return [
-        THREE.MathUtils.clamp(wx, best.minX + marginX, best.maxX - marginX),
-        THREE.MathUtils.clamp(wz, best.minZ + marginZ, best.maxZ - marginZ),
-      ];
-    };
-
     const gripInset = isThinObstacle ? 0.08 : 0.05;
-    const [lx, lz] = clampToBoxEdge(
+    clampToBoxMargin(
       edgeX + tanX * 0.21 + inX * gripInset,
       edgeZ + tanZ * 0.21 + inZ * gripInset,
-      0.04
+      best,
+      0.04,
+      0.25,
+      _edgeClampOut
     );
-    const [rx, rz] = clampToBoxEdge(
+    this.climbPlanLeftHand.set(_edgeClampOut[0], best.maxY + 0.012, _edgeClampOut[1]);
+    clampToBoxMargin(
       edgeX - tanX * 0.21 + inX * gripInset,
       edgeZ - tanZ * 0.21 + inZ * gripInset,
-      0.04
+      best,
+      0.04,
+      0.25,
+      _edgeClampOut
     );
-    const leftHandWorld = new THREE.Vector3(lx, best.maxY + 0.012, lz);
-    const rightHandWorld = new THREE.Vector3(rx, best.maxY + 0.012, rz);
+    this.climbPlanRightHand.set(_edgeClampOut[0], best.maxY + 0.012, _edgeClampOut[1]);
 
     // Thin-obstacle Vault: enforce waist/hip minimum height (>= 0.76m) so short blocks (< 0.76m) step up cleanly instead of vaulting
     const eligibleVaultRel = fromAir ? relTop >= 0.46 : relTop >= 0.74;
@@ -484,26 +571,33 @@ export class ClimbController {
       if (dropH >= 0.70 && dropH <= 2.55 && farLandingClear) {
         const isLowVault = relTop <= 0.92 && vaultTier !== 'FAST';
         const plantInset = Math.min(wallThick * 0.45, 0.12);
-        const [vlx, vlz] = clampToBoxEdge(
+        clampToBoxMargin(
           edgeX + tanX * 0.17 + inX * plantInset,
           edgeZ + tanZ * 0.17 + inZ * plantInset,
-          0.04
+          best,
+          0.04,
+          0.25,
+          _edgeClampOut
         );
-        const [vrx, vrz] = clampToBoxEdge(
+        this.climbPlanLeftHand.set(_edgeClampOut[0], best.maxY + 0.015, _edgeClampOut[1]);
+        clampToBoxMargin(
           edgeX - tanX * 0.17 + inX * plantInset,
           edgeZ - tanZ * 0.17 + inZ * plantInset,
-          0.04
+          best,
+          0.04,
+          0.25,
+          _edgeClampOut
         );
-        const vaultLeftHand = new THREE.Vector3(vlx, best.maxY + 0.015, vlz);
-        const vaultRightHand = new THREE.Vector3(vrx, best.maxY + 0.015, vrz);
+        this.climbPlanRightHand.set(_edgeClampOut[0], best.maxY + 0.015, _edgeClampOut[1]);
 
-        const edgePos = new THREE.Vector3(edgeMidX, apexY, edgeMidZ);
-        const hangPos = new THREE.Vector3(
-          THREE.MathUtils.lerp(state.pos.x, edgePos.x, 0.5),
+        this.climbPlanEdgePos.set(edgeMidX, apexY, edgeMidZ);
+        this.climbPlanHangPos.set(
+          THREE.MathUtils.lerp(state.pos.x, this.climbPlanEdgePos.x, 0.5),
           THREE.MathUtils.lerp(state.pos.y, apexY, 0.72),
-          THREE.MathUtils.lerp(state.pos.z, edgePos.z, 0.5)
+          THREE.MathUtils.lerp(state.pos.z, this.climbPlanEdgePos.z, 0.5)
         );
-        const endPos = new THREE.Vector3(landX, farFloor.y, landZ);
+        this.climbPlanEndPos.set(landX, farFloor.y, landZ);
+        this.climbPlanStartPos.copy(state.pos);
 
         const baseDur =
           vaultTier === 'FAST'
@@ -524,26 +618,19 @@ export class ClimbController {
             ? THREE.MathUtils.clamp(Math.max(inwardHoriz * 0.9, 3.2), 3.2, 4.1)
             : 2.2;
 
-        return {
-          plan: {
-            box: best,
-            mode: isLowVault ? 'VAULT_LOW' : 'VAULT',
-            vaultTier,
-            exitSpeed,
-            fromAir,
-            duration: (fromAir ? baseDur * 0.92 : baseDur) / statSpeed,
-            targetYaw,
-            startPos: state.pos.clone(),
-            hangPos,
-            edgePos,
-            endPos,
-            leftHandWorld: vaultLeftHand,
-            rightHandWorld: vaultRightHand,
-            ledgeTopY: best.maxY,
-            startFloorY: startFloor,
-          },
-          ragdollPreferred: false,
-        };
+        const plan = this.climbPlanTmp;
+        plan.box = best;
+        plan.mode = isLowVault ? 'VAULT_LOW' : 'VAULT';
+        plan.vaultTier = vaultTier;
+        plan.exitSpeed = exitSpeed;
+        plan.fromAir = fromAir;
+        plan.duration = (fromAir ? baseDur * 0.92 : baseDur) / statSpeed;
+        plan.targetYaw = targetYaw;
+        plan.ledgeTopY = best.maxY;
+        plan.startFloorY = startFloor;
+        this.evalOut.plan = plan;
+        this.evalOut.ragdollPreferred = false;
+        return this.evalOut;
       }
     }
 
@@ -558,63 +645,59 @@ export class ClimbController {
         ? THREE.MathUtils.clamp(0.54 + Math.max(0, relTop) * 0.30, 0.58, 0.88)
         : THREE.MathUtils.clamp(0.54 + relTop * 0.34, 0.62, 0.92);
 
-    const [endX, endZ] = clampToBoxEdge(edgeX + inX * 0.38, edgeZ + inZ * 0.38, 0.16);
+    clampToBoxMargin(edgeX + inX * 0.38, edgeZ + inZ * 0.38, best, 0.16, 0.25, _edgeClampOut);
+    const endX = _edgeClampOut[0];
+    const endZ = _edgeClampOut[1];
 
     // For stair-style LOW step-up, hangPos holds root slightly back/low while planted trail foot stays on lower platform & lead foot steps on top
-    const hangPos =
-      mode === 'TALL'
-        ? new THREE.Vector3(
-            THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.3, 0.72),
-            fromAir
-              ? THREE.MathUtils.clamp(
-                  state.pos.y + 0.12,
-                  Math.max(startFloor, best.maxY - 1.75),
-                  best.maxY - 0.68
-                )
-              : Math.max(startFloor + 0.08, best.maxY - 1.76),
-            THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.3, 0.72)
-          )
-        : new THREE.Vector3(
-            THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.24, 0.75),
-            fromAir
-              ? Math.max(startFloor, Math.min(state.pos.y + 0.08, best.maxY - 0.34))
-              : startFloor + Math.min(0.11, Math.max(0.03, relTop * 0.09)),
-            THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.24, 0.75)
-          );
+    if (mode === 'TALL') {
+      this.climbPlanHangPos.set(
+        THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.3, 0.72),
+        fromAir
+          ? THREE.MathUtils.clamp(
+              state.pos.y + 0.12,
+              Math.max(startFloor, best.maxY - 1.75),
+              best.maxY - 0.68
+            )
+          : Math.max(startFloor + 0.08, best.maxY - 1.76),
+        THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.3, 0.72)
+      );
+      this.climbPlanEdgePos.set(
+        edgeX - inX * 0.16,
+        Math.max(this.climbPlanHangPos.y + 0.28, best.maxY - 0.46),
+        edgeZ - inZ * 0.16
+      );
+    } else {
+      this.climbPlanHangPos.set(
+        THREE.MathUtils.lerp(state.pos.x, edgeX - inX * 0.24, 0.75),
+        fromAir
+          ? Math.max(startFloor, Math.min(state.pos.y + 0.08, best.maxY - 0.34))
+          : startFloor + Math.min(0.11, Math.max(0.03, relTop * 0.09)),
+        THREE.MathUtils.lerp(state.pos.z, edgeZ - inZ * 0.24, 0.75)
+      );
+      this.climbPlanEdgePos.set(
+        edgeX + inX * 0.14,
+        THREE.MathUtils.lerp(this.climbPlanHangPos.y, best.maxY, 0.82),
+        edgeZ + inZ * 0.14
+      );
+    }
 
-    const edgePos =
-      mode === 'TALL'
-        ? new THREE.Vector3(
-            edgeX - inX * 0.16,
-            Math.max(hangPos.y + 0.28, best.maxY - 0.46),
-            edgeZ - inZ * 0.16
-          )
-        : new THREE.Vector3(
-            edgeX + inX * 0.14,
-            THREE.MathUtils.lerp(hangPos.y, best.maxY, 0.82),
-            edgeZ + inZ * 0.14
-          );
+    this.climbPlanStartPos.copy(state.pos);
+    this.climbPlanEndPos.set(endX, best.maxY, endZ);
 
-    const endPos = new THREE.Vector3(endX, best.maxY, endZ);
-
-    return {
-      plan: {
-        box: best,
-        mode,
-        fromAir,
-        duration: baseDuration / statSpeed,
-        targetYaw,
-        startPos: state.pos.clone(),
-        hangPos,
-        edgePos,
-        endPos,
-        leftHandWorld,
-        rightHandWorld,
-        ledgeTopY: best.maxY,
-        startFloorY: startFloor,
-      },
-      ragdollPreferred: false,
-    };
+    const plan = this.climbPlanTmp;
+    plan.box = best;
+    plan.mode = mode;
+    plan.vaultTier = undefined;
+    plan.exitSpeed = undefined;
+    plan.fromAir = fromAir;
+    plan.duration = baseDuration / statSpeed;
+    plan.targetYaw = targetYaw;
+    plan.ledgeTopY = best.maxY;
+    plan.startFloorY = startFloor;
+    this.evalOut.plan = plan;
+    this.evalOut.ragdollPreferred = false;
+    return this.evalOut;
   }
 
   public startClimb(
@@ -664,23 +747,27 @@ export class ClimbController {
     // Exact lower-platform & upper-platform stair footholds for stair-style LOW climbing
     const edgeX = THREE.MathUtils.clamp(plan.startPos.x, plan.box.minX, plan.box.maxX);
     const edgeZ = THREE.MathUtils.clamp(plan.startPos.z, plan.box.minZ, plan.box.maxZ);
-    const clampTop = (wx: number, wz: number): [number, number] => {
-      const mx = Math.min(0.14, (plan.box.maxX - plan.box.minX) * 0.22);
-      const mz = Math.min(0.14, (plan.box.maxZ - plan.box.minZ) * 0.22);
-      return [
-        THREE.MathUtils.clamp(wx, plan.box.minX + mx, plan.box.maxX - mx),
-        THREE.MathUtils.clamp(wz, plan.box.minZ + mz, plan.box.maxZ - mz),
-      ];
-    };
     const leadSide = mir; // +1 = left foot leads, -1 = right foot leads
-    const [leadTopX, leadTopZ] = clampTop(
+    clampToBoxMargin(
       edgeX + inX * 0.24 + tanX * leadSide * 0.1,
-      edgeZ + inZ * 0.24 + tanZ * leadSide * 0.1
+      edgeZ + inZ * 0.24 + tanZ * leadSide * 0.1,
+      plan.box,
+      0.14,
+      0.22,
+      _edgeClampOut
     );
-    const [trailTopX, trailTopZ] = clampTop(
+    const leadTopX = _edgeClampOut[0];
+    const leadTopZ = _edgeClampOut[1];
+    clampToBoxMargin(
       edgeX + inX * 0.38 - tanX * leadSide * 0.1,
-      edgeZ + inZ * 0.38 - tanZ * leadSide * 0.1
+      edgeZ + inZ * 0.38 - tanZ * leadSide * 0.1,
+      plan.box,
+      0.14,
+      0.22,
+      _edgeClampOut
     );
+    const trailTopX = _edgeClampOut[0];
+    const trailTopZ = _edgeClampOut[1];
 
     animRuntime.climbMode = plan.mode;
     animRuntime.climbVaultTier = state.climbVaultTier;
@@ -767,45 +854,18 @@ export class ClimbController {
       .addScaledVector(state.climbInDir, palmPush);
 
     // Evaluate smooth Catmull-Rom curve across control points (continuous position & velocity)
-    const evalCatmull = (pts: THREE.Vector3[], u: number, out: THREE.Vector3) => {
-      const n = pts.length - 1;
-      const scaled = THREE.MathUtils.clamp(u, 0, 1) * n;
-      const idx = Math.min(n - 1, Math.floor(scaled));
-      const t = scaled - idx;
-      const p0 = pts[Math.max(0, idx - 1)];
-      const p1 = pts[idx];
-      const p2 = pts[idx + 1];
-      const p3 = pts[Math.min(n, idx + 2)];
-      const t2 = t * t;
-      const t3 = t2 * t;
-      out.set(
-        0.5 *
-          (2 * p1.x +
-            (-p0.x + p2.x) * t +
-            (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-            (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-        0.5 *
-          (2 * p1.y +
-            (-p0.y + p2.y) * t +
-            (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-            (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
-        0.5 *
-          (2 * p1.z +
-            (-p0.z + p2.z) * t +
-            (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 +
-            (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3)
-      );
-    };
-
     if (isVault) {
       // Smooth continuous parabolic DbD vault trajectory over the barrier apex
-      evalCatmull([state.climbStartPos, state.climbEdgePos, state.climbEndPos], p, state.pos);
+      _climbCurvePts[0].copy(state.climbStartPos);
+      _climbCurvePts[1].copy(state.climbEdgePos);
+      _climbCurvePts[2].copy(state.climbEndPos);
+      evalCatmullPoints(_climbCurvePts, 3, p, state.pos);
     } else {
-      evalCatmull(
-        [state.climbStartPos, state.climbHangPos, state.climbEdgePos, state.climbEndPos],
-        p,
-        state.pos
-      );
+      _climbCurvePts[0].copy(state.climbStartPos);
+      _climbCurvePts[1].copy(state.climbHangPos);
+      _climbCurvePts[2].copy(state.climbEdgePos);
+      _climbCurvePts[3].copy(state.climbEndPos);
+      evalCatmullPoints(_climbCurvePts, 4, p, state.pos);
     }
 
     // Blend entry inertia smoothly over the opening 0.24 fraction so velocity at p=0 matches pre-climb momentum

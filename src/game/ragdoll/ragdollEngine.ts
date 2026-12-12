@@ -20,6 +20,7 @@ import {
  */
 export class RagdollEngine {
   private readonly instances = new Set<ActiveHumanoidRagdoll>();
+  private readonly instanceList: ActiveHumanoidRagdoll[] = [];
   private readonly pelvisTmp = new THREE.Vector3();
 
   public readonly playerState: PlayerRagdollState = {
@@ -59,15 +60,19 @@ export class RagdollEngine {
       options
     );
     this.instances.add(ragdoll);
+    this.instanceList.push(ragdoll);
     return ragdoll;
   }
 
   public unregisterHumanoidRagdoll(ragdoll: ActiveHumanoidRagdoll): void {
-    this.instances.delete(ragdoll);
+    if (this.instances.delete(ragdoll)) {
+      const idx = this.instanceList.indexOf(ragdoll);
+      if (idx !== -1) this.instanceList.splice(idx, 1);
+    }
   }
 
   public resolveAllInterRagdollCollisions(iterations = 4): void {
-    const list = Array.from(this.instances);
+    const list = this.instanceList;
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (a.mode === 'CALM') continue;

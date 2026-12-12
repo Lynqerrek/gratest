@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HUMANOID_BONE_SPEC } from '../locomotion/spec';
+import { resetPlayerJointsToRest } from '../locomotion/animBaker';
 import {
   BONE_DIM,
   RagdollInternalContext,
@@ -29,44 +29,81 @@ export function refreshDynamicOffsetsFromRig(ctx: RagdollInternalContext): void 
   ctx._vecPelvisToRHip.set(ctx.rHipOffX, ctx.rHipOffY, 0);
 }
 
+const SNAPSHOT_PUSH_SEGS = [
+  SEG.HEAD,
+  SEG.NECK,
+  SEG.CHEST,
+  SEG.SPINE,
+  SEG.PELVIS,
+  SEG.L_HAND,
+  SEG.R_HAND,
+  SEG.L_FORE_ARM,
+  SEG.R_FORE_ARM,
+  SEG.L_SHIN,
+  SEG.R_SHIN,
+  SEG.L_FOOT,
+  SEG.R_FOOT,
+] as const;
+
+function snapBoneCenter(
+  ctx: RagdollInternalContext,
+  segIdx: number,
+  bone: THREE.Object3D,
+  localCenterOffX: number,
+  localCenterOffY: number,
+  localCenterOffZ: number
+): void {
+  const b = ctx.bodies[segIdx];
+  bone.getWorldPosition(ctx._v1);
+  bone.getWorldQuaternion(b.quat);
+  ctx._v2.set(localCenterOffX, localCenterOffY, localCenterOffZ).applyQuaternion(b.quat);
+  b.pos.copy(ctx._v1).add(ctx._v2);
+  b.prevPos.copy(b.pos);
+  b.prevQuat.copy(b.quat);
+}
+
+function placeIdleSegment(
+  ctx: RagdollInternalContext,
+  idx: number,
+  cx: number,
+  pelY: number,
+  cz: number,
+  lx: number,
+  ly: number,
+  lz: number
+): void {
+  const b = ctx.bodies[idx];
+  ctx._v1.set(lx, ly, lz).applyQuaternion(ctx._q1);
+  b.pos.set(cx + ctx._v1.x, pelY + ctx._v1.y, cz + ctx._v1.z);
+  b.prevPos.copy(b.pos);
+  b.quat.copy(ctx._q1);
+  b.prevQuat.copy(ctx._q1);
+  b.vel.set(0, 0, 0);
+  b.angVel.set(0, 0, 0);
+}
+
 export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   const j = ctx.joints;
   j.root.updateMatrixWorld(true);
   refreshDynamicOffsetsFromRig(ctx);
 
-  const snapBoneCenter = (
-    segIdx: number,
-    bone: THREE.Object3D,
-    localCenterOffX: number,
-    localCenterOffY: number,
-    localCenterOffZ: number
-  ) => {
-    const b = ctx.bodies[segIdx];
-    bone.getWorldPosition(ctx._v1);
-    bone.getWorldQuaternion(b.quat);
-    ctx._v2.set(localCenterOffX, localCenterOffY, localCenterOffZ).applyQuaternion(b.quat);
-    b.pos.copy(ctx._v1).add(ctx._v2);
-    b.prevPos.copy(b.pos);
-    b.prevQuat.copy(b.quat);
-  };
-
-  snapBoneCenter(SEG.PELVIS, j.pelvis, 0, 0, 0);
-  snapBoneCenter(SEG.SPINE, j.spine, 0, BONE_DIM.SPINE_COM_Y, 0);
-  snapBoneCenter(SEG.CHEST, j.chest, 0, BONE_DIM.CHEST_COM_Y, 0);
-  snapBoneCenter(SEG.NECK, j.neck, 0, BONE_DIM.NECK_COM_Y, 0);
-  snapBoneCenter(SEG.HEAD, j.head, 0, BONE_DIM.HEAD_COM_Y, 0);
-  snapBoneCenter(SEG.L_UPPER_ARM, j.leftShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
-  snapBoneCenter(SEG.L_FORE_ARM, j.leftElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
-  snapBoneCenter(SEG.L_HAND, j.leftHand, 0, BONE_DIM.HAND_COM_Y, 0);
-  snapBoneCenter(SEG.R_UPPER_ARM, j.rightShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
-  snapBoneCenter(SEG.R_FORE_ARM, j.rightElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
-  snapBoneCenter(SEG.R_HAND, j.rightHand, 0, BONE_DIM.HAND_COM_Y, 0);
-  snapBoneCenter(SEG.L_THIGH, j.leftHip, 0, -BONE_DIM.THIGH * 0.5, 0);
-  snapBoneCenter(SEG.L_SHIN, j.leftKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
-  snapBoneCenter(SEG.L_FOOT, j.leftFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
-  snapBoneCenter(SEG.R_THIGH, j.rightHip, 0, -BONE_DIM.THIGH * 0.5, 0);
-  snapBoneCenter(SEG.R_SHIN, j.rightKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
-  snapBoneCenter(SEG.R_FOOT, j.rightFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
+  snapBoneCenter(ctx, SEG.PELVIS, j.pelvis, 0, 0, 0);
+  snapBoneCenter(ctx, SEG.SPINE, j.spine, 0, BONE_DIM.SPINE_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.CHEST, j.chest, 0, BONE_DIM.CHEST_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.NECK, j.neck, 0, BONE_DIM.NECK_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.HEAD, j.head, 0, BONE_DIM.HEAD_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.L_UPPER_ARM, j.leftShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
+  snapBoneCenter(ctx, SEG.L_FORE_ARM, j.leftElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
+  snapBoneCenter(ctx, SEG.L_HAND, j.leftHand, 0, BONE_DIM.HAND_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.R_UPPER_ARM, j.rightShoulder, 0, -BONE_DIM.UPPER_ARM * 0.5, 0);
+  snapBoneCenter(ctx, SEG.R_FORE_ARM, j.rightElbow, 0, -BONE_DIM.FORE_ARM * 0.5, 0);
+  snapBoneCenter(ctx, SEG.R_HAND, j.rightHand, 0, BONE_DIM.HAND_COM_Y, 0);
+  snapBoneCenter(ctx, SEG.L_THIGH, j.leftHip, 0, -BONE_DIM.THIGH * 0.5, 0);
+  snapBoneCenter(ctx, SEG.L_SHIN, j.leftKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
+  snapBoneCenter(ctx, SEG.L_FOOT, j.leftFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
+  snapBoneCenter(ctx, SEG.R_THIGH, j.rightHip, 0, -BONE_DIM.THIGH * 0.5, 0);
+  snapBoneCenter(ctx, SEG.R_SHIN, j.rightKnee, 0, -BONE_DIM.SHIN * 0.5, 0);
+  snapBoneCenter(ctx, SEG.R_FOOT, j.rightFoot, 0, BONE_DIM.FOOT_COM_Y, BONE_DIM.FOOT_COM_Z);
 
   // Clamp every snapped segment above floor & clear any initial wall/box/door overlap BEFORE latching prevPos
   // so limbs reaching into a wall during gait/jump never produce explosive XPBD depenetration velocities.
@@ -98,27 +135,12 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
 
   // Rigidly translate the whole snapped rig clear of any initial crate/wall overlap first
   // so compressed spine/neck/arm joints never recoil backward on frame 1 of XPBD.
-  const pushSegs = [
-    SEG.HEAD,
-    SEG.NECK,
-    SEG.CHEST,
-    SEG.SPINE,
-    SEG.PELVIS,
-    SEG.L_HAND,
-    SEG.R_HAND,
-    SEG.L_FORE_ARM,
-    SEG.R_FORE_ARM,
-    SEG.L_SHIN,
-    SEG.R_SHIN,
-    SEG.L_FOOT,
-    SEG.R_FOOT,
-  ];
   for (let pass = 0; pass < 3; pass++) {
     let bestPen = 0;
     let pushX = 0;
     let pushZ = 0;
-    for (let s = 0; s < pushSegs.length; s++) {
-      const seg = ctx.bodies[pushSegs[s]];
+    for (let s = 0; s < SNAPSHOT_PUSH_SEGS.length; s++) {
+      const seg = ctx.bodies[SNAPSHOT_PUSH_SEGS[s]];
       const rad = seg.radius;
       for (let c = 0; c < ctx.nearbyColliders.length; c++) {
         const box = ctx.nearbyColliders[c];
@@ -202,65 +224,82 @@ export function snapBodiesToIdleStand(
   ctx._q1.setFromAxisAngle(ctx._axisUp, yaw);
   const pelY = floorY + 0.94;
 
-  const place = (idx: number, lx: number, ly: number, lz: number) => {
-    const b = ctx.bodies[idx];
-    ctx._v1.set(lx, ly, lz).applyQuaternion(ctx._q1);
-    b.pos.set(cx + ctx._v1.x, pelY + ctx._v1.y, cz + ctx._v1.z);
-    b.prevPos.copy(b.pos);
-    b.quat.copy(ctx._q1);
-    b.prevQuat.copy(ctx._q1);
-    b.vel.set(0, 0, 0);
-    b.angVel.set(0, 0, 0);
-  };
-
-  place(SEG.PELVIS, 0, 0, 0);
-  place(SEG.SPINE, 0, BONE_DIM.PELVIS_SPINE + BONE_DIM.SPINE_COM_Y, 0);
-  place(SEG.CHEST, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_COM_Y, 0);
-  place(SEG.NECK, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_NECK + BONE_DIM.NECK_COM_Y, 0);
-  place(
+  placeIdleSegment(ctx, SEG.PELVIS, cx, pelY, cz, 0, 0, 0);
+  placeIdleSegment(ctx, SEG.SPINE, cx, pelY, cz, 0, BONE_DIM.PELVIS_SPINE + BONE_DIM.SPINE_COM_Y, 0);
+  placeIdleSegment(ctx, SEG.CHEST, cx, pelY, cz, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_COM_Y, 0);
+  placeIdleSegment(ctx, SEG.NECK, cx, pelY, cz, 0, BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_NECK + BONE_DIM.NECK_COM_Y, 0);
+  placeIdleSegment(
+    ctx,
     SEG.HEAD,
+    cx,
+    pelY,
+    cz,
     0,
     BONE_DIM.PELVIS_CHEST + BONE_DIM.CHEST_NECK + BONE_DIM.NECK_HEAD + BONE_DIM.HEAD_COM_Y,
     0
   );
-  place(SEG.L_UPPER_ARM, ctx.lShOffX, BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
-  place(
+  placeIdleSegment(ctx, SEG.L_UPPER_ARM, cx, pelY, cz, ctx.lShOffX, BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
+  placeIdleSegment(
+    ctx,
     SEG.L_FORE_ARM,
+    cx,
+    pelY,
+    cz,
     ctx.lShOffX,
     BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5,
     0
   );
-  place(
+  placeIdleSegment(
+    ctx,
     SEG.L_HAND,
+    cx,
+    pelY,
+    cz,
     ctx.lShOffX,
     BONE_DIM.PELVIS_CHEST + ctx.lShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM + BONE_DIM.HAND_COM_Y,
     0
   );
-  place(SEG.R_UPPER_ARM, ctx.rShOffX, BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
-  place(
+  placeIdleSegment(ctx, SEG.R_UPPER_ARM, cx, pelY, cz, ctx.rShOffX, BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM * 0.5, 0);
+  placeIdleSegment(
+    ctx,
     SEG.R_FORE_ARM,
+    cx,
+    pelY,
+    cz,
     ctx.rShOffX,
     BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM * 0.5,
     0
   );
-  place(
+  placeIdleSegment(
+    ctx,
     SEG.R_HAND,
+    cx,
+    pelY,
+    cz,
     ctx.rShOffX,
     BONE_DIM.PELVIS_CHEST + ctx.rShOffY - BONE_DIM.UPPER_ARM - BONE_DIM.FORE_ARM + BONE_DIM.HAND_COM_Y,
     0
   );
-  place(SEG.L_THIGH, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH * 0.5, 0);
-  place(SEG.L_SHIN, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
-  place(
+  placeIdleSegment(ctx, SEG.L_THIGH, cx, pelY, cz, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH * 0.5, 0);
+  placeIdleSegment(ctx, SEG.L_SHIN, cx, pelY, cz, ctx.lHipOffX, ctx.lHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
+  placeIdleSegment(
+    ctx,
     SEG.L_FOOT,
+    cx,
+    pelY,
+    cz,
     ctx.lHipOffX,
     ctx.lHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN + BONE_DIM.FOOT_COM_Y,
     BONE_DIM.FOOT_COM_Z
   );
-  place(SEG.R_THIGH, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH * 0.5, 0);
-  place(SEG.R_SHIN, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
-  place(
+  placeIdleSegment(ctx, SEG.R_THIGH, cx, pelY, cz, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH * 0.5, 0);
+  placeIdleSegment(ctx, SEG.R_SHIN, cx, pelY, cz, ctx.rHipOffX, ctx.rHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN * 0.5, 0);
+  placeIdleSegment(
+    ctx,
     SEG.R_FOOT,
+    cx,
+    pelY,
+    cz,
     ctx.rHipOffX,
     ctx.rHipOffY - BONE_DIM.THIGH - BONE_DIM.SHIN + BONE_DIM.FOOT_COM_Y,
     BONE_DIM.FOOT_COM_Z
@@ -273,36 +312,7 @@ export function restoreProceduralRigFrame(
   floorY?: number
 ): void {
   const j = ctx.joints;
-  const nodeLookup: Record<string, THREE.Object3D> = {
-    MotionPivot: j.rollPivot,
-    Hips: j.pelvis,
-    Spine: j.spine,
-    Chest: j.chest,
-    Neck: j.neck,
-    Head: j.head,
-    LeftUpperArm: j.leftShoulder,
-    LeftForeArm: j.leftElbow,
-    LeftHand: j.leftHand,
-    RightUpperArm: j.rightShoulder,
-    RightForeArm: j.rightElbow,
-    RightHand: j.rightHand,
-    LeftUpLeg: j.leftHip,
-    LeftLeg: j.leftKnee,
-    LeftFoot: j.leftFoot,
-    RightUpLeg: j.rightHip,
-    RightLeg: j.rightKnee,
-    RightFoot: j.rightFoot,
-  };
-
-  for (const spec of HUMANOID_BONE_SPEC) {
-    const obj = nodeLookup[spec.name];
-    if (!obj) continue;
-    obj.position.set(spec.restPos[0], spec.restPos[1], spec.restPos[2]);
-    if (!preserveCurrentRotations) {
-      obj.rotation.set(0, 0, 0);
-      obj.quaternion.identity();
-    }
-  }
+  resetPlayerJointsToRest(j, !preserveCurrentRotations);
 
   if (preserveCurrentRotations) {
     // Strip world yaw from pelvis quaternion so pelvis stays local under root.rotation.y = currentYaw

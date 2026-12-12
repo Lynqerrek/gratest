@@ -10,7 +10,10 @@ import {
 
 type HitNorm = { t: number; nx: number; ny: number; nz: number };
 const _aabbOut: HitNorm = { t: 0, nx: 0, ny: 0, nz: 0 };
+const _cylOut: HitNorm = { t: 0, nx: 0, ny: 0, nz: 0 };
 const _orientOut = { t: 0, nx: 0, ny: 0, nz: 0, ox: 0, vx: 0, oz: 0 };
+const DIVE_PROBE_DISTS = [0.42, 0.64] as const;
+const DIVE_PROBE_HEIGHTS = [0.36, 0.54, 1.05] as const;
 
 let _slabTMin = 0;
 let _slabTMax = 1;
@@ -149,7 +152,7 @@ function testExpandedVerticalCylinder(
   minY: number,
   maxY: number,
   radius: number
-): { t: number; nx: number; ny: number; nz: number } | null {
+): HitNorm | null {
   let tY0 = 0;
   let tY1 = 1;
   let nySign = 0;
@@ -212,17 +215,29 @@ function testExpandedVerticalCylinder(
     if (dx * nx + dy * ny + dz * nz >= -1e-4) {
       return null;
     }
-    return { t: 0, nx, ny, nz };
+    _cylOut.t = 0;
+    _cylOut.nx = nx;
+    _cylOut.ny = ny;
+    _cylOut.nz = nz;
+    return _cylOut;
   }
 
   if (tMin === tY0 && tY0 > tC0) {
-    return { t: tMin, nx: 0, ny: nySign, nz: 0 };
+    _cylOut.t = tMin;
+    _cylOut.nx = 0;
+    _cylOut.ny = nySign;
+    _cylOut.nz = 0;
+    return _cylOut;
   }
 
   const hx = fx + dx * tMin;
   const hz = fz + dz * tMin;
   const hLen = Math.hypot(hx, hz) || 1;
-  return { t: tMin, nx: hx / hLen, ny: 0, nz: hz / hLen };
+  _cylOut.t = tMin;
+  _cylOut.nx = hx / hLen;
+  _cylOut.ny = 0;
+  _cylOut.nz = hz / hLen;
+  return _cylOut;
 }
 
 export function sampleSupportGroundHeight(
@@ -282,6 +297,7 @@ export class WorldQuerySolver {
     minBoxY: 0,
   };
   private readonly ragSphereTmp = { t: 1, nx: 0, ny: 1, nz: 0 };
+  private readonly floorOut: { y: number; surface: SurfaceType } = { y: 0, surface: 'asphalt' };
 
   public getBaseFloorY(world: PhysicsWorldData, x: number, z: number): number {
     return world.getBaseSurfaceAt(x, z) === 'asphalt' ? 0.022 : 0.0;
@@ -300,7 +316,8 @@ export class WorldQuerySolver {
     x: number,
     z: number,
     currentY: number,
-    stepAllowance: number
+    stepAllowance: number,
+    out: { y: number; surface: SurfaceType } = this.floorOut
   ): { y: number; surface: SurfaceType } {
     let maxFloor = 0.0;
     let surface: SurfaceType = world.getBaseSurfaceAt(x, z);
@@ -331,7 +348,9 @@ export class WorldQuerySolver {
         }
       }
     }
-    return { y: maxFloor, surface };
+    out.y = maxFloor;
+    out.surface = surface;
+    return out;
   }
 
   public sampleSurfaceAtFoot(
@@ -664,13 +683,11 @@ export class WorldQuerySolver {
       return true;
     }
 
-    const probeDists = [0.42, 0.64];
-    const probeHeights = [0.36, 0.54, 1.05];
     const pad = 0.2;
 
-    for (let d = 0; d < probeDists.length; d++) {
-      const px = pos.x + fwdX * probeDists[d];
-      const pz = pos.z + fwdZ * probeDists[d];
+    for (let d = 0; d < DIVE_PROBE_DISTS.length; d++) {
+      const px = pos.x + fwdX * DIVE_PROBE_DISTS[d];
+      const pz = pos.z + fwdZ * DIVE_PROBE_DISTS[d];
       for (const box of world.colliders) {
         if (box.isStairStep && box.maxY <= pos.y + PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED + 0.04) {
           continue;
@@ -681,9 +698,9 @@ export class WorldQuerySolver {
           pz >= box.minZ - pad &&
           pz <= box.maxZ + pad
         ) {
-          for (let h = 0; h < probeHeights.length; h++) {
+          for (let h = 0; h < DIVE_PROBE_HEIGHTS.length; h++) {
             if (h === 0 && !box.isStairStep) continue;
-            const py = pos.y + probeHeights[h];
+            const py = pos.y + DIVE_PROBE_HEIGHTS[h];
             if (py >= box.minY && py <= box.maxY) {
               return true;
             }
@@ -840,6 +857,30 @@ export class WorldQuerySolver {
     return out;
   }
 
+  private recordCamHit(
+    out: CameraObstacleHit,
+    from: THREE.Vector3,
+    dx: number,
+    dy: number,
+    dz: number,
+    t: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    isGround = false
+  ): number {
+    out.hit = true;
+    out.t = t;
+    out.pointX = from.x + dx * t;
+    out.pointY = from.y + dy * t;
+    out.pointZ = from.z + dz * t;
+    out.normalX = nx;
+    out.normalY = ny;
+    out.normalZ = nz;
+    out.isGround = isGround;
+    return t;
+  }
+
   /**
    * Continuous sphere-swept camera collision check against ALL world geometry:
    * base ground plane, walls/steps/crates/towers/palms/ladders (`colliders`),
@@ -871,25 +912,12 @@ export class WorldQuerySolver {
 
     let bestT = 1.0001;
 
-    const recordCamHit = (t: number, nx: number, ny: number, nz: number, isGround = false) => {
-      bestT = t;
-      out.hit = true;
-      out.t = t;
-      out.pointX = from.x + dx * t;
-      out.pointY = from.y + dy * t;
-      out.pointZ = from.z + dz * t;
-      out.normalX = nx;
-      out.normalY = ny;
-      out.normalZ = nz;
-      out.isGround = isGround;
-    };
-
     // 1. Base terrain floor plane (asphalt 0.022 / grass 0.0)
     if (dy < -1e-6) {
       const tEst = THREE.MathUtils.clamp((0.022 + radius - from.y) / dy, 0, 1);
       const baseFloor = this.getBaseFloorY(world, from.x + dx * tEst, from.z + dz * tEst);
       const tGround = Math.max(0, (baseFloor + radius - from.y) / dy);
-      if (tGround < bestT) recordCamHit(tGround, 0, 1, 0, true);
+      if (tGround < bestT) bestT = this.recordCamHit(out, from, dx, dy, dz, tGround, 0, 1, 0, true);
     }
 
     // 2. All static box colliders
@@ -909,7 +937,9 @@ export class WorldQuerySolver {
         box.minZ - radius,
         box.maxZ + radius
       );
-      if (hit && hit.t < bestT) recordCamHit(hit.t, hit.nx, hit.ny, hit.nz, hit.ny > 0.7 && from.y >= box.maxY);
+      if (hit && hit.t < bestT) {
+        bestT = this.recordCamHit(out, from, dx, dy, dz, hit.t, hit.nx, hit.ny, hit.nz, hit.ny > 0.7 && from.y >= box.maxY);
+      }
     }
 
     // 3. All swinging doors (oriented slabs at live door.angle)
@@ -938,7 +968,9 @@ export class WorldQuerySolver {
         -halfThick - radius,
         halfThick + radius
       );
-      if (hit && hit.t < bestT) recordCamHit(hit.t, hit.nx, hit.ny, hit.nz);
+      if (hit && hit.t < bestT) {
+        bestT = this.recordCamHit(out, from, dx, dy, dz, hit.t, hit.nx, hit.ny, hit.nz);
+      }
     }
 
     // 4. All rotating sweeper machines (bumper bar + rotor + counterweight)
@@ -972,7 +1004,9 @@ export class WorldQuerySolver {
           -armHalf - radius,
           armHalf + radius
         );
-        if (hitArm && hitArm.t < bestT) recordCamHit(hitArm.t, hitArm.nx, hitArm.ny, hitArm.nz);
+        if (hitArm && hitArm.t < bestT) {
+          bestT = this.recordCamHit(out, from, dx, dy, dz, hitArm.t, hitArm.nx, hitArm.ny, hitArm.nz);
+        }
 
         const cwHalfZ = Math.max(0.15, sw.postRadius + 0.05);
         const hitCounter = sweepOrientedBox(
@@ -993,7 +1027,9 @@ export class WorldQuerySolver {
           -cwHalfZ - radius,
           cwHalfZ + radius
         );
-        if (hitCounter && hitCounter.t < bestT) recordCamHit(hitCounter.t, hitCounter.nx, hitCounter.ny, hitCounter.nz);
+        if (hitCounter && hitCounter.t < bestT) {
+          bestT = this.recordCamHit(out, from, dx, dy, dz, hitCounter.t, hitCounter.nx, hitCounter.ny, hitCounter.nz);
+        }
       }
     }
 
@@ -1003,7 +1039,7 @@ export class WorldQuerySolver {
       const rag = dummy.getActiveRagdoll?.();
       if (rag && rag.mode !== 'CALM') {
         if (rag.sweepSphereAgainstBodies(from.x, from.y, from.z, dx, dy, dz, radius, bestT, this.ragSphereTmp)) {
-          recordCamHit(this.ragSphereTmp.t, this.ragSphereTmp.nx, this.ragSphereTmp.ny, this.ragSphereTmp.nz);
+          bestT = this.recordCamHit(out, from, dx, dy, dz, this.ragSphereTmp.t, this.ragSphereTmp.nx, this.ragSphereTmp.ny, this.ragSphereTmp.nz);
         }
         continue;
       }
@@ -1022,7 +1058,9 @@ export class WorldQuerySolver {
         dummy.baseY + dummy.height + radius,
         dummy.radius + radius
       );
-      if (hitCyl && hitCyl.t < bestT) recordCamHit(hitCyl.t, hitCyl.nx, hitCyl.ny, hitCyl.nz);
+      if (hitCyl && hitCyl.t < bestT) {
+        bestT = this.recordCamHit(out, from, dx, dy, dz, hitCyl.t, hitCyl.nx, hitCyl.ny, hitCyl.nz);
+      }
     }
 
     return out;

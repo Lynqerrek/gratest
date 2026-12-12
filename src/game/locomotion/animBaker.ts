@@ -73,73 +73,60 @@ const _previewLadder: LadderPoseInfo = {
   mountBlend: 1,
 };
 
+function resolveBoneObject(joints: PlayerJoints, boneName: string): THREE.Object3D | undefined {
+  switch (boneName) {
+    case 'MotionPivot': return joints.rollPivot;
+    case 'Hips': return joints.pelvis;
+    case 'Spine': return joints.spine;
+    case 'Chest': return joints.chest;
+    case 'Neck': return joints.neck;
+    case 'Head': return joints.head;
+    case 'LeftUpperArm': return joints.leftShoulder;
+    case 'LeftForeArm': return joints.leftElbow;
+    case 'LeftHand': return joints.leftHand;
+    case 'RightUpperArm': return joints.rightShoulder;
+    case 'RightForeArm': return joints.rightElbow;
+    case 'RightHand': return joints.rightHand;
+    case 'LeftUpLeg': return joints.leftHip;
+    case 'LeftLeg': return joints.leftKnee;
+    case 'LeftFoot': return joints.leftFoot;
+    case 'RightUpLeg': return joints.rightHip;
+    case 'RightLeg': return joints.rightKnee;
+    case 'RightFoot': return joints.rightFoot;
+    default: return undefined;
+  }
+}
+
 function getBoneNodes(joints: PlayerJoints): Array<{
   nodeName: string;
   sboxBoneName: string;
   obj: THREE.Object3D;
   recordPosition: boolean;
 }> {
-  const byName: Record<string, THREE.Object3D> = {
-    MotionPivot: joints.rollPivot,
-    Hips: joints.pelvis,
-    Spine: joints.spine,
-    Chest: joints.chest,
-    Neck: joints.neck,
-    Head: joints.head,
-    LeftUpperArm: joints.leftShoulder,
-    LeftForeArm: joints.leftElbow,
-    LeftHand: joints.leftHand,
-    RightUpperArm: joints.rightShoulder,
-    RightForeArm: joints.rightElbow,
-    RightHand: joints.rightHand,
-    LeftUpLeg: joints.leftHip,
-    LeftLeg: joints.leftKnee,
-    LeftFoot: joints.leftFoot,
-    RightUpLeg: joints.rightHip,
-    RightLeg: joints.rightKnee,
-    RightFoot: joints.rightFoot,
-  };
-
   return HUMANOID_BONE_SPEC.map((spec) => ({
     nodeName: spec.name,
     sboxBoneName: spec.sboxBoneName,
-    obj: byName[spec.name],
+    obj: resolveBoneObject(joints, spec.name)!,
     recordPosition: spec.name === 'MotionPivot' || spec.name === 'Hips',
   }));
 }
 
-export function resetPlayerJointsToRest(joints: PlayerJoints): void {
-  joints.root.position.set(0, 0, 0);
-  joints.root.rotation.set(0, 0, 0);
-  joints.root.quaternion.identity();
+export function resetPlayerJointsToRest(joints: PlayerJoints, resetRotations = true): void {
+  if (resetRotations) {
+    joints.root.position.set(0, 0, 0);
+    joints.root.rotation.set(0, 0, 0);
+    joints.root.quaternion.identity();
+  }
 
-  const nodeLookup: Record<string, THREE.Object3D> = {
-    MotionPivot: joints.rollPivot,
-    Hips: joints.pelvis,
-    Spine: joints.spine,
-    Chest: joints.chest,
-    Neck: joints.neck,
-    Head: joints.head,
-    LeftUpperArm: joints.leftShoulder,
-    LeftForeArm: joints.leftElbow,
-    LeftHand: joints.leftHand,
-    RightUpperArm: joints.rightShoulder,
-    RightForeArm: joints.rightElbow,
-    RightHand: joints.rightHand,
-    LeftUpLeg: joints.leftHip,
-    LeftLeg: joints.leftKnee,
-    LeftFoot: joints.leftFoot,
-    RightUpLeg: joints.rightHip,
-    RightLeg: joints.rightKnee,
-    RightFoot: joints.rightFoot,
-  };
-
-  for (const spec of HUMANOID_BONE_SPEC) {
-    const obj = nodeLookup[spec.name];
+  for (let i = 0; i < HUMANOID_BONE_SPEC.length; i++) {
+    const spec = HUMANOID_BONE_SPEC[i];
+    const obj = resolveBoneObject(joints, spec.name);
     if (!obj) continue;
     obj.position.set(spec.restPos[0], spec.restPos[1], spec.restPos[2]);
-    obj.rotation.set(0, 0, 0);
-    obj.quaternion.identity();
+    if (resetRotations) {
+      obj.rotation.set(0, 0, 0);
+      obj.quaternion.identity();
+    }
   }
 }
 

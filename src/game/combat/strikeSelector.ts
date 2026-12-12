@@ -83,6 +83,12 @@ const STRIKE_PROFILES: Record<PunchStrikeType, StrikeProfile> = {
   LEFT_STOMP: { side: 'L', idealGap: 0.44, level: 'LOW', category: 'STOMP' },
 };
 
+const PRIMARY_PUNCH_POOL: readonly PunchStrikeType[] = [...PUNCH_STRIKES, 'STOMP', 'LEFT_STOMP'];
+const FALLBACK_PUNCH_LAYING_CROUCH: readonly PunchStrikeType[] = ['RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'];
+const FALLBACK_PUNCH_LAYING: readonly PunchStrikeType[] = ['STOMP', 'LEFT_STOMP', 'RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'];
+const FALLBACK_PUNCH_CLOSE: readonly PunchStrikeType[] = ['LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_UPPERCUT', 'RIGHT_UPPERCUT'];
+const FALLBACK_PUNCH_OPEN: readonly PunchStrikeType[] = ['JAB', 'RIGHT_CROSS', 'LEFT_OVERHAND', 'RIGHT_OVERHAND'];
+
 interface TargetSituation {
   edgeGap: number;
   hasDummy: boolean;
@@ -98,6 +104,17 @@ interface TargetSituation {
  * from live distance, target ragdoll/posture state, movement vector, and flow.
  */
 export class StrikeSelector {
+  private readonly poolTmp: PunchStrikeType[] = [];
+  private readonly sitTmp: TargetSituation = {
+    edgeGap: 0,
+    hasDummy: false,
+    isRagdoll: false,
+    isRagdollLimp: false,
+    isRagdollLayingDown: false,
+    isLowerTarget: false,
+    isFlooredTarget: false,
+  };
+
   private inspectTargetSituation(
     state: CombatRuntimeState,
     targetLock: TargetLockController,
@@ -131,15 +148,15 @@ export class StrikeSelector {
             state.lockedTargetChestWorld.y - ctx.pos.y < 0.78))
     );
     const isLowerTarget = Boolean(dummy && (state.combatTargetLower || isRagdoll));
-    return {
-      edgeGap,
-      hasDummy: Boolean(dummy),
-      isRagdoll,
-      isRagdollLimp,
-      isRagdollLayingDown,
-      isLowerTarget,
-      isFlooredTarget,
-    };
+    const out = this.sitTmp;
+    out.edgeGap = edgeGap;
+    out.hasDummy = Boolean(dummy);
+    out.isRagdoll = isRagdoll;
+    out.isRagdollLimp = isRagdollLimp;
+    out.isRagdollLayingDown = isRagdollLayingDown;
+    out.isLowerTarget = isLowerTarget;
+    out.isFlooredTarget = isFlooredTarget;
+    return out;
   }
 
   private isPunchAllowed(
@@ -221,29 +238,35 @@ export class StrikeSelector {
     targetLock.findCombatTarget(state, physics, ctx);
     const sit = this.inspectTargetSituation(state, targetLock, physics, ctx);
 
-    const eligible = KICK_STRIKES.filter((k) =>
-      this.isKickAllowed(k, sit, ctx.grounded, ctx.crouching)
-    );
-    const pool =
-      eligible.length > 0
-        ? eligible
-        : KICK_STRIKES.filter((k) => {
-            const prof = STRIKE_PROFILES[k];
-            if (!ctx.grounded) {
-              return (
-                prof.category === 'KNEE' ||
-                prof.category === 'PUSH_KICK' ||
-                prof.category === 'ROUNDHOUSE'
-              );
-            }
-            if (sit.isRagdollLayingDown) {
-              return prof.category === 'STOMP';
-            }
-            if (prof.category === 'STOMP') return false;
-            if (ctx.crouching && prof.category !== 'LOW_KICK') return false;
-            if (sit.isRagdollLimp && prof.category === 'ROUNDHOUSE') return false;
-            return prof.category === 'LOW_KICK' || prof.category === 'PUSH_KICK';
-          });
+    const poolTmp = this.poolTmp;
+    poolTmp.length = 0;
+    for (let i = 0; i < KICK_STRIKES.length; i++) {
+      const k = KICK_STRIKES[i];
+      if (this.isKickAllowed(k, sit, ctx.grounded, ctx.crouching)) {
+        poolTmp.push(k);
+      }
+    }
+    if (poolTmp.length === 0) {
+      for (let i = 0; i < KICK_STRIKES.length; i++) {
+        const k = KICK_STRIKES[i];
+        const prof = STRIKE_PROFILES[k];
+        if (!ctx.grounded) {
+          if (prof.category === 'KNEE' || prof.category === 'PUSH_KICK' || prof.category === 'ROUNDHOUSE') {
+            poolTmp.push(k);
+          }
+        } else if (sit.isRagdollLayingDown) {
+          if (prof.category === 'STOMP') poolTmp.push(k);
+        } else if (
+          prof.category !== 'STOMP' &&
+          (!ctx.crouching || prof.category === 'LOW_KICK') &&
+          (!sit.isRagdollLimp || prof.category !== 'ROUNDHOUSE') &&
+          (prof.category === 'LOW_KICK' || prof.category === 'PUSH_KICK')
+        ) {
+          poolTmp.push(k);
+        }
+      }
+    }
+    const pool: readonly PunchStrikeType[] = poolTmp;
 
     const lastWasLeg = isLegStrikeType(state.punchType);
     const lastSide = STRIKE_PROFILES[state.punchType].side;
@@ -362,18 +385,24 @@ export class StrikeSelector {
       state.punchComboStep = 0;
     }
 
-    const primaryPool: readonly PunchStrikeType[] = [...PUNCH_STRIKES, 'STOMP', 'LEFT_STOMP'];
-    const eligible = primaryPool.filter((s) => this.isPunchAllowed(s, sit, ctx.crouching));
-    const pool =
-      eligible.length > 0
-        ? eligible
+    const poolTmp = this.poolTmp;
+    poolTmp.length = 0;
+    for (let i = 0; i < PRIMARY_PUNCH_POOL.length; i++) {
+      const s = PRIMARY_PUNCH_POOL[i];
+      if (this.isPunchAllowed(s, sit, ctx.crouching)) {
+        poolTmp.push(s);
+      }
+    }
+    const pool: readonly PunchStrikeType[] =
+      poolTmp.length > 0
+        ? poolTmp
         : sit.isRagdollLayingDown
         ? ctx.crouching
-          ? (['RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
-          : (['STOMP', 'LEFT_STOMP', 'RIGHT_DOWN_BACKFIST', 'LEFT_DOWN_BACKFIST'] as const)
+          ? FALLBACK_PUNCH_LAYING_CROUCH
+          : FALLBACK_PUNCH_LAYING
         : sit.edgeGap < 0.35
-        ? (['LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_UPPERCUT', 'RIGHT_UPPERCUT'] as const)
-        : (['JAB', 'RIGHT_CROSS', 'LEFT_OVERHAND', 'RIGHT_OVERHAND'] as const);
+        ? FALLBACK_PUNCH_CLOSE
+        : FALLBACK_PUNCH_OPEN;
 
     const lastSide = STRIKE_PROFILES[state.punchType].side;
     const lastWasPunch = !isLegStrikeType(state.punchType);

@@ -10,6 +10,16 @@ import {
   PUNCH_BODY_DAMAGE_TABLE,
 } from './types';
 
+function getBasePartHitRadius(part: HitBodyPart): number {
+  return part === 'CHEST'
+    ? 0.36
+    : part === 'STOMACH'
+    ? 0.34
+    : part === 'HEAD'
+    ? 0.30
+    : 0.28;
+}
+
 /**
  * Evaluates strike collision: samples active striking joint world position,
  * scores multi-part dummy hits, detects wall/box/door impacts on kicks,
@@ -237,22 +247,11 @@ export class ImpactEvaluator {
             : isHook || isUppercut
             ? 0.18
             : 0.24) + (!ctx.grounded && isLegStrike ? 0.16 : 0);
-        const getPartHitRadius = (part: HitBodyPart): number => {
-          const base =
-            part === 'CHEST'
-              ? 0.36
-              : part === 'STOMACH'
-              ? 0.34
-              : part === 'HEAD'
-              ? 0.30
-              : 0.28;
-          return base + strikeReachPad3D;
-        };
-
         let hitBodyPart: HitBodyPart | null = null;
         let bestPartScore = Infinity;
         this.combatImpactPtTmp.copy(this.combatFistWorldTmp);
-        for (const part of HIT_BODY_PARTS) {
+        for (let pi = 0; pi < HIT_BODY_PARTS.length; pi++) {
+          const part = HIT_BODY_PARTS[pi];
           const pt = this.combatPartsTmp[part];
           const ankleDist = this.combatFistWorldTmp.distanceTo(pt);
           let fistDist = ankleDist;
@@ -270,6 +269,7 @@ export class ImpactEvaluator {
             }
           }
 
+          const partHitRadius = getBasePartHitRadius(part) + strikeReachPad3D;
           if (!allowFullRangeDummy) {
             // Early-frame contact triggers when striking foot/shin/knee approaches target (wider in mid-air before torso capsule overlap)
             const earlyRadius = !ctx.grounded && isLegStrike ? 0.56 : isKick ? 0.34 : 0.28;
@@ -279,14 +279,14 @@ export class ImpactEvaluator {
             const vertDist = Math.abs(samplePt.y - pt.y);
             const lowRecoveringHit =
               (isGettingUp || isActiveLimp || pt.y < ctx.pos.y + 1.10 || !ctx.grounded) &&
-              horizDist <= getPartHitRadius(part) + (!ctx.grounded ? 0.24 : 0.18) &&
+              horizDist <= partHitRadius + (!ctx.grounded ? 0.24 : 0.18) &&
               vertDist <= (!ctx.grounded ? 0.96 : 0.78);
             if (isStandingDummy) {
-              if (fistDist > getPartHitRadius(part) && !lowRecoveringHit) {
+              if (fistDist > partHitRadius && !lowRecoveringHit) {
                 continue;
               }
             } else {
-              if (fistDist > getPartHitRadius(part) + 0.20 && !lowRecoveringHit) {
+              if (fistDist > partHitRadius + 0.20 && !lowRecoveringHit) {
                 continue;
               }
             }

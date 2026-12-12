@@ -72,6 +72,13 @@ export interface WallCollisionHit {
   wallSlamKind?: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP';
 }
 
+export interface WallSlamHit {
+  nx: number;
+  nz: number;
+  inwardSpeed: number;
+  kind?: 'WALL_SLAM' | 'UPPER_BONK' | 'LOW_TRIP';
+}
+
 export interface AirBangHit {
   hit: boolean;
   kind: 'wall' | 'ceiling' | 'door' | 'dummy';

@@ -50,6 +50,16 @@ const _rollSpinQ = new THREE.Quaternion();
 const _rollFinalQ = new THREE.Quaternion();
 const _rollOutEuler = new THREE.Euler();
 
+function wrapPi(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function getBodyGroundClearance(pitch: number, roll: number): number {
+  const uprightProj = Math.abs(Math.cos(pitch) * Math.cos(roll));
+  const flatPelvisHeight = 0.105 + (pitch < -0.25 ? 0.032 : 0);
+  return THREE.MathUtils.lerp(flatPelvisHeight, 0.94, Math.pow(uprightProj, 1.35));
+}
+
 export function evaluateRagdollAndImpactStatePose(
   joints: PlayerJoints,
   anim: AnimRuntimeState,
@@ -420,7 +430,6 @@ export function evaluateRagdollAndImpactStatePose(
         TARGET.rKneeX = 0.36 - w2 * 0.22;
         ctx.blendLambda = 14;
       } else {
-        const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
         if (!anim.ragLandImpactRecorded) {
           anim.ragPitch = wrapPi(anim.ragPitch);
           anim.ragRoll = wrapPi(anim.ragRoll);
@@ -437,12 +446,6 @@ export function evaluateRagdollAndImpactStatePose(
           anim.ragSettleRoll = rollSign * THREE.MathUtils.clamp(Math.max(absRoll, minSideRoll), minSideRoll, 0.92);
           anim.ragLandImpactRecorded = true;
         }
-
-        const getBodyGroundClearance = (pitch: number, roll: number) => {
-          const uprightProj = Math.abs(Math.cos(pitch) * Math.cos(roll));
-          const flatPelvisHeight = 0.105 + (pitch < -0.25 ? 0.032 : 0);
-          return THREE.MathUtils.lerp(flatPelvisHeight, 0.94, Math.pow(uprightProj, 1.35));
-        };
 
         const faceDown = anim.ragSettlePitch >= 0;
         const sideSign = anim.ragSettleRoll >= 0 ? 1 : -1;

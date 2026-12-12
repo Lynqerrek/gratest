@@ -50,6 +50,158 @@ const _combatTargetDelta = new THREE.Vector3();
 const _combatStrikeDesL = new THREE.Vector3();
 const _combatStrikeDesR = new THREE.Vector3();
 
+const _strikeCurveOut = { load: 0, drive: 0 };
+const _kickPhasesOut = {
+  chamber: 0,
+  extend: 0,
+  rechamber: 0,
+  load: 0,
+  weight: 0,
+  hitRetreatT: 0,
+  setDownT: 0,
+};
+const _straightEndOut = { l: 0, u: 0, f: 0 };
+const _armGuardWork = {
+  lx: 0,
+  ly: 0,
+  lz: 0,
+  lHandPitch: 0,
+  lHandYaw: 0,
+  lHandRoll: 0,
+  lPoleX: 0,
+  lPoleY: 0,
+  lPoleZ: 0,
+  rx: 0,
+  ry: 0,
+  rz: 0,
+  rHandPitch: 0,
+  rHandYaw: 0,
+  rHandRoll: 0,
+  rPoleX: 0,
+  rPoleY: 0,
+  rPoleZ: 0,
+};
+
+function computeStraightEndpoint(
+  shL: number,
+  shU: number,
+  shF: number,
+  reachLen: number,
+  hasLockCoords: boolean,
+  tgtL: number,
+  tgtU: number,
+  tgtF: number
+): typeof _straightEndOut {
+  let dx: number;
+  let dy: number;
+  let dz: number;
+  if (hasLockCoords && tgtF > shF + 0.12) {
+    dx = tgtL - shL;
+    dy = tgtU - shU;
+    dz = tgtF - shF;
+  } else {
+    dx = -shL * 0.78;
+    dy = 0.055;
+    dz = 1.0;
+  }
+  const rawDist = Math.hypot(dx, dy, dz) || 1;
+  const useDist = hasLockCoords
+    ? THREE.MathUtils.clamp(rawDist, 0.44, reachLen)
+    : reachLen;
+  const scale = useDist / rawDist;
+  _straightEndOut.l = shL + dx * scale;
+  _straightEndOut.u = shU + dy * scale;
+  _straightEndOut.f = shF + dz * scale;
+  return _straightEndOut;
+}
+
+function setLGuard(x: number, y: number, z: number, w: number): void {
+  _armGuardWork.lx = THREE.MathUtils.lerp(_armGuardWork.lx, x, w);
+  _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, y, w);
+  _armGuardWork.lz = THREE.MathUtils.lerp(_armGuardWork.lz, z, w);
+}
+
+function setRGuard(x: number, y: number, z: number, w: number): void {
+  _armGuardWork.rx = THREE.MathUtils.lerp(_armGuardWork.rx, x, w);
+  _armGuardWork.ry = THREE.MathUtils.lerp(_armGuardWork.ry, y, w);
+  _armGuardWork.rz = THREE.MathUtils.lerp(_armGuardWork.rz, z, w);
+}
+
+function setLRotPole(
+  hp: number,
+  hy: number,
+  hr: number,
+  px: number,
+  py: number,
+  pz: number,
+  wRot: number,
+  wPole = wRot
+): void {
+  _armGuardWork.lHandPitch = THREE.MathUtils.lerp(_armGuardWork.lHandPitch, hp, wRot);
+  _armGuardWork.lHandYaw = THREE.MathUtils.lerp(_armGuardWork.lHandYaw, hy, wRot);
+  _armGuardWork.lHandRoll = THREE.MathUtils.lerp(_armGuardWork.lHandRoll, hr, wRot);
+  _armGuardWork.lPoleX = THREE.MathUtils.lerp(_armGuardWork.lPoleX, px, wPole);
+  _armGuardWork.lPoleY = THREE.MathUtils.lerp(_armGuardWork.lPoleY, py, wPole);
+  _armGuardWork.lPoleZ = THREE.MathUtils.lerp(_armGuardWork.lPoleZ, pz, wPole);
+}
+
+function setRRotPole(
+  hp: number,
+  hy: number,
+  hr: number,
+  px: number,
+  py: number,
+  pz: number,
+  wRot: number,
+  wPole = wRot
+): void {
+  _armGuardWork.rHandPitch = THREE.MathUtils.lerp(_armGuardWork.rHandPitch, hp, wRot);
+  _armGuardWork.rHandYaw = THREE.MathUtils.lerp(_armGuardWork.rHandYaw, hy, wRot);
+  _armGuardWork.rHandRoll = THREE.MathUtils.lerp(_armGuardWork.rHandRoll, hr, wRot);
+  _armGuardWork.rPoleX = THREE.MathUtils.lerp(_armGuardWork.rPoleX, px, wPole);
+  _armGuardWork.rPoleY = THREE.MathUtils.lerp(_armGuardWork.rPoleY, py, wPole);
+  _armGuardWork.rPoleZ = THREE.MathUtils.lerp(_armGuardWork.rPoleZ, pz, wPole);
+}
+
+function toRootX(cx: number, cz: number, chestCosRel: number, chestSinRel: number): number {
+  return cx * chestCosRel + cz * chestSinRel;
+}
+
+function toRootZ(cx: number, cz: number, chestCosRel: number, chestSinRel: number): number {
+  return -cx * chestSinRel + cz * chestCosRel;
+}
+
+function stepArmSpring(
+  pos: THREE.Vector3,
+  vel: THREE.Vector3,
+  des: THREE.Vector3,
+  k: number,
+  c: number,
+  subSpringDt: number,
+  isDownBackfistStrike: boolean
+): void {
+  for (let s = 0; s < 2; s++) {
+    vel.x += (k * (des.x - pos.x) - c * vel.x) * subSpringDt;
+    vel.y += (k * (des.y - pos.y) - c * vel.y) * subSpringDt;
+    vel.z += (k * (des.z - pos.z) - c * vel.z) * subSpringDt;
+    pos.x += vel.x * subSpringDt;
+    pos.y += vel.y * subSpringDt;
+    pos.z += vel.z * subSpringDt;
+  }
+  pos.x = THREE.MathUtils.clamp(pos.x, des.x - 0.52, des.x + 0.52);
+  pos.y = THREE.MathUtils.clamp(pos.y, des.y - 0.52, des.y + (isDownBackfistStrike ? 0.36 : 0.52));
+  pos.z = THREE.MathUtils.clamp(pos.z, des.z - 0.54, des.z + 0.46);
+}
+
+function setCombatArmWorldTarget(out: THREE.Vector3, sp: THREE.Vector3): void {
+  out.copy(_combatAnchorWorld).addScaledVector(_combatLeft, sp.x).addScaledVector(_combatFwd, sp.z);
+  out.y += sp.y;
+}
+
+function setCombatArmPoleLocal(out: THREE.Vector3, px: number, py: number, pz: number): void {
+  out.set(0, py, 0).addScaledVector(_combatLeft, px).addScaledVector(_combatFwd, pz).applyQuaternion(_chestInvQ).normalize();
+}
+
 // Asymmetric boxing strike envelope: crisp chamber, explosive snap, impact hold, clean guard retract
 export function strikeCurve(
   u: number,
@@ -72,7 +224,9 @@ export function strikeCurve(
       drive = 1 - THREE.MathUtils.smoothstep(u, holdEnd, retractEnd);
     }
   }
-  return { load, drive };
+  _strikeCurveOut.load = load;
+  _strikeCurveOut.drive = drive;
+  return _strikeCurveOut;
 }
 
 export function evalKickPhases(
@@ -114,11 +268,15 @@ export function evalKickPhases(
 
   if (!anim.kickHitActive) {
     const plantOut = THREE.MathUtils.smoothstep(activeStrikeP, rechamberEnd, plantEnd);
-    const setDownT = THREE.MathUtils.smoothstep(activeStrikeP, holdEnd + 0.04, plantEnd);
-    const rechamber =
+    _kickPhasesOut.chamber = chamber;
+    _kickPhasesOut.extend = rawExtend;
+    _kickPhasesOut.rechamber =
       THREE.MathUtils.smoothstep(activeStrikeP, holdEnd, rechamberEnd) * (1 - plantOut);
-    const weight = chamber * (1 - plantOut);
-    return { chamber, extend: rawExtend, rechamber, load, weight, hitRetreatT: 0, setDownT };
+    _kickPhasesOut.load = load;
+    _kickPhasesOut.weight = chamber * (1 - plantOut);
+    _kickPhasesOut.hitRetreatT = 0;
+    _kickPhasesOut.setDownT = THREE.MathUtils.smoothstep(activeStrikeP, holdEnd + 0.04, plantEnd);
+    return _kickPhasesOut;
   }
 
   const hitP = anim.kickHitAtP;
@@ -149,10 +307,14 @@ export function evalKickPhases(
   const plantStart = Math.max(pauseEnd + 0.10, retreatDoneP - 0.02);
   const plantEndHit = Math.min(plantEnd, plantStart + 0.24);
   const plantOut = THREE.MathUtils.smoothstep(activeStrikeP, plantStart, plantEndHit);
-  const setDownT = THREE.MathUtils.smoothstep(activeStrikeP, pauseEnd + 0.04, plantEndHit);
-  const rechamber = hitRetreatT * (1 - plantOut);
-  const weight = chamber * (1 - plantOut);
-  return { chamber, extend, rechamber, load, weight, hitRetreatT, setDownT };
+  _kickPhasesOut.chamber = chamber;
+  _kickPhasesOut.extend = extend;
+  _kickPhasesOut.rechamber = hitRetreatT * (1 - plantOut);
+  _kickPhasesOut.load = load;
+  _kickPhasesOut.weight = chamber * (1 - plantOut);
+  _kickPhasesOut.hitRetreatT = hitRetreatT;
+  _kickPhasesOut.setDownT = THREE.MathUtils.smoothstep(activeStrikeP, pauseEnd + 0.04, plantEndHit);
+  return _kickPhasesOut;
 }
 
 export function applyGroundedKickLegIK(
@@ -884,35 +1046,35 @@ export function applyCombatArmSpringIK(
 
   const leadT = (anim.combatStanceBlend + 1) * 0.5;
   // High, tight boxing/MMA guard (smoothly mirrors between Orthodox lead-left & Southpaw lead-right)
-  let lx =
+  _armGuardWork.lx =
     THREE.MathUtils.lerp(0.068, 0.082, leadT) +
     weaveX * THREE.MathUtils.lerp(0.55, 1.0, leadT);
-  let ly =
+  _armGuardWork.ly =
     THREE.MathUtils.lerp(0.208, 0.212, leadT) +
     weaveY * THREE.MathUtils.lerp(-0.35, 1.0, leadT) +
     handPulse * THREE.MathUtils.lerp(-0.6, 1.0, leadT);
-  let lz = THREE.MathUtils.lerp(0.218, 0.326, leadT) + handPulse * leadT;
-  let lHandPitch = THREE.MathUtils.lerp(-0.14, -0.16, leadT);
-  let lHandYaw = THREE.MathUtils.lerp(-0.62, -0.56, leadT);
-  let lHandRoll = THREE.MathUtils.lerp(0.12, 0.10, leadT);
-  let lPoleX = THREE.MathUtils.lerp(0.22, 0.30, leadT);
-  let lPoleY = THREE.MathUtils.lerp(-0.94, -0.84, leadT);
-  let lPoleZ = THREE.MathUtils.lerp(0.16, 0.24, leadT);
+  _armGuardWork.lz = THREE.MathUtils.lerp(0.218, 0.326, leadT) + handPulse * leadT;
+  _armGuardWork.lHandPitch = THREE.MathUtils.lerp(-0.14, -0.16, leadT);
+  _armGuardWork.lHandYaw = THREE.MathUtils.lerp(-0.62, -0.56, leadT);
+  _armGuardWork.lHandRoll = THREE.MathUtils.lerp(0.12, 0.10, leadT);
+  _armGuardWork.lPoleX = THREE.MathUtils.lerp(0.22, 0.30, leadT);
+  _armGuardWork.lPoleY = THREE.MathUtils.lerp(-0.94, -0.84, leadT);
+  _armGuardWork.lPoleZ = THREE.MathUtils.lerp(0.16, 0.24, leadT);
 
-  let rx =
+  _armGuardWork.rx =
     THREE.MathUtils.lerp(-0.082, -0.068, leadT) +
     weaveX * THREE.MathUtils.lerp(1.0, 0.55, leadT);
-  let ry =
+  _armGuardWork.ry =
     THREE.MathUtils.lerp(0.212, 0.208, leadT) +
     weaveY * THREE.MathUtils.lerp(1.0, -0.35, leadT) +
     handPulse * THREE.MathUtils.lerp(1.0, -0.6, leadT);
-  let rz = THREE.MathUtils.lerp(0.326, 0.218, leadT) + handPulse * (1 - leadT);
-  let rHandPitch = THREE.MathUtils.lerp(-0.16, -0.14, leadT);
-  let rHandYaw = THREE.MathUtils.lerp(0.56, 0.62, leadT);
-  let rHandRoll = THREE.MathUtils.lerp(-0.10, -0.12, leadT);
-  let rPoleX = THREE.MathUtils.lerp(-0.30, -0.22, leadT);
-  let rPoleY = THREE.MathUtils.lerp(-0.84, -0.94, leadT);
-  let rPoleZ = THREE.MathUtils.lerp(0.24, 0.16, leadT);
+  _armGuardWork.rz = THREE.MathUtils.lerp(0.326, 0.218, leadT) + handPulse * (1 - leadT);
+  _armGuardWork.rHandPitch = THREE.MathUtils.lerp(-0.16, -0.14, leadT);
+  _armGuardWork.rHandYaw = THREE.MathUtils.lerp(0.56, 0.62, leadT);
+  _armGuardWork.rHandRoll = THREE.MathUtils.lerp(-0.10, -0.12, leadT);
+  _armGuardWork.rPoleX = THREE.MathUtils.lerp(-0.30, -0.22, leadT);
+  _armGuardWork.rPoleY = THREE.MathUtils.lerp(-0.84, -0.94, leadT);
+  _armGuardWork.rPoleZ = THREE.MathUtils.lerp(0.24, 0.16, leadT);
 
   // Resolve soft-locked target position in character-local (_combatAnchorWorld) coordinates
   let hasLockCoords = false;
@@ -942,33 +1104,6 @@ export function applyCombatArmSpringIK(
     hasLockCoords = true;
   }
 
-  // Helper: compute exact straight-arm punch endpoint from actual shoulder position
-  const computeStraightEndpoint = (
-    shL: number,
-    shU: number,
-    shF: number,
-    reachLen: number
-  ): [number, number, number] => {
-    let dx: number;
-    let dy: number;
-    let dz: number;
-    if (hasLockCoords && tgtF > shF + 0.12) {
-      dx = tgtL - shL;
-      dy = tgtU - shU;
-      dz = tgtF - shF;
-    } else {
-      dx = -shL * 0.78;
-      dy = 0.055;
-      dz = 1.0;
-    }
-    const rawDist = Math.hypot(dx, dy, dz) || 1;
-    const useDist = hasLockCoords
-      ? THREE.MathUtils.clamp(rawDist, 0.44, reachLen)
-      : reachLen;
-    const scale = useDist / rawDist;
-    return [shL + dx * scale, shU + dy * scale, shF + dz * scale];
-  };
-
   let leftStriking = false;
   let rightStriking = false;
   let activeLoad = 0;
@@ -976,43 +1111,18 @@ export function applyCombatArmSpringIK(
   let isStraightStrike = false;
 
   if (hasActiveStrike) {
-    const setLGuard = (x: number, y: number, z: number, w: number) => {
-      lx = THREE.MathUtils.lerp(lx, x, w);
-      ly = THREE.MathUtils.lerp(ly, y, w);
-      lz = THREE.MathUtils.lerp(lz, z, w);
-    };
-    const setRGuard = (x: number, y: number, z: number, w: number) => {
-      rx = THREE.MathUtils.lerp(rx, x, w);
-      ry = THREE.MathUtils.lerp(ry, y, w);
-      rz = THREE.MathUtils.lerp(rz, z, w);
-    };
-    const setLRotPole = (hp: number, hy: number, hr: number, px: number, py: number, pz: number, wRot: number, wPole = wRot) => {
-      lHandPitch = THREE.MathUtils.lerp(lHandPitch, hp, wRot);
-      lHandYaw = THREE.MathUtils.lerp(lHandYaw, hy, wRot);
-      lHandRoll = THREE.MathUtils.lerp(lHandRoll, hr, wRot);
-      lPoleX = THREE.MathUtils.lerp(lPoleX, px, wPole);
-      lPoleY = THREE.MathUtils.lerp(lPoleY, py, wPole);
-      lPoleZ = THREE.MathUtils.lerp(lPoleZ, pz, wPole);
-    };
-    const setRRotPole = (hp: number, hy: number, hr: number, px: number, py: number, pz: number, wRot: number, wPole = wRot) => {
-      rHandPitch = THREE.MathUtils.lerp(rHandPitch, hp, wRot);
-      rHandYaw = THREE.MathUtils.lerp(rHandYaw, hy, wRot);
-      rHandRoll = THREE.MathUtils.lerp(rHandRoll, hr, wRot);
-      rPoleX = THREE.MathUtils.lerp(rPoleX, px, wPole);
-      rPoleY = THREE.MathUtils.lerp(rPoleY, py, wPole);
-      rPoleZ = THREE.MathUtils.lerp(rPoleZ, pz, wPole);
-    };
-
     if (punchType === 'JAB') {
       leftStriking = true;
       isStraightStrike = true;
       const { load, drive } = strikeCurve(activeStrikeP, 0.08, 0.27, 0.36, 0.85);
       activeLoad = load;
       activeDrive = drive;
-      const [hitL, hitU, hitF] = computeStraightEndpoint(lShL, lShU, lShF, 0.538);
-      lx = THREE.MathUtils.lerp(lx, hitL, drive);
-      ly = THREE.MathUtils.lerp(ly, hitU, drive);
-      lz = THREE.MathUtils.lerp(lz - load * 0.015, hitF, drive);
+      const { l: hitL, u: hitU, f: hitF } = computeStraightEndpoint(
+        lShL, lShU, lShF, 0.538, hasLockCoords, tgtL, tgtU, tgtF
+      );
+      _armGuardWork.lx = THREE.MathUtils.lerp(_armGuardWork.lx, hitL, drive);
+      _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, hitU, drive);
+      _armGuardWork.lz = THREE.MathUtils.lerp(_armGuardWork.lz - load * 0.015, hitF, drive);
       setLRotPole(-0.10, -1.42, 0.04, 0.20, -0.32, -0.92, drive);
       setRGuard(-0.068, 0.212, 0.215, Math.max(load, drive));
     } else if (punchType === 'RIGHT_CROSS') {
@@ -1021,14 +1131,16 @@ export function applyCombatArmSpringIK(
       const { load, drive } = strikeCurve(activeStrikeP, 0.11, 0.30, 0.40, 0.87);
       activeLoad = load;
       activeDrive = drive;
-      const [hitL, hitU, hitF] = computeStraightEndpoint(rShL, rShU, rShF, 0.538);
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.115, load), hitL, drive);
-      ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ry, 0.19, load), hitU, drive);
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.145, load), hitF, drive);
+      const { l: hitL, u: hitU, f: hitF } = computeStraightEndpoint(
+        rShL, rShU, rShF, 0.538, hasLockCoords, tgtL, tgtU, tgtF
+      );
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.115, load), hitL, drive);
+      _armGuardWork.ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ry, 0.19, load), hitU, drive);
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.145, load), hitF, drive);
       setRRotPole(-0.10, 1.44, -0.04, -0.18, -0.28, -0.94, drive);
       setLGuard(0.084, 0.212, 0.228, Math.max(load, drive));
-      lPoleX = THREE.MathUtils.lerp(lPoleX, 0.26, drive);
-      lPoleY = THREE.MathUtils.lerp(lPoleY, -0.90, drive);
+      _armGuardWork.lPoleX = THREE.MathUtils.lerp(_armGuardWork.lPoleX, 0.26, drive);
+      _armGuardWork.lPoleY = THREE.MathUtils.lerp(_armGuardWork.lPoleY, -0.90, drive);
     } else if (punchType === 'RIGHT_OVERHAND') {
       rightStriking = true;
       const { load, drive } = strikeCurve(activeStrikeP, 0.15, 0.37, 0.47, 0.90);
@@ -1036,10 +1148,12 @@ export function applyCombatArmSpringIK(
       activeDrive = drive;
       const loopArc = Math.sin(THREE.MathUtils.clamp((activeStrikeP - 0.15) / 0.22, 0, 1) * Math.PI);
       const crashW = Math.max(load * 0.45, drive);
-      const [hitL, hitU, hitF] = computeStraightEndpoint(rShL, rShU, rShF, 0.534);
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.24, load), hitL, drive) - loopArc * 0.20;
-      ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ry, 0.26, load), hitU, drive) + loopArc * 0.26;
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.06, load), hitF, drive);
+      const { l: hitL, u: hitU, f: hitF } = computeStraightEndpoint(
+        rShL, rShU, rShF, 0.534, hasLockCoords, tgtL, tgtU, tgtF
+      );
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.24, load), hitL, drive) - loopArc * 0.20;
+      _armGuardWork.ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ry, 0.26, load), hitU, drive) + loopArc * 0.26;
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.06, load), hitF, drive);
       setRRotPole(-0.08, -0.88, 0.06, -0.74, 0.76, -0.22, crashW);
       setLGuard(0.086, 0.214, 0.224, crashW);
     } else if (punchType === 'LEFT_OVERHAND') {
@@ -1049,10 +1163,12 @@ export function applyCombatArmSpringIK(
       activeDrive = drive;
       const loopArc = Math.sin(THREE.MathUtils.clamp((activeStrikeP - 0.15) / 0.22, 0, 1) * Math.PI);
       const crashW = Math.max(load * 0.45, drive);
-      const [hitL, hitU, hitF] = computeStraightEndpoint(lShL, lShU, lShF, 0.532);
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.24, load), hitL, drive) + loopArc * 0.20;
-      ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ly, 0.26, load), hitU, drive) + loopArc * 0.24;
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.07, load), hitF, drive);
+      const { l: hitL, u: hitU, f: hitF } = computeStraightEndpoint(
+        lShL, lShU, lShF, 0.532, hasLockCoords, tgtL, tgtU, tgtF
+      );
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.24, load), hitL, drive) + loopArc * 0.20;
+      _armGuardWork.ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ly, 0.26, load), hitU, drive) + loopArc * 0.24;
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.07, load), hitF, drive);
       setLRotPole(-0.08, 0.88, -0.06, 0.74, 0.74, -0.22, crashW);
       setRGuard(-0.072, 0.212, 0.214, crashW);
     } else if (punchType === 'RIGHT_DOWN_BACKFIST') {
@@ -1083,12 +1199,12 @@ export function applyCombatArmSpringIK(
       const hitL = rShL + ddx * dScale;
       const hitU = rShU + ddy * dScale;
       const hitF = rShF + ddz * dScale;
-      const rxUpper = THREE.MathUtils.lerp(rx, 0.06, load);
-      const ryUpper = THREE.MathUtils.lerp(ry, 0.38, load);
-      const rzUpper = THREE.MathUtils.lerp(rz, 0.14, load);
-      rx = THREE.MathUtils.lerp(rxUpper, hitL, fallDrop) - swingArc * 0.14;
-      ry = THREE.MathUtils.lerp(ryUpper, hitU, fallDrop);
-      rz = THREE.MathUtils.lerp(rzUpper, hitF, fallDrop) + swingArc * 0.10;
+      const rxUpper = THREE.MathUtils.lerp(_armGuardWork.rx, 0.06, load);
+      const ryUpper = THREE.MathUtils.lerp(_armGuardWork.ry, 0.38, load);
+      const rzUpper = THREE.MathUtils.lerp(_armGuardWork.rz, 0.14, load);
+      _armGuardWork.rx = THREE.MathUtils.lerp(rxUpper, hitL, fallDrop) - swingArc * 0.14;
+      _armGuardWork.ry = THREE.MathUtils.lerp(ryUpper, hitU, fallDrop);
+      _armGuardWork.rz = THREE.MathUtils.lerp(rzUpper, hitF, fallDrop) + swingArc * 0.10;
       setRRotPole(
         -0.16,
         -1.36,
@@ -1127,12 +1243,12 @@ export function applyCombatArmSpringIK(
       const hitL = lShL + ddx * dScale;
       const hitU = lShU + ddy * dScale;
       const hitF = lShF + ddz * dScale;
-      const lxUpper = THREE.MathUtils.lerp(lx, -0.06, load);
-      const lyUpper = THREE.MathUtils.lerp(ly, 0.38, load);
-      const lzUpper = THREE.MathUtils.lerp(lz, 0.14, load);
-      lx = THREE.MathUtils.lerp(lxUpper, hitL, fallDrop) + swingArc * 0.14;
-      ly = THREE.MathUtils.lerp(lyUpper, hitU, fallDrop);
-      lz = THREE.MathUtils.lerp(lzUpper, hitF, fallDrop) + swingArc * 0.10;
+      const lxUpper = THREE.MathUtils.lerp(_armGuardWork.lx, -0.06, load);
+      const lyUpper = THREE.MathUtils.lerp(_armGuardWork.ly, 0.38, load);
+      const lzUpper = THREE.MathUtils.lerp(_armGuardWork.lz, 0.14, load);
+      _armGuardWork.lx = THREE.MathUtils.lerp(lxUpper, hitL, fallDrop) + swingArc * 0.14;
+      _armGuardWork.ly = THREE.MathUtils.lerp(lyUpper, hitU, fallDrop);
+      _armGuardWork.lz = THREE.MathUtils.lerp(lzUpper, hitF, fallDrop) + swingArc * 0.10;
       setLRotPole(
         -0.16,
         1.36,
@@ -1153,9 +1269,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL, -0.14, 0.14) : 0.02;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.06, -0.52, 0.28) : 0.22;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, rShF + 0.38) : rShF + 0.34;
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.18, load), hitL, drive);
-      ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ry, -0.24, load), hitU, drive) - scoopArc * 0.15;
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.11, load), hitF, drive);
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.18, load), hitL, drive);
+      _armGuardWork.ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ry, -0.24, load), hitU, drive) - scoopArc * 0.15;
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.11, load), hitF, drive);
       setRRotPole(-0.14, -1.25, 0.0, -0.14, -0.98, -0.22, strikeW);
       setLGuard(0.086, 0.214, 0.226, strikeW);
     } else if (punchType === 'LEFT_UPPERCUT') {
@@ -1168,9 +1284,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL, -0.14, 0.14) : -0.02;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.06, -0.52, 0.28) : 0.22;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, lShF + 0.37) : lShF + 0.33;
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.18, load), hitL, drive);
-      ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ly, -0.23, load), hitU, drive) - scoopArc * 0.15;
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.12, load), hitF, drive);
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.18, load), hitL, drive);
+      _armGuardWork.ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ly, -0.23, load), hitU, drive) - scoopArc * 0.15;
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.12, load), hitF, drive);
       setLRotPole(-0.14, 1.25, 0.0, 0.14, -0.98, -0.22, strikeW);
       setRGuard(-0.074, 0.212, 0.216, strikeW);
     } else if (punchType === 'RIGHT_HOOK') {
@@ -1184,9 +1300,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL + 0.10, -0.04, 0.24) : 0.14;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU, -0.56, 0.22) : 0.15;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, rShF + 0.36) : rShF + 0.33;
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.25, load), hitL, drive) - arcFlare * 0.28;
-      ry = THREE.MathUtils.lerp(ry, hitU, swingW) + arcFlare * 0.03;
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.13, load), hitF, drive);
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.25, load), hitL, drive) - arcFlare * 0.28;
+      _armGuardWork.ry = THREE.MathUtils.lerp(_armGuardWork.ry, hitU, swingW) + arcFlare * 0.03;
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.13, load), hitF, drive);
       setRRotPole(-0.06, -0.32, 0.12, -0.95, 0.22, -0.14, swingW);
       setLGuard(0.088, 0.214, 0.228, swingW);
     } else if (punchType === 'LEFT_HOOK') {
@@ -1199,9 +1315,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL - 0.10, -0.24, 0.04) : -0.14;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU, -0.56, 0.22) : 0.15;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, lShF + 0.35) : lShF + 0.32;
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.25, load), hitL, drive) + arcFlare * 0.28;
-      ly = THREE.MathUtils.lerp(ly, hitU, swingW) + arcFlare * 0.03;
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.14, load), hitF, drive);
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.25, load), hitL, drive) + arcFlare * 0.28;
+      _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, hitU, swingW) + arcFlare * 0.03;
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.14, load), hitF, drive);
       setLRotPole(-0.06, 0.32, -0.12, 0.95, 0.22, -0.14, swingW);
       setRGuard(-0.072, 0.212, 0.216, swingW);
     } else if (punchType === 'RIGHT_BODY_HOOK') {
@@ -1214,9 +1330,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL + 0.04, -0.10, 0.22) : 0.09;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU, -0.32, -0.05) : -0.16;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, rShF + 0.35) : rShF + 0.32;
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.24, load), hitL, drive) - arcFlare * 0.24;
-      ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ry, -0.14, load), hitU, drive) - arcFlare * 0.06;
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.13, load), hitF, drive);
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.24, load), hitL, drive) - arcFlare * 0.24;
+      _armGuardWork.ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ry, -0.14, load), hitU, drive) - arcFlare * 0.06;
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.13, load), hitF, drive);
       setRRotPole(-0.08, -0.45, 0.08, -0.84, -0.52, -0.24, swingW);
       setLGuard(0.088, 0.214, 0.226, swingW);
     } else if (punchType === 'LEFT_BODY_HOOK') {
@@ -1229,9 +1345,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL - 0.04, -0.22, 0.10) : -0.09;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU, -0.32, -0.05) : -0.16;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, lShF + 0.34) : lShF + 0.31;
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.24, load), hitL, drive) + arcFlare * 0.24;
-      ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ly, -0.14, load), hitU, drive) - arcFlare * 0.06;
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.14, load), hitF, drive);
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.24, load), hitL, drive) + arcFlare * 0.24;
+      _armGuardWork.ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ly, -0.14, load), hitU, drive) - arcFlare * 0.06;
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.14, load), hitF, drive);
       setLRotPole(-0.08, 0.45, -0.08, 0.84, -0.52, -0.24, swingW);
       setRGuard(-0.072, 0.212, 0.216, swingW);
     } else if (punchType === 'RIGHT_BODY_CROSS') {
@@ -1249,15 +1365,15 @@ export function applyCombatArmSpringIK(
       const dz = bodyF - rShF;
       const rawDist = Math.hypot(dx, dy, dz) || 1;
       const sc = THREE.MathUtils.clamp(rawDist, 0.42, 0.538) / rawDist;
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.12, load), rShL + dx * sc, drive);
-      ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ry, -0.04, load), rShU + dy * sc, drive);
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.13, load), rShF + dz * sc, drive);
-      rHandPitch = THREE.MathUtils.lerp(rHandPitch, -0.10, dropW);
-      rHandYaw = THREE.MathUtils.lerp(rHandYaw, 1.38, drive);
-      rHandRoll = THREE.MathUtils.lerp(rHandRoll, 0.0, drive);
-      rPoleX = THREE.MathUtils.lerp(rPoleX, -0.20, drive);
-      rPoleY = THREE.MathUtils.lerp(rPoleY, -0.40, drive);
-      rPoleZ = THREE.MathUtils.lerp(rPoleZ, -0.89, drive);
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.12, load), rShL + dx * sc, drive);
+      _armGuardWork.ry = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ry, -0.04, load), rShU + dy * sc, drive);
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.13, load), rShF + dz * sc, drive);
+      _armGuardWork.rHandPitch = THREE.MathUtils.lerp(_armGuardWork.rHandPitch, -0.10, dropW);
+      _armGuardWork.rHandYaw = THREE.MathUtils.lerp(_armGuardWork.rHandYaw, 1.38, drive);
+      _armGuardWork.rHandRoll = THREE.MathUtils.lerp(_armGuardWork.rHandRoll, 0.0, drive);
+      _armGuardWork.rPoleX = THREE.MathUtils.lerp(_armGuardWork.rPoleX, -0.20, drive);
+      _armGuardWork.rPoleY = THREE.MathUtils.lerp(_armGuardWork.rPoleY, -0.40, drive);
+      _armGuardWork.rPoleZ = THREE.MathUtils.lerp(_armGuardWork.rPoleZ, -0.89, drive);
       setLGuard(0.088, 0.224, 0.232, dropW);
     } else if (punchType === 'LEFT_SHOVEL_HOOK') {
       leftStriking = true;
@@ -1269,9 +1385,9 @@ export function applyCombatArmSpringIK(
       const hitL = hasLockCoords ? THREE.MathUtils.clamp(tgtL - 0.02, -0.18, 0.10) : -0.05;
       const hitU = hasLockCoords ? THREE.MathUtils.clamp(tgtU, -0.26, 0.06) : -0.06;
       const hitF = hasLockCoords ? THREE.MathUtils.clamp(tgtF, 0.28, lShF + 0.36) : lShF + 0.33;
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.22, load), hitL, drive) + scoopArc * 0.18;
-      ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(ly, -0.18, load), hitU, drive) - scoopArc * 0.10;
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.14, load), hitF, drive);
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.22, load), hitL, drive) + scoopArc * 0.18;
+      _armGuardWork.ly = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.ly, -0.18, load), hitU, drive) - scoopArc * 0.10;
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.14, load), hitF, drive);
       setLRotPole(-0.08, 0.68, -0.08, 0.66, -0.72, -0.20, swingW);
       setRGuard(-0.072, 0.214, 0.218, swingW);
     } else if (punchType === 'RIGHT_ELBOW') {
@@ -1280,15 +1396,15 @@ export function applyCombatArmSpringIK(
       activeLoad = load;
       activeDrive = drive;
       const strikeW = Math.max(load * 0.45, drive);
-      rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rx, -0.20, load), 0.16, drive);
-      ry = THREE.MathUtils.lerp(ry, hasLockCoords ? THREE.MathUtils.clamp(tgtU * 0.55, 0.04, 0.18) : 0.11, strikeW);
-      rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rz, 0.12, load), 0.17, drive);
-      rHandPitch = THREE.MathUtils.lerp(rHandPitch, -0.06, strikeW);
-      rHandYaw = THREE.MathUtils.lerp(rHandYaw, -0.40, strikeW);
-      rHandRoll = THREE.MathUtils.lerp(rHandRoll, 0.0, strikeW);
-      rPoleX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rPoleX, -0.92, load), hasLockCoords ? THREE.MathUtils.clamp(tgtL + 0.22, -0.18, 0.48) : 0.26, drive);
-      rPoleY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rPoleY, 0.18, load), hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.08, 0.02, 0.38) : 0.28, drive);
-      rPoleZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rPoleZ, -0.28, load), 0.94, drive);
+      _armGuardWork.rx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rx, -0.20, load), 0.16, drive);
+      _armGuardWork.ry = THREE.MathUtils.lerp(_armGuardWork.ry, hasLockCoords ? THREE.MathUtils.clamp(tgtU * 0.55, 0.04, 0.18) : 0.11, strikeW);
+      _armGuardWork.rz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rz, 0.12, load), 0.17, drive);
+      _armGuardWork.rHandPitch = THREE.MathUtils.lerp(_armGuardWork.rHandPitch, -0.06, strikeW);
+      _armGuardWork.rHandYaw = THREE.MathUtils.lerp(_armGuardWork.rHandYaw, -0.40, strikeW);
+      _armGuardWork.rHandRoll = THREE.MathUtils.lerp(_armGuardWork.rHandRoll, 0.0, strikeW);
+      _armGuardWork.rPoleX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rPoleX, -0.92, load), hasLockCoords ? THREE.MathUtils.clamp(tgtL + 0.22, -0.18, 0.48) : 0.26, drive);
+      _armGuardWork.rPoleY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rPoleY, 0.18, load), hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.08, 0.02, 0.38) : 0.28, drive);
+      _armGuardWork.rPoleZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.rPoleZ, -0.28, load), 0.94, drive);
       setLGuard(0.088, 0.214, 0.228, strikeW);
     } else if (punchType === 'LEFT_ELBOW') {
       leftStriking = true;
@@ -1296,15 +1412,15 @@ export function applyCombatArmSpringIK(
       activeLoad = load;
       activeDrive = drive;
       const strikeW = Math.max(load * 0.45, drive);
-      lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lx, 0.20, load), -0.16, drive);
-      ly = THREE.MathUtils.lerp(ly, hasLockCoords ? THREE.MathUtils.clamp(tgtU * 0.55, 0.04, 0.18) : 0.11, strikeW);
-      lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lz, 0.12, load), 0.17, drive);
-      lHandPitch = THREE.MathUtils.lerp(lHandPitch, -0.06, strikeW);
-      lHandYaw = THREE.MathUtils.lerp(lHandYaw, 0.40, strikeW);
-      lHandRoll = THREE.MathUtils.lerp(lHandRoll, 0.0, strikeW);
-      lPoleX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lPoleX, 0.92, load), hasLockCoords ? THREE.MathUtils.clamp(tgtL - 0.22, -0.48, 0.18) : -0.26, drive);
-      lPoleY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lPoleY, 0.18, load), hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.08, 0.02, 0.38) : 0.28, drive);
-      lPoleZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(lPoleZ, -0.28, load), 0.94, drive);
+      _armGuardWork.lx = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lx, 0.20, load), -0.16, drive);
+      _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, hasLockCoords ? THREE.MathUtils.clamp(tgtU * 0.55, 0.04, 0.18) : 0.11, strikeW);
+      _armGuardWork.lz = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lz, 0.12, load), 0.17, drive);
+      _armGuardWork.lHandPitch = THREE.MathUtils.lerp(_armGuardWork.lHandPitch, -0.06, strikeW);
+      _armGuardWork.lHandYaw = THREE.MathUtils.lerp(_armGuardWork.lHandYaw, 0.40, strikeW);
+      _armGuardWork.lHandRoll = THREE.MathUtils.lerp(_armGuardWork.lHandRoll, 0.0, strikeW);
+      _armGuardWork.lPoleX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lPoleX, 0.92, load), hasLockCoords ? THREE.MathUtils.clamp(tgtL - 0.22, -0.48, 0.18) : -0.26, drive);
+      _armGuardWork.lPoleY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lPoleY, 0.18, load), hasLockCoords ? THREE.MathUtils.clamp(tgtU + 0.08, 0.02, 0.38) : 0.28, drive);
+      _armGuardWork.lPoleZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(_armGuardWork.lPoleZ, -0.28, load), 0.94, drive);
       setRGuard(-0.072, 0.212, 0.216, strikeW);
     } else if (isStomp) {
       // GTA V-style Stomp arm balance: arms flare slightly out/up during high knee cock, then whipping-side arm drives down on stomp
@@ -1324,9 +1440,6 @@ export function applyCombatArmSpringIK(
       activeLoad = liftT * (1 - stompDrive);
       activeDrive = stompDrive;
 
-      const toRootX = (cx: number, cz: number) => cx * chestCosRel + cz * chestSinRel;
-      const toRootZ = (cx: number, cz: number) => -cx * chestSinRel + cz * chestCosRel;
-
       // Non-stomping guard arm stays poised/balanced near chin-chest
       const gCx = ks * THREE.MathUtils.lerp(0.18, 0.11, stompDrive);
       const gCy = THREE.MathUtils.lerp(0.19, 0.14, stompDrive);
@@ -1344,15 +1457,15 @@ export function applyCombatArmSpringIK(
       const wpCz = THREE.MathUtils.lerp(-0.28, -0.58, stompDrive);
 
       if (kickIsLeft) {
-        setRGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setRRotPole(-0.10, 0.52, -0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setLGuard(toRootX(wCx, wCz), wCy, toRootZ(wCx, wCz), armW);
-        setLRotPole(0.0, -0.24, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setRGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(-0.10, 0.52, -0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setLGuard(toRootX(wCx, wCz, chestCosRel, chestSinRel), wCy, toRootZ(wCx, wCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(0.0, -0.24, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       } else {
-        setLGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setLRotPole(-0.10, -0.52, 0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setRGuard(toRootX(wCx, wCz), wCy, toRootZ(wCx, wCz), armW);
-        setRRotPole(0.0, 0.24, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setLGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(-0.10, -0.52, 0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setRGuard(toRootX(wCx, wCz, chestCosRel, chestSinRel), wCy, toRootZ(wCx, wCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(0.0, 0.24, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       }
     } else if (isFrontPushKick || isRoundhouseKick || isLowLegKick) {
       const { load, extend, weight } = isFrontPushKick
@@ -1364,9 +1477,6 @@ export function applyCombatArmSpringIK(
       activeDrive = extend;
       const armW = Math.max(weight * 0.74, extend);
       const ks = kickIsLeft ? -1 : 1;
-
-      const toRootX = (cx: number, cz: number) => cx * chestCosRel + cz * chestSinRel;
-      const toRootZ = (cx: number, cz: number) => -cx * chestSinRel + cz * chestCosRel;
 
       // 1) Non-kicking guard hand stays tucked high protecting chin in chest-aligned space
       const gCx = ks * 0.082;
@@ -1390,15 +1500,15 @@ export function applyCombatArmSpringIK(
       const wpCz = THREE.MathUtils.lerp(0.20, isFrontPushKick ? -0.58 : -0.56, armW);
 
       if (kickIsLeft) {
-        setRGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setRRotPole(-0.12, 0.55, -0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setLGuard(toRootX(rawWCx, rawWCz), rawWCy, toRootZ(rawWCx, rawWCz), armW);
-        setLRotPole(0.02, -0.28, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setRGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(-0.12, 0.55, -0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setLGuard(toRootX(rawWCx, rawWCz, chestCosRel, chestSinRel), rawWCy, toRootZ(rawWCx, rawWCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(0.02, -0.28, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       } else {
-        setLGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setLRotPole(-0.12, -0.55, 0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setRGuard(toRootX(rawWCx, rawWCz), rawWCy, toRootZ(rawWCx, rawWCz), armW);
-        setRRotPole(0.02, 0.28, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setLGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(-0.12, -0.55, 0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setRGuard(toRootX(rawWCx, rawWCz, chestCosRel, chestSinRel), rawWCy, toRootZ(rawWCx, rawWCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(0.02, 0.28, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       }
     } else {
       // CLINCH_KNEE / LEFT_CLINCH_KNEE: lead hand guards chin/frames target while knee-side arm whips down-back past hip
@@ -1415,9 +1525,6 @@ export function applyCombatArmSpringIK(
       activeDrive = extend;
       const armW = Math.max(weight * 0.80, extend);
       const ks = kickIsLeft ? -1 : 1;
-
-      const toRootX = (cx: number, cz: number) => cx * chestCosRel + cz * chestSinRel;
-      const toRootZ = (cx: number, cz: number) => -cx * chestSinRel + cz * chestCosRel;
 
       const closeTargetDist = combatTargetWorld
         ? Math.hypot(
@@ -1446,22 +1553,22 @@ export function applyCombatArmSpringIK(
       const wpCz = THREE.MathUtils.lerp(0.20, -0.54, armW);
 
       if (kickIsLeft) {
-        setRGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setRRotPole(-0.12, 0.55, -0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setLGuard(toRootX(rawWCx, rawWCz), rawWCy, toRootZ(rawWCx, rawWCz), armW);
-        setLRotPole(0.02, -0.28, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setRGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(-0.12, 0.55, -0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setLGuard(toRootX(rawWCx, rawWCz, chestCosRel, chestSinRel), rawWCy, toRootZ(rawWCx, rawWCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(0.02, -0.28, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       } else {
-        setLGuard(toRootX(gCx, gCz), gCy, toRootZ(gCx, gCz), armW);
-        setLRotPole(-0.12, -0.55, 0.10, toRootX(gpCx, gpCz), gpCy, toRootZ(gpCx, gpCz), armW);
-        setRGuard(toRootX(rawWCx, rawWCz), rawWCy, toRootZ(rawWCx, rawWCz), armW);
-        setRRotPole(0.02, 0.28, 0.0, toRootX(wpCx, wpCz), wpCy, toRootZ(wpCx, wpCz), armW);
+        setLGuard(toRootX(gCx, gCz, chestCosRel, chestSinRel), gCy, toRootZ(gCx, gCz, chestCosRel, chestSinRel), armW);
+        setLRotPole(-0.12, -0.55, 0.10, toRootX(gpCx, gpCz, chestCosRel, chestSinRel), gpCy, toRootZ(gpCx, gpCz, chestCosRel, chestSinRel), armW);
+        setRGuard(toRootX(rawWCx, rawWCz, chestCosRel, chestSinRel), rawWCy, toRootZ(rawWCx, rawWCz, chestCosRel, chestSinRel), armW);
+        setRRotPole(0.02, 0.28, 0.0, toRootX(wpCx, wpCz, chestCosRel, chestSinRel), wpCy, toRootZ(wpCx, wpCz, chestCosRel, chestSinRel), armW);
       }
     }
   }
 
   // Active-Ragdoll 2nd-Order Spring-Damper Arm Integration (character-anchor frame)
-  _combatStrikeDesL.set(lx, ly, lz);
-  _combatStrikeDesR.set(rx, ry, rz);
+  _combatStrikeDesL.set(_armGuardWork.lx, _armGuardWork.ly, _armGuardWork.lz);
+  _combatStrikeDesR.set(_armGuardWork.rx, _armGuardWork.ry, _armGuardWork.rz);
 
   if (!anim.armSpringInit) {
     anim.lArmSpringPos.copy(_combatStrikeDesL);
@@ -1472,29 +1579,29 @@ export function applyCombatArmSpringIK(
   }
 
   if (!anim.armPoseInit) {
-    anim.lHandPitchSpring = lHandPitch;
-    anim.lHandYawSpring = lHandYaw;
-    anim.lHandRollSpring = lHandRoll;
-    anim.rHandPitchSpring = rHandPitch;
-    anim.rHandYawSpring = rHandYaw;
-    anim.rHandRollSpring = rHandRoll;
-    anim.lArmPole.set(lPoleX, lPoleY, lPoleZ);
-    anim.rArmPole.set(rPoleX, rPoleY, rPoleZ);
+    anim.lHandPitchSpring = _armGuardWork.lHandPitch;
+    anim.lHandYawSpring = _armGuardWork.lHandYaw;
+    anim.lHandRollSpring = _armGuardWork.lHandRoll;
+    anim.rHandPitchSpring = _armGuardWork.rHandPitch;
+    anim.rHandYawSpring = _armGuardWork.rHandYaw;
+    anim.rHandRollSpring = _armGuardWork.rHandRoll;
+    anim.lArmPole.set(_armGuardWork.lPoleX, _armGuardWork.lPoleY, _armGuardWork.lPoleZ);
+    anim.rArmPole.set(_armGuardWork.rPoleX, _armGuardWork.rPoleY, _armGuardWork.rPoleZ);
     anim.armPoseInit = true;
   } else {
     const armPoseRate = 32;
-    anim.lHandPitchSpring = THREE.MathUtils.damp(anim.lHandPitchSpring, lHandPitch, armPoseRate, dt);
-    anim.lHandYawSpring = THREE.MathUtils.damp(anim.lHandYawSpring, lHandYaw, armPoseRate, dt);
-    anim.lHandRollSpring = THREE.MathUtils.damp(anim.lHandRollSpring, lHandRoll, armPoseRate, dt);
-    anim.rHandPitchSpring = THREE.MathUtils.damp(anim.rHandPitchSpring, rHandPitch, armPoseRate, dt);
-    anim.rHandYawSpring = THREE.MathUtils.damp(anim.rHandYawSpring, rHandYaw, armPoseRate, dt);
-    anim.rHandRollSpring = THREE.MathUtils.damp(anim.rHandRollSpring, rHandRoll, armPoseRate, dt);
-    anim.lArmPole.x = THREE.MathUtils.damp(anim.lArmPole.x, lPoleX, armPoseRate, dt);
-    anim.lArmPole.y = THREE.MathUtils.damp(anim.lArmPole.y, lPoleY, armPoseRate, dt);
-    anim.lArmPole.z = THREE.MathUtils.damp(anim.lArmPole.z, lPoleZ, armPoseRate, dt);
-    anim.rArmPole.x = THREE.MathUtils.damp(anim.rArmPole.x, rPoleX, armPoseRate, dt);
-    anim.rArmPole.y = THREE.MathUtils.damp(anim.rArmPole.y, rPoleY, armPoseRate, dt);
-    anim.rArmPole.z = THREE.MathUtils.damp(anim.rArmPole.z, rPoleZ, armPoseRate, dt);
+    anim.lHandPitchSpring = THREE.MathUtils.damp(anim.lHandPitchSpring, _armGuardWork.lHandPitch, armPoseRate, dt);
+    anim.lHandYawSpring = THREE.MathUtils.damp(anim.lHandYawSpring, _armGuardWork.lHandYaw, armPoseRate, dt);
+    anim.lHandRollSpring = THREE.MathUtils.damp(anim.lHandRollSpring, _armGuardWork.lHandRoll, armPoseRate, dt);
+    anim.rHandPitchSpring = THREE.MathUtils.damp(anim.rHandPitchSpring, _armGuardWork.rHandPitch, armPoseRate, dt);
+    anim.rHandYawSpring = THREE.MathUtils.damp(anim.rHandYawSpring, _armGuardWork.rHandYaw, armPoseRate, dt);
+    anim.rHandRollSpring = THREE.MathUtils.damp(anim.rHandRollSpring, _armGuardWork.rHandRoll, armPoseRate, dt);
+    anim.lArmPole.x = THREE.MathUtils.damp(anim.lArmPole.x, _armGuardWork.lPoleX, armPoseRate, dt);
+    anim.lArmPole.y = THREE.MathUtils.damp(anim.lArmPole.y, _armGuardWork.lPoleY, armPoseRate, dt);
+    anim.lArmPole.z = THREE.MathUtils.damp(anim.lArmPole.z, _armGuardWork.lPoleZ, armPoseRate, dt);
+    anim.rArmPole.x = THREE.MathUtils.damp(anim.rArmPole.x, _armGuardWork.rPoleX, armPoseRate, dt);
+    anim.rArmPole.y = THREE.MathUtils.damp(anim.rArmPole.y, _armGuardWork.rPoleY, armPoseRate, dt);
+    anim.rArmPole.z = THREE.MathUtils.damp(anim.rArmPole.z, _armGuardWork.rPoleZ, armPoseRate, dt);
   }
 
   if (!anim.combatVelInit) {
@@ -1611,33 +1718,14 @@ export function applyCombatArmSpringIK(
   const cR = rightStriking ? cStrike : cGuard;
 
   const subSpringDt = Math.min(0.025, dt) / 2;
-  const stepArmSpring = (pos: THREE.Vector3, vel: THREE.Vector3, des: THREE.Vector3, k: number, c: number) => {
-    for (let s = 0; s < 2; s++) {
-      vel.x += (k * (des.x - pos.x) - c * vel.x) * subSpringDt;
-      vel.y += (k * (des.y - pos.y) - c * vel.y) * subSpringDt;
-      vel.z += (k * (des.z - pos.z) - c * vel.z) * subSpringDt;
-      pos.x += vel.x * subSpringDt;
-      pos.y += vel.y * subSpringDt;
-      pos.z += vel.z * subSpringDt;
-    }
-    pos.x = THREE.MathUtils.clamp(pos.x, des.x - 0.52, des.x + 0.52);
-    pos.y = THREE.MathUtils.clamp(pos.y, des.y - 0.52, des.y + (isDownBackfistStrike ? 0.36 : 0.52));
-    pos.z = THREE.MathUtils.clamp(pos.z, des.z - 0.54, des.z + 0.46);
-  };
-  stepArmSpring(anim.lArmSpringPos, anim.lArmSpringVel, _combatStrikeDesL, kL, cL);
-  stepArmSpring(anim.rArmSpringPos, anim.rArmSpringVel, _combatStrikeDesR, kR, cR);
+  stepArmSpring(anim.lArmSpringPos, anim.lArmSpringVel, _combatStrikeDesL, kL, cL, subSpringDt, isDownBackfistStrike);
+  stepArmSpring(anim.rArmSpringPos, anim.rArmSpringVel, _combatStrikeDesR, kR, cR, subSpringDt, isDownBackfistStrike);
 
-  const setCombatTarget = (out: THREE.Vector3, sp: THREE.Vector3) => {
-    out.copy(_combatAnchorWorld).addScaledVector(_combatLeft, sp.x).addScaledVector(_combatFwd, sp.z);
-    out.y += sp.y;
-  };
-  setCombatTarget(_lhTargetWorld, anim.lArmSpringPos);
-  setCombatTarget(_rhTargetWorld, anim.rArmSpringPos);
+  setCombatArmWorldTarget(_lhTargetWorld, anim.lArmSpringPos);
+  setCombatArmWorldTarget(_rhTargetWorld, anim.rArmSpringPos);
 
-  const setCombatPole = (out: THREE.Vector3, px: number, py: number, pz: number) =>
-    out.set(0, py, 0).addScaledVector(_combatLeft, px).addScaledVector(_combatFwd, pz).applyQuaternion(_chestInvQ).normalize();
-  setCombatPole(_combatPoleL, anim.lArmPole.x, anim.lArmPole.y, anim.lArmPole.z);
-  setCombatPole(_combatPoleR, anim.rArmPole.x, anim.rArmPole.y, anim.rArmPole.z);
+  setCombatArmPoleLocal(_combatPoleL, anim.lArmPole.x, anim.lArmPole.y, anim.lArmPole.z);
+  setCombatArmPoleLocal(_combatPoleR, anim.rArmPole.x, anim.rArmPole.y, anim.rArmPole.z);
 
   const lReachMargin =
     isDownBackfistStrike && leftStriking

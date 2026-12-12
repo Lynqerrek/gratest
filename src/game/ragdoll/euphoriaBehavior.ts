@@ -16,6 +16,31 @@ import {
   orientBodyToQuat,
 } from './xpbdSolver';
 
+// [parent, child, activeStandMult, getUpMult, limpStunnedVal, limpCalmVal]
+const JOINT_DAMPING_TABLE: ReadonlyArray<
+  readonly [number, number, number, number, number, number]
+> = [
+  [SEG.PELVIS, SEG.SPINE, 1.0, 1.0, 3.4, 5.6],
+  [SEG.SPINE, SEG.CHEST, 1.0, 1.0, 3.4, 5.6],
+  [SEG.CHEST, SEG.NECK, 0.92, 0.88, 2.2, 3.6],
+  [SEG.NECK, SEG.HEAD, 0.9, 0.85, 2.0, 3.4],
+  [SEG.CHEST, SEG.L_UPPER_ARM, 0.72, 0.7, 1.8, 3.0],
+  [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, 0.78, 0.75, 1.6, 2.8],
+  [SEG.L_FORE_ARM, SEG.L_HAND, 0.65, 0.6, 1.2, 2.2],
+  [SEG.CHEST, SEG.R_UPPER_ARM, 0.72, 0.7, 1.8, 3.0],
+  [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, 0.78, 0.75, 1.6, 2.8],
+  [SEG.R_FORE_ARM, SEG.R_HAND, 0.65, 0.6, 1.2, 2.2],
+  [SEG.PELVIS, SEG.L_THIGH, 0.85, 0.8, 3.0, 4.4],
+  [SEG.L_THIGH, SEG.L_SHIN, 0.82, 0.75, 1.9, 3.0],
+  [SEG.L_SHIN, SEG.L_FOOT, 0.75, 0.65, 1.4, 2.4],
+  [SEG.PELVIS, SEG.R_THIGH, 0.85, 0.8, 3.0, 4.4],
+  [SEG.R_THIGH, SEG.R_SHIN, 0.82, 0.75, 1.9, 3.0],
+  [SEG.R_SHIN, SEG.R_FOOT, 0.75, 0.65, 1.4, 2.4],
+];
+
+const FOOT_SEGS = [SEG.L_FOOT, SEG.R_FOOT] as const;
+const HAND_SEGS = [SEG.L_HAND, SEG.R_HAND] as const;
+
 export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): void {
   const linAirDrag = Math.exp(-0.14 * dt);
   const angAirDrag = Math.exp(-0.95 * dt);
@@ -31,59 +56,23 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
   // GTA 5 Euphoria viscoelastic joint tone across all 16 joints
   if (ctx.mode === 'ACTIVE_STAND') {
     const jd = 10.5;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, jd, dt);
-    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, jd, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, jd * 0.92, dt);
-    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, jd * 0.9, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, jd * 0.72, dt);
-    applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, jd * 0.78, dt);
-    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, jd * 0.65, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, jd * 0.72, dt);
-    applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, jd * 0.78, dt);
-    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, jd * 0.65, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, jd * 0.85, dt);
-    applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, jd * 0.82, dt);
-    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, jd * 0.75, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, jd * 0.85, dt);
-    applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, jd * 0.82, dt);
-    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, jd * 0.75, dt);
+    for (let i = 0; i < JOINT_DAMPING_TABLE.length; i++) {
+      const row = JOINT_DAMPING_TABLE[i];
+      applyViscousJointDamping(ctx, row[0], row[1], jd * row[2], dt);
+    }
   } else if (ctx.mode === 'GET_UP') {
     const jd = 3.2;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, jd, dt);
-    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, jd, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, jd * 0.88, dt);
-    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, jd * 0.85, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, jd * 0.7, dt);
-    applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, jd * 0.75, dt);
-    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, jd * 0.6, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, jd * 0.7, dt);
-    applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, jd * 0.75, dt);
-    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, jd * 0.6, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, jd * 0.8, dt);
-    applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, jd * 0.75, dt);
-    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, jd * 0.65, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, jd * 0.8, dt);
-    applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, jd * 0.75, dt);
-    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, jd * 0.65, dt);
+    for (let i = 0; i < JOINT_DAMPING_TABLE.length; i++) {
+      const row = JOINT_DAMPING_TABLE[i];
+      applyViscousJointDamping(ctx, row[0], row[1], jd * row[3], dt);
+    }
   } else {
     const stunned = ctx.impactStunTimer > 0;
     const dampScale = ctx.impactWhipTimer > 0 ? 0.14 : 1.0;
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.SPINE, (stunned ? 3.4 : 5.6) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.SPINE, SEG.CHEST, (stunned ? 3.4 : 5.6) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.NECK, (stunned ? 2.2 : 3.6) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.NECK, SEG.HEAD, (stunned ? 2.0 : 3.4) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.L_UPPER_ARM, (stunned ? 1.8 : 3.0) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, (stunned ? 1.6 : 2.8) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.L_FORE_ARM, SEG.L_HAND, (stunned ? 1.2 : 2.2) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.CHEST, SEG.R_UPPER_ARM, (stunned ? 1.8 : 3.0) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, (stunned ? 1.6 : 2.8) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.R_FORE_ARM, SEG.R_HAND, (stunned ? 1.2 : 2.2) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.L_THIGH, (stunned ? 3.0 : 4.4) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.L_THIGH, SEG.L_SHIN, (stunned ? 1.9 : 3.0) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.L_SHIN, SEG.L_FOOT, (stunned ? 1.4 : 2.4) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.PELVIS, SEG.R_THIGH, (stunned ? 3.0 : 4.4) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.R_THIGH, SEG.R_SHIN, (stunned ? 1.9 : 3.0) * dampScale, dt);
-    applyViscousJointDamping(ctx, SEG.R_SHIN, SEG.R_FOOT, (stunned ? 1.4 : 2.4) * dampScale, dt);
+    for (let i = 0; i < JOINT_DAMPING_TABLE.length; i++) {
+      const row = JOINT_DAMPING_TABLE[i];
+      applyViscousJointDamping(ctx, row[0], row[1], (stunned ? row[4] : row[5]) * dampScale, dt);
+    }
   }
 
   if (ctx.mode === 'LIMP') {
@@ -667,7 +656,8 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     if (p > 0.28) {
       const footGain = THREE.MathUtils.smoothstep(p, 0.28, 0.72) * liftDrive;
       const kFoot = 38 * footGain;
-      for (const fIdx of [SEG.L_FOOT, SEG.R_FOOT]) {
+      for (let i = 0; i < FOOT_SEGS.length; i++) {
+        const fIdx = FOOT_SEGS[i];
         const fb = ctx.bodies[fIdx];
         const ft = ctx.getUpTargetPos[fIdx];
         fb.vel.x += THREE.MathUtils.clamp(kFoot * (ft.x - fb.pos.x) - 6.5 * fb.vel.x, -16, 16) * dt;
@@ -677,7 +667,8 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     if (p > 0.14 && p < 0.74) {
       const handPushGain = Math.sin(THREE.MathUtils.clamp((p - 0.14) / 0.60, 0, 1) * Math.PI) * liftDrive;
       const kHand = 24 * handPushGain;
-      for (const hIdx of [SEG.L_HAND, SEG.R_HAND]) {
+      for (let i = 0; i < HAND_SEGS.length; i++) {
+        const hIdx = HAND_SEGS[i];
         const hb = ctx.bodies[hIdx];
         const ht = ctx.getUpTargetPos[hIdx];
         hb.vel.x += THREE.MathUtils.clamp(kHand * (ht.x - hb.pos.x) - 5.2 * hb.vel.x, -14, 14) * dt;

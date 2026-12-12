@@ -45,6 +45,26 @@ export class LocomotionController {
   private readonly climb: ClimbController;
   private readonly ladder: LadderController;
   private readonly ragdollBridge: RagdollBridgeController;
+  private readonly dirOut: DirectionalInput = {
+    inputX: 0,
+    inputZ: 0,
+    hasMoveInput: false,
+    movingBackward: false,
+    desiredDirX: 0,
+    desiredDirZ: 0,
+    normFwd: 0,
+    normSide: 0,
+  };
+  private readonly wallOut: WallContactResult = {
+    desiredDirX: 0,
+    desiredDirZ: 0,
+    blockedAgainstWall: false,
+    wallContact: false,
+    wallBlockNx: 0,
+    wallBlockNz: 0,
+    wallBlockMaxBoxY: 0,
+    wallBlockMinBoxY: 0,
+  };
 
   constructor(
     staminaSprint: StaminaSprintController,
@@ -100,16 +120,16 @@ export class LocomotionController {
       }
     }
 
-    return {
-      inputX,
-      inputZ,
-      hasMoveInput,
-      movingBackward,
-      desiredDirX,
-      desiredDirZ,
-      normFwd,
-      normSide,
-    };
+    const out = this.dirOut;
+    out.inputX = inputX;
+    out.inputZ = inputZ;
+    out.hasMoveInput = hasMoveInput;
+    out.movingBackward = movingBackward;
+    out.desiredDirX = desiredDirX;
+    out.desiredDirZ = desiredDirZ;
+    out.normFwd = normFwd;
+    out.normSide = normSide;
+    return out;
   }
 
   public resolveWallContact(
@@ -179,16 +199,16 @@ export class LocomotionController {
       }
     }
 
-    return {
-      desiredDirX,
-      desiredDirZ,
-      blockedAgainstWall,
-      wallContact,
-      wallBlockNx,
-      wallBlockNz,
-      wallBlockMaxBoxY,
-      wallBlockMinBoxY,
-    };
+    const out = this.wallOut;
+    out.desiredDirX = desiredDirX;
+    out.desiredDirZ = desiredDirZ;
+    out.blockedAgainstWall = blockedAgainstWall;
+    out.wallContact = wallContact;
+    out.wallBlockNx = wallBlockNx;
+    out.wallBlockNz = wallBlockNz;
+    out.wallBlockMaxBoxY = wallBlockMaxBoxY;
+    out.wallBlockMinBoxY = wallBlockMinBoxY;
+    return out;
   }
 
   public stepWallSlamState(

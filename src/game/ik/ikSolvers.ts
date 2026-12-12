@@ -78,13 +78,12 @@ export function sampleStairAwareFootprint(
     FOOT_PROBE_RADIUS
   );
 
-  const isValid = (h: number) => h >= lowBoundY && h <= highBoundY;
-  const midOk = isValid(rawMid);
-  const ballOk = isValid(rawBall);
-  const heelOk = isValid(rawHeel);
-  const toeOk = isValid(rawToe);
-  const edgeLOk = isValid(rawEdgeL);
-  const edgeROk = isValid(rawEdgeR);
+  const midOk = rawMid >= lowBoundY && rawMid <= highBoundY;
+  const ballOk = rawBall >= lowBoundY && rawBall <= highBoundY;
+  const heelOk = rawHeel >= lowBoundY && rawHeel <= highBoundY;
+  const toeOk = rawToe >= lowBoundY && rawToe <= highBoundY;
+  const edgeLOk = rawEdgeL >= lowBoundY && rawEdgeL <= highBoundY;
+  const edgeROk = rawEdgeR >= lowBoundY && rawEdgeR <= highBoundY;
 
   let nudgeFwd = 0;
 

@@ -16,9 +16,76 @@ const { PLAYER_RADIUS, STAND_HEIGHT, CROUCH_HEIGHT, STEP_UP_MAX_AIR } = PHYSICS_
  */
 export class RagdollBridgeController {
   private readonly staminaSprint: StaminaSprintController;
+  private readonly ragRefTmp: {
+    currentRotation: number;
+    surface: MovementRuntimeState['currentSurface'];
+    grounded: boolean;
+  } = {
+    currentRotation: 0,
+    surface: 'asphalt',
+    grounded: true,
+  };
+  private readonly ragSweepVelTmp = { x: 0, y: 0, z: 0 };
+  private activeRagState: MovementRuntimeState | null = null;
+  private activeRagPhysics: PhysicsEngine | null = null;
+  private activeRagCombat: CombatEngine | null = null;
+  private activeRagCtx: MovementStepContext | null = null;
+  private readonly ragCallbacksTmp: Parameters<RagdollEngine['stepPlayerFall']>[7];
 
   constructor(staminaSprint: StaminaSprintController) {
     this.staminaSprint = staminaSprint;
+    this.ragCallbacksTmp = {
+      isWasted: () => Boolean(this.activeRagState?.wasted),
+      getFloorHeightUnder: (x, z, y) =>
+        this.activeRagPhysics!.getFloorHeightUnder(x, z, y, STEP_UP_MAX_AIR),
+      onFallDamage: (impactSpeed, surface) => {
+        const s = this.activeRagState!;
+        const c = this.activeRagCtx!;
+        this.staminaSprint.applyFallDamage(s, impactSpeed, c.settings, surface, c.onWasted);
+      },
+      onFloorImpact: (x, floorY, z, slapScale) => {
+        const c = this.activeRagCtx!;
+        c.onSpawnImpactFx(x, floorY, z, slapScale);
+        c.onCameraImpactVel(-(slapScale * 3.2));
+      },
+      onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw, recoveryIk) => {
+        const state = this.activeRagState!;
+        if (state.wasted) return;
+        const physics = this.activeRagPhysics!;
+        const combat = this.activeRagCombat!;
+        const ctx = this.activeRagCtx!;
+        this.clearTransientActions(state, combat);
+        physics.resetCollisionContacts();
+        state.currentRotation = recoveredYaw;
+        state.aimingRotation = recoveredYaw;
+        state.prevRotation = recoveredYaw;
+        state.lastYawRate = 0;
+        const preservedPelvisY = ctx.playerRig.joints.pelvis.position.y;
+        ctx.playerRig.applyBodyStats(ctx.settings.muscle, ctx.settings.fat);
+        state.pos.set(pelvisX, floorY, pelvisZ);
+        state.vel.set(0, 0, 0);
+        state.grounded = true;
+        state.airborneStartY = floorY;
+        state.airborneTime = 0;
+        state.jumpedIntoAir = false;
+        state.visualStepOffsetY = 0;
+        if (
+          ctx.playerRagdoll.isGetUpLowRoof() ||
+          !physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
+        ) {
+          state.crouching = true;
+          state.crouchWanted = false;
+        } else {
+          state.crouching = false;
+          state.crouchWanted = false;
+        }
+        const nextState: MovementState = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
+        state.state = nextState;
+        ctx.playerRig.joints.root.position.copy(state.pos);
+        ctx.playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
+        ctx.resetAnimRuntime(nextState, preservedPelvisY, recoveryIk);
+      },
+    };
   }
 
   public clearTransientActions(state: MovementRuntimeState, combat?: CombatEngine): void {
@@ -488,11 +555,14 @@ export class RagdollBridgeController {
     // 0. Heavy GTA-Style 17-Segment Articulated Rigid-Body Ragdoll & Floor Get-Up
     if (ragdollEngine.playerState.active) {
       combat.cancel();
-      const ragRef = {
-        currentRotation: state.currentRotation,
-        surface: state.currentSurface,
-        grounded: state.grounded,
-      };
+      const ragRef = this.ragRefTmp;
+      ragRef.currentRotation = state.currentRotation;
+      ragRef.surface = state.currentSurface;
+      ragRef.grounded = state.grounded;
+      this.activeRagState = state;
+      this.activeRagPhysics = physics;
+      this.activeRagCombat = combat;
+      this.activeRagCtx = ctx;
       const ragResult = ragdollEngine.stepPlayerFall(
         ctx.playerRagdoll,
         dt,
@@ -501,57 +571,7 @@ export class RagdollBridgeController {
         ragRef,
         physics.world.dummies,
         state.wasted,
-        {
-          isWasted: () => state.wasted,
-          getFloorHeightUnder: (x, z, y) =>
-            physics.getFloorHeightUnder(x, z, y, STEP_UP_MAX_AIR),
-          onFallDamage: (impactSpeed, surface) => {
-            this.staminaSprint.applyFallDamage(
-              state,
-              impactSpeed,
-              ctx.settings,
-              surface,
-              ctx.onWasted
-            );
-          },
-          onFloorImpact: (x, floorY, z, slapScale) => {
-            ctx.onSpawnImpactFx(x, floorY, z, slapScale);
-            ctx.onCameraImpactVel(-(slapScale * 3.2));
-          },
-          onRecovered: (pelvisX, floorY, pelvisZ, recoveredYaw, recoveryIk) => {
-            if (state.wasted) return;
-            this.clearTransientActions(state, combat);
-            physics.resetCollisionContacts();
-            state.currentRotation = recoveredYaw;
-            state.aimingRotation = recoveredYaw;
-            state.prevRotation = recoveredYaw;
-            state.lastYawRate = 0;
-            const preservedPelvisY = ctx.playerRig.joints.pelvis.position.y;
-            ctx.playerRig.applyBodyStats(ctx.settings.muscle, ctx.settings.fat);
-            state.pos.set(pelvisX, floorY, pelvisZ);
-            state.vel.set(0, 0, 0);
-            state.grounded = true;
-            state.airborneStartY = floorY;
-            state.airborneTime = 0;
-            state.jumpedIntoAir = false;
-            state.visualStepOffsetY = 0;
-            if (
-              ctx.playerRagdoll.isGetUpLowRoof() ||
-              !physics.hasOverheadClearance(state.pos.x, state.pos.y, state.pos.z, STAND_HEIGHT)
-            ) {
-              state.crouching = true;
-              state.crouchWanted = false;
-            } else {
-              state.crouching = false;
-              state.crouchWanted = false;
-            }
-            const nextState: MovementState = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
-            state.state = nextState;
-            ctx.playerRig.joints.root.position.copy(state.pos);
-            ctx.playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
-            ctx.resetAnimRuntime(nextState, preservedPelvisY, recoveryIk);
-          },
-        }
+        this.ragCallbacksTmp
       );
 
       state.currentSurface = ragRef.surface;
@@ -620,6 +640,9 @@ export class RagdollBridgeController {
         state.moveBlendRatio = 0;
         ctx.onSpawnImpactFx(swHit.contactX, swHit.contactY, swHit.contactZ, swHit.strength);
         ctx.onCameraImpactVel(-(2.8 + swHit.strength * 1.4));
+        this.ragSweepVelTmp.x = swHit.sweepVelX;
+        this.ragSweepVelTmp.y = swHit.sweepVelY;
+        this.ragSweepVelTmp.z = swHit.sweepVelZ;
         this.startFallRagdoll(
           state,
           ragdollEngine,
@@ -635,7 +658,7 @@ export class RagdollBridgeController {
           false,
           'SWEEPER_HIT',
           swHit.hitHeight,
-          { x: swHit.sweepVelX, y: swHit.sweepVelY, z: swHit.sweepVelZ },
+          this.ragSweepVelTmp,
           combat
         );
         return true;

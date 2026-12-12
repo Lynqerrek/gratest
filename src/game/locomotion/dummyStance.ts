@@ -8,7 +8,7 @@ import {
   SwingingDoor,
   WorldBoxCollider,
 } from '../types';
-import { HUMANOID_BONE_SPEC } from './spec';
+import { resetPlayerJointsToRest } from './animBaker';
 
 const DUMMY_THIGH_LEN = 0.415;
 const DUMMY_SHIN_LEN = 0.395;
@@ -163,6 +163,10 @@ export class HumanDummyBoxingStance {
   private readonly _rAnkleTargetWorld = new THREE.Vector3();
   private readonly _lHipWorld = new THREE.Vector3();
   private readonly _rHipWorld = new THREE.Vector3();
+  private readonly _lIdeal = { x: 0, z: 0, yaw: 0 };
+  private readonly _rIdeal = { x: 0, z: 0, yaw: 0 };
+  private _springVal = 0;
+  private _springVel = 0;
 
   constructor(
     joints: PlayerJoints,
@@ -305,6 +309,39 @@ export class HumanDummyBoxingStance {
     this.applyPose();
   }
 
+  private initFootState(
+    f: DummyFootState,
+    cx: number,
+    cz: number,
+    effYaw: number,
+    fwdX: number,
+    fwdZ: number,
+    leftX: number,
+    leftZ: number,
+    locX: number,
+    locZ: number,
+    locYaw: number
+  ): void {
+    const wx = cx + leftX * locX + fwdX * locZ;
+    const wz = cz + leftZ * locX + fwdZ * locZ;
+    f.worldX = wx;
+    f.worldZ = wz;
+    f.worldYaw = normalizeAngleRad(effYaw + locYaw);
+    f.stepping = false;
+    f.stepT = 0;
+    f.stepDuration = 0.2;
+    f.startX = wx;
+    f.startZ = wz;
+    f.startYaw = f.worldYaw;
+    f.goalX = wx;
+    f.goalZ = wz;
+    f.goalYaw = f.worldYaw;
+    f.arcHeight = 0.08;
+    f.surfaceY = this.sampleGround(wx, wz, this.baseY);
+    f.liftY = 0;
+    f.pitch = 0;
+  }
+
   private resetFootIKState(): void {
     const cx = this.homeX + this.staggerX;
     const cz = this.homeZ + this.staggerZ;
@@ -314,61 +351,13 @@ export class HumanDummyBoxingStance {
     const leftX = Math.cos(effYaw);
     const leftZ = -Math.sin(effYaw);
 
-    const initFoot = (f: DummyFootState, locX: number, locZ: number, locYaw: number) => {
-      const wx = cx + leftX * locX + fwdX * locZ;
-      const wz = cz + leftZ * locX + fwdZ * locZ;
-      f.worldX = wx;
-      f.worldZ = wz;
-      f.worldYaw = normalizeAngleRad(effYaw + locYaw);
-      f.stepping = false;
-      f.stepT = 0;
-      f.stepDuration = 0.2;
-      f.startX = wx;
-      f.startZ = wz;
-      f.startYaw = f.worldYaw;
-      f.goalX = wx;
-      f.goalZ = wz;
-      f.goalYaw = f.worldYaw;
-      f.arcHeight = 0.08;
-      f.surfaceY = this.sampleGround(wx, wz, this.baseY);
-      f.liftY = 0;
-      f.pitch = 0;
-    };
-
-    initFoot(this.lFoot, 0.135, 0.165, 0.18);
-    initFoot(this.rFoot, -0.145, -0.175, -0.34);
+    this.initFootState(this.lFoot, cx, cz, effYaw, fwdX, fwdZ, leftX, leftZ, 0.135, 0.165, 0.18);
+    this.initFootState(this.rFoot, cx, cz, effYaw, fwdX, fwdZ, leftX, leftZ, -0.145, -0.175, -0.34);
   }
 
   private restoreRestOffsets(): void {
     const j = this.joints;
-    const nodeLookup: Record<string, THREE.Object3D> = {
-      MotionPivot: j.rollPivot,
-      Hips: j.pelvis,
-      Spine: j.spine,
-      Chest: j.chest,
-      Neck: j.neck,
-      Head: j.head,
-      LeftUpperArm: j.leftShoulder,
-      LeftForeArm: j.leftElbow,
-      LeftHand: j.leftHand,
-      RightUpperArm: j.rightShoulder,
-      RightForeArm: j.rightElbow,
-      RightHand: j.rightHand,
-      LeftUpLeg: j.leftHip,
-      LeftLeg: j.leftKnee,
-      LeftFoot: j.leftFoot,
-      RightUpLeg: j.rightHip,
-      RightLeg: j.rightKnee,
-      RightFoot: j.rightFoot,
-    };
-
-    for (const spec of HUMANOID_BONE_SPEC) {
-      const obj = nodeLookup[spec.name];
-      if (!obj) continue;
-      obj.position.set(spec.restPos[0], spec.restPos[1], spec.restPos[2]);
-      obj.rotation.set(0, 0, 0);
-      obj.quaternion.identity();
-    }
+    resetPlayerJointsToRest(j, true);
 
     j.root.position.set(this.homeX + this.staggerX, this.baseY, this.homeZ + this.staggerZ);
     j.root.rotation.set(0, this.yaw, 0);
@@ -835,31 +824,6 @@ export class HumanDummyBoxingStance {
       if (this.guardBlend > 0.996) this.guardBlend = 1;
     }
 
-    const stepSpring = (
-      val: number,
-      vel: number,
-      k: number,
-      c: number,
-      minV: number,
-      maxV: number
-    ): [number, number] => {
-      const acc = -k * val - c * vel;
-      const nextVel = vel + acc * safeDt;
-      let nextVal = val + nextVel * safeDt;
-      let clampedVel = nextVel;
-      if (nextVal < minV) {
-        nextVal = minV;
-        if (clampedVel < 0) clampedVel *= -0.2;
-      } else if (nextVal > maxV) {
-        nextVal = maxV;
-        if (clampedVel > 0) clampedVel *= -0.2;
-      }
-      if (Math.abs(nextVal) < 0.0004 && Math.abs(clampedVel) < 0.002) {
-        return [0, 0];
-      }
-      return [nextVal, clampedVel];
-    };
-
     // GTA 5 Euphoria-style lose-balance controller (tuned 1.7x less likely to lose balance):
     const lossBlend = THREE.MathUtils.clamp((this.balanceLoss - 0.35) / 0.72, 0, 1);
     if (lossBlend > 0.08) {
@@ -913,16 +877,23 @@ export class HumanDummyBoxingStance {
     // Upright spring stiffness drops during lose-balance so lean hangs realistically while stepping
     const tiltK = THREE.MathUtils.lerp(24, 10.5, lossBlend);
     const tiltC = THREE.MathUtils.lerp(4.6, 3.0, lossBlend);
-    [this.tiltFwd, this.tiltFwdVel] = stepSpring(this.tiltFwd, this.tiltFwdVel, tiltK, tiltC, -1.05, 0.96);
-    [this.tiltLeft, this.tiltLeftVel] = stepSpring(this.tiltLeft, this.tiltLeftVel, tiltK + 2.5, tiltC + 0.2, -0.96, 0.96);
-    [this.yawOffset, this.yawOffsetVel] = stepSpring(
+    this.stepSpringScalar(this.tiltFwd, this.tiltFwdVel, tiltK, tiltC, -1.05, 0.96, safeDt);
+    this.tiltFwd = this._springVal;
+    this.tiltFwdVel = this._springVel;
+    this.stepSpringScalar(this.tiltLeft, this.tiltLeftVel, tiltK + 2.5, tiltC + 0.2, -0.96, 0.96, safeDt);
+    this.tiltLeft = this._springVal;
+    this.tiltLeftVel = this._springVel;
+    this.stepSpringScalar(
       this.yawOffset,
       this.yawOffsetVel,
       THREE.MathUtils.lerp(20, 10.5, lossBlend),
       THREE.MathUtils.lerp(5.1, 3.4, lossBlend),
       -1.32,
-      1.32
+      1.32,
+      safeDt
     );
+    this.yawOffset = this._springVal;
+    this.yawOffsetVel = this._springVel;
 
     // Persistent back-up / stumble step integration into world home position
     const stepDamp = THREE.MathUtils.lerp(9.5, 4.4, lossBlend);
@@ -977,23 +948,49 @@ export class HumanDummyBoxingStance {
     this.clampStaggerAgainstWorld();
 
     // Articulated upper-body, guard & localized leg buckle springs
-    [this.headPitch, this.headPitchVel] = stepSpring(this.headPitch, this.headPitchVel, 82, 9.2, -0.88, 0.72);
-    [this.headYaw, this.headYawVel] = stepSpring(this.headYaw, this.headYawVel, 78, 8.8, -1.04, 1.04);
-    [this.headRoll, this.headRollVel] = stepSpring(this.headRoll, this.headRollVel, 82, 9.2, -0.74, 0.74);
+    this.stepSpringScalar(this.headPitch, this.headPitchVel, 82, 9.2, -0.88, 0.72, safeDt);
+    this.headPitch = this._springVal;
+    this.headPitchVel = this._springVel;
+    this.stepSpringScalar(this.headYaw, this.headYawVel, 78, 8.8, -1.04, 1.04, safeDt);
+    this.headYaw = this._springVal;
+    this.headYawVel = this._springVel;
+    this.stepSpringScalar(this.headRoll, this.headRollVel, 82, 9.2, -0.74, 0.74, safeDt);
+    this.headRoll = this._springVal;
+    this.headRollVel = this._springVel;
 
-    [this.torsoPitch, this.torsoPitchVel] = stepSpring(this.torsoPitch, this.torsoPitchVel, 62, 8.5, -0.52, 0.68);
-    [this.torsoYaw, this.torsoYawVel] = stepSpring(this.torsoYaw, this.torsoYawVel, 66, 8.8, -0.88, 0.88);
-    [this.torsoRoll, this.torsoRollVel] = stepSpring(this.torsoRoll, this.torsoRollVel, 68, 9.0, -0.52, 0.52);
+    this.stepSpringScalar(this.torsoPitch, this.torsoPitchVel, 62, 8.5, -0.52, 0.68, safeDt);
+    this.torsoPitch = this._springVal;
+    this.torsoPitchVel = this._springVel;
+    this.stepSpringScalar(this.torsoYaw, this.torsoYawVel, 66, 8.8, -0.88, 0.88, safeDt);
+    this.torsoYaw = this._springVal;
+    this.torsoYawVel = this._springVel;
+    this.stepSpringScalar(this.torsoRoll, this.torsoRollVel, 68, 9.0, -0.52, 0.52, safeDt);
+    this.torsoRoll = this._springVal;
+    this.torsoRollVel = this._springVel;
 
-    [this.guardDrop, this.guardDropVel] = stepSpring(this.guardDrop, this.guardDropVel, 66, 9.0, -0.44, 1.02);
-    [this.armShockL, this.armShockLVel] = stepSpring(this.armShockL, this.armShockLVel, 70, 8.6, -0.30, 1.18);
-    [this.armShockR, this.armShockRVel] = stepSpring(this.armShockR, this.armShockRVel, 70, 8.6, -0.30, 1.18);
+    this.stepSpringScalar(this.guardDrop, this.guardDropVel, 66, 9.0, -0.44, 1.02, safeDt);
+    this.guardDrop = this._springVal;
+    this.guardDropVel = this._springVel;
+    this.stepSpringScalar(this.armShockL, this.armShockLVel, 70, 8.6, -0.30, 1.18, safeDt);
+    this.armShockL = this._springVal;
+    this.armShockLVel = this._springVel;
+    this.stepSpringScalar(this.armShockR, this.armShockRVel, 70, 8.6, -0.30, 1.18, safeDt);
+    this.armShockR = this._springVal;
+    this.armShockRVel = this._springVel;
 
-    [this.legBuckleL, this.legBuckleLVel] = stepSpring(this.legBuckleL, this.legBuckleLVel, 66, 8.6, -0.1, 0.85);
-    [this.legBuckleR, this.legBuckleRVel] = stepSpring(this.legBuckleR, this.legBuckleRVel, 66, 8.6, -0.1, 0.85);
+    this.stepSpringScalar(this.legBuckleL, this.legBuckleLVel, 66, 8.6, -0.1, 0.85, safeDt);
+    this.legBuckleL = this._springVal;
+    this.legBuckleLVel = this._springVel;
+    this.stepSpringScalar(this.legBuckleR, this.legBuckleRVel, 66, 8.6, -0.1, 0.85, safeDt);
+    this.legBuckleR = this._springVal;
+    this.legBuckleRVel = this._springVel;
 
-    [this.hipDrop, this.hipDropVel] = stepSpring(this.hipDrop, this.hipDropVel, 84, 10.8, -0.22, 0.05);
-    [this.upPop, this.upPopVel] = stepSpring(this.upPop, this.upPopVel, 145, 13.5, -0.01, 0.062);
+    this.stepSpringScalar(this.hipDrop, this.hipDropVel, 84, 10.8, -0.22, 0.05, safeDt);
+    this.hipDrop = this._springVal;
+    this.hipDropVel = this._springVel;
+    this.stepSpringScalar(this.upPop, this.upPopVel, 145, 13.5, -0.01, 0.062, safeDt);
+    this.upPop = this._springVal;
+    this.upPopVel = this._springVel;
 
     this.stepFootBalanceStepping(safeDt, stagSpd);
     this.applyPose();
@@ -1014,6 +1011,113 @@ export class HumanDummyBoxingStance {
       stagSpd > 0.95;
     const obstacleTrip = this.hitObstacleThisStep && this.balanceLoss > 0.80 && stagSpd > 1.15;
     return overTipped || spinOutTrip || curbTrip || obstacleTrip;
+  }
+
+  private stepSpringScalar(
+    val: number,
+    vel: number,
+    k: number,
+    c: number,
+    minV: number,
+    maxV: number,
+    dt: number
+  ): void {
+    const acc = -k * val - c * vel;
+    const nextVel = vel + acc * dt;
+    let nextVal = val + nextVel * dt;
+    let clampedVel = nextVel;
+    if (nextVal < minV) {
+      nextVal = minV;
+      if (clampedVel < 0) clampedVel *= -0.2;
+    } else if (nextVal > maxV) {
+      nextVal = maxV;
+      if (clampedVel > 0) clampedVel *= -0.2;
+    }
+    if (Math.abs(nextVal) < 0.0004 && Math.abs(clampedVel) < 0.002) {
+      this._springVal = 0;
+      this._springVel = 0;
+    } else {
+      this._springVal = nextVal;
+      this._springVel = clampedVel;
+    }
+  }
+
+  private setIdealFoot(
+    out: { x: number; z: number; yaw: number },
+    cx: number,
+    cz: number,
+    effYaw: number,
+    fwdX: number,
+    fwdZ: number,
+    leftX: number,
+    leftZ: number,
+    leanWorldX: number,
+    leanWorldZ: number,
+    locX: number,
+    locZ: number,
+    locYaw: number
+  ): void {
+    out.x = cx + leftX * locX + fwdX * locZ + leanWorldX;
+    out.z = cz + leftZ * locX + fwdZ * locZ + leanWorldZ;
+    out.yaw = normalizeAngleRad(effYaw + locYaw);
+  }
+
+  private advanceFootState(f: DummyFootState, dt: number, fwdX: number, fwdZ: number): void {
+    if (f.stepping) {
+      f.stepT = Math.min(1, f.stepT + dt / Math.max(0.08, f.stepDuration));
+      const s = f.stepT * f.stepT * (3 - 2 * f.stepT);
+      f.worldX = THREE.MathUtils.lerp(f.startX, f.goalX, s);
+      f.worldZ = THREE.MathUtils.lerp(f.startZ, f.goalZ, s);
+      f.worldYaw = normalizeAngleRad(
+        f.startYaw + shortestAngleDiffRad(f.startYaw, f.goalYaw) * s
+      );
+      const stepFwd = (f.goalX - f.startX) * fwdX + (f.goalZ - f.startZ) * fwdZ;
+      f.liftY = Math.sin(f.stepT * Math.PI) * f.arcHeight;
+      f.pitch = Math.sin(f.stepT * Math.PI) * (stepFwd >= 0 ? -0.2 : 0.24);
+      if (f.stepT >= 1) {
+        f.stepping = false;
+        f.stepT = 0;
+        f.liftY = 0;
+        f.pitch = 0;
+      }
+    }
+    const groundY = this.sampleGround(f.worldX, f.worldZ, this.baseY);
+    f.surfaceY = THREE.MathUtils.damp(f.surfaceY, groundY, 22, dt);
+  }
+
+  private triggerFootStep(
+    f: DummyFootState,
+    ideal: { x: number; z: number; yaw: number },
+    comVelX: number,
+    comVelZ: number,
+    urgency: number
+  ): void {
+    const urgClamped = Math.min(1, urgency);
+    const leadTime = THREE.MathUtils.lerp(0.06, 0.13, urgClamped);
+    const goalX = ideal.x + comVelX * leadTime;
+    const goalZ = ideal.z + comVelZ * leadTime;
+    const goalSurf = this.sampleGround(goalX, goalZ, this.baseY);
+    f.stepping = true;
+    f.stepT = 0;
+    f.stepDuration = THREE.MathUtils.lerp(0.22, 0.115, urgClamped);
+    f.startX = f.worldX;
+    f.startZ = f.worldZ;
+    f.startYaw = f.worldYaw;
+    f.goalX = goalX;
+    f.goalZ = goalZ;
+    f.goalYaw = ideal.yaw;
+    f.arcHeight =
+      THREE.MathUtils.lerp(0.065, 0.135, urgClamped) +
+      Math.max(0, goalSurf - f.surfaceY) * 0.45;
+  }
+
+  private clampFootTether(f: DummyFootState, ideal: { x: number; z: number }): void {
+    if (Math.hypot(ideal.x - f.worldX, ideal.z - f.worldZ) > 0.44) {
+      f.worldX = THREE.MathUtils.lerp(f.worldX, ideal.x, 0.35);
+      f.worldZ = THREE.MathUtils.lerp(f.worldZ, ideal.z, 0.35);
+      f.goalX = ideal.x;
+      f.goalZ = ideal.z;
+    }
   }
 
   private stepFootBalanceStepping(dt: number, stagSpd: number): void {
@@ -1039,47 +1143,23 @@ export class HumanDummyBoxingStance {
     const leanWorldX = fwdX * this.tiltFwd * 0.14 + leftX * this.tiltLeft * 0.14;
     const leanWorldZ = fwdZ * this.tiltFwd * 0.14 + leftZ * this.tiltLeft * 0.14;
 
-    const computeIdeal = (locX: number, locZ: number, locYaw: number) => ({
-      x: cx + leftX * locX + fwdX * locZ + leanWorldX,
-      z: cz + leftZ * locX + fwdZ * locZ + leanWorldZ,
-      yaw: normalizeAngleRad(effYaw + locYaw),
-    });
+    this.setIdealFoot(
+      this._lIdeal, cx, cz, effYaw, fwdX, fwdZ, leftX, leftZ, leanWorldX, leanWorldZ,
+      0.135 + panicSpread, 0.165, 0.18
+    );
+    this.setIdealFoot(
+      this._rIdeal, cx, cz, effYaw, fwdX, fwdZ, leftX, leftZ, leanWorldX, leanWorldZ,
+      -0.145 - panicSpread, -0.175, -0.34
+    );
 
-    const lIdeal = computeIdeal(0.135 + panicSpread, 0.165, 0.18);
-    const rIdeal = computeIdeal(-0.145 - panicSpread, -0.175, -0.34);
-
-    // Advance active step swings
-    const advanceFoot = (f: DummyFootState) => {
-      if (f.stepping) {
-        f.stepT = Math.min(1, f.stepT + dt / Math.max(0.08, f.stepDuration));
-        const s = f.stepT * f.stepT * (3 - 2 * f.stepT);
-        f.worldX = THREE.MathUtils.lerp(f.startX, f.goalX, s);
-        f.worldZ = THREE.MathUtils.lerp(f.startZ, f.goalZ, s);
-        f.worldYaw = normalizeAngleRad(
-          f.startYaw + shortestAngleDiffRad(f.startYaw, f.goalYaw) * s
-        );
-        const stepFwd = (f.goalX - f.startX) * fwdX + (f.goalZ - f.startZ) * fwdZ;
-        f.liftY = Math.sin(f.stepT * Math.PI) * f.arcHeight;
-        f.pitch = Math.sin(f.stepT * Math.PI) * (stepFwd >= 0 ? -0.2 : 0.24);
-        if (f.stepT >= 1) {
-          f.stepping = false;
-          f.stepT = 0;
-          f.liftY = 0;
-          f.pitch = 0;
-        }
-      }
-      const groundY = this.sampleGround(f.worldX, f.worldZ, this.baseY);
-      f.surfaceY = THREE.MathUtils.damp(f.surfaceY, groundY, 22, dt);
-    };
-
-    advanceFoot(this.lFoot);
-    advanceFoot(this.rFoot);
+    this.advanceFootState(this.lFoot, dt, fwdX, fwdZ);
+    this.advanceFootState(this.rFoot, dt, fwdX, fwdZ);
 
     // Evaluate stance error for triggering balance-catching steps
-    const lErr = Math.hypot(lIdeal.x - this.lFoot.worldX, lIdeal.z - this.lFoot.worldZ);
-    const rErr = Math.hypot(rIdeal.x - this.rFoot.worldX, rIdeal.z - this.rFoot.worldZ);
-    const lYawErr = Math.abs(shortestAngleDiffRad(this.lFoot.worldYaw, lIdeal.yaw));
-    const rYawErr = Math.abs(shortestAngleDiffRad(this.rFoot.worldYaw, rIdeal.yaw));
+    const lErr = Math.hypot(this._lIdeal.x - this.lFoot.worldX, this._lIdeal.z - this.lFoot.worldZ);
+    const rErr = Math.hypot(this._rIdeal.x - this.rFoot.worldX, this._rIdeal.z - this.rFoot.worldZ);
+    const lYawErr = Math.abs(shortestAngleDiffRad(this.lFoot.worldYaw, this._lIdeal.yaw));
+    const rYawErr = Math.abs(shortestAngleDiffRad(this.rFoot.worldYaw, this._rIdeal.yaw));
 
     const distThresh = THREE.MathUtils.lerp(0.14, 0.075, Math.min(1, urgency));
     const yawThresh = THREE.MathUtils.lerp(0.32, 0.20, Math.min(1, urgency));
@@ -1087,45 +1167,18 @@ export class HumanDummyBoxingStance {
     const lScore = lErr / distThresh + lYawErr / yawThresh;
     const rScore = rErr / distThresh + rYawErr / yawThresh;
 
-    const triggerStep = (f: DummyFootState, ideal: { x: number; z: number; yaw: number }) => {
-      const leadTime = THREE.MathUtils.lerp(0.06, 0.13, Math.min(1, urgency));
-      const goalX = ideal.x + comVelX * leadTime;
-      const goalZ = ideal.z + comVelZ * leadTime;
-      const goalSurf = this.sampleGround(goalX, goalZ, this.baseY);
-      f.stepping = true;
-      f.stepT = 0;
-      f.stepDuration = THREE.MathUtils.lerp(0.22, 0.115, Math.min(1, urgency));
-      f.startX = f.worldX;
-      f.startZ = f.worldZ;
-      f.startYaw = f.worldYaw;
-      f.goalX = goalX;
-      f.goalZ = goalZ;
-      f.goalYaw = ideal.yaw;
-      f.arcHeight =
-        THREE.MathUtils.lerp(0.065, 0.135, Math.min(1, urgency)) +
-        Math.max(0, goalSurf - f.surfaceY) * 0.45;
-    };
-
     const lCanStep = !this.lFoot.stepping && (!this.rFoot.stepping || (urgency > 0.65 && this.rFoot.stepT >= 0.72));
     const rCanStep = !this.rFoot.stepping && (!this.lFoot.stepping || (urgency > 0.65 && this.lFoot.stepT >= 0.72));
 
     if (lScore > 1.0 && lCanStep && (lScore >= rScore || !rCanStep)) {
-      triggerStep(this.lFoot, lIdeal);
+      this.triggerFootStep(this.lFoot, this._lIdeal, comVelX, comVelZ, urgency);
     } else if (rScore > 1.0 && rCanStep) {
-      triggerStep(this.rFoot, rIdeal);
+      this.triggerFootStep(this.rFoot, this._rIdeal, comVelX, comVelZ, urgency);
     }
 
     // Hard safety tether: if world root jumped or dragged >0.42m away from a foot, pull goal swiftly
-    const clampFootPull = (f: DummyFootState, ideal: { x: number; z: number; yaw: number }) => {
-      if (Math.hypot(ideal.x - f.worldX, ideal.z - f.worldZ) > 0.44) {
-        f.worldX = THREE.MathUtils.lerp(f.worldX, ideal.x, 0.35);
-        f.worldZ = THREE.MathUtils.lerp(f.worldZ, ideal.z, 0.35);
-        f.goalX = ideal.x;
-        f.goalZ = ideal.z;
-      }
-    };
-    clampFootPull(this.lFoot, lIdeal);
-    clampFootPull(this.rFoot, rIdeal);
+    this.clampFootTether(this.lFoot, this._lIdeal);
+    this.clampFootTether(this.rFoot, this._rIdeal);
   }
 
   private clampStaggerAgainstWorld(): void {
@@ -1606,6 +1659,12 @@ export class HumanDummyBoxingStance {
     this.addJointLocalOffset(j.chest, 0, 0.12, 0.05, outChest);
   }
 
+  private setMidPoint(a: THREE.Object3D, b: THREE.Object3D, t: number, target: THREE.Vector3): void {
+    a.getWorldPosition(target);
+    b.getWorldPosition(this._tmpVec);
+    target.lerp(this._tmpVec, t);
+  }
+
   public getCombatBodyPartPoints(out: HitBodyPartPoints): void {
     const j = this.joints;
     j.root.updateMatrixWorld(true);
@@ -1619,14 +1678,9 @@ export class HumanDummyBoxingStance {
     this._tmpVec.set(0, 0.03, 0.07).applyQuaternion(j.spine.getWorldQuaternion(this._tmpQuat));
     out.STOMACH.add(this._tmpVec);
 
-    const midPoint = (a: THREE.Object3D, b: THREE.Object3D, t: number, target: THREE.Vector3) => {
-      a.getWorldPosition(target);
-      b.getWorldPosition(this._tmpVec);
-      target.lerp(this._tmpVec, t);
-    };
-    midPoint(j.leftElbow, j.leftHand, 0.42, out.L_ARM);
-    midPoint(j.rightElbow, j.rightHand, 0.42, out.R_ARM);
-    midPoint(j.leftKnee, j.leftHip, 0.38, out.L_LEG);
-    midPoint(j.rightKnee, j.rightHip, 0.38, out.R_LEG);
+    this.setMidPoint(j.leftElbow, j.leftHand, 0.42, out.L_ARM);
+    this.setMidPoint(j.rightElbow, j.rightHand, 0.42, out.R_ARM);
+    this.setMidPoint(j.leftKnee, j.leftHip, 0.38, out.L_LEG);
+    this.setMidPoint(j.rightKnee, j.rightHip, 0.38, out.R_LEG);
   }
 }

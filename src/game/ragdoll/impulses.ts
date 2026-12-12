@@ -32,6 +32,38 @@ const BODY_HOOK_STRIKES = new Set<PunchStrikeType>([
   'CLINCH_KNEE',
   'LEFT_CLINCH_KNEE',
 ]);
+const IMPULSE_LEG_SEGS = [
+  SEG.L_THIGH,
+  SEG.R_THIGH,
+  SEG.L_SHIN,
+  SEG.R_SHIN,
+  SEG.L_FOOT,
+  SEG.R_FOOT,
+] as const;
+
+const _wallHOut: [number, number] = [0, 0];
+function clampWallH(
+  vx: number,
+  vz: number,
+  keep: number,
+  addX: number,
+  addZ: number,
+  tanSpd: number
+): [number, number] {
+  const rx = vx * keep + addX;
+  const rz = vz * keep + addZ;
+  const h = Math.hypot(rx, rz);
+  const maxH = Math.max(tanSpd * 0.72 + 0.35, 0.65);
+  if (h > maxH && h > 1e-5) {
+    const s = maxH / h;
+    _wallHOut[0] = rx * s;
+    _wallHOut[1] = rz * s;
+  } else {
+    _wallHOut[0] = rx;
+    _wallHOut[1] = rz;
+  }
+  return _wallHOut;
+}
 
 function addStandDeficit(
   ctx: RagdollInternalContext,
@@ -434,8 +466,8 @@ export function applyLimpEntryImpulses(
       baseVz * 0.96 + dz * 0.85
     );
     ctx.bodies[SEG.SPINE].vel.lerpVectors(ctx.bodies[SEG.PELVIS].vel, ctx.bodies[SEG.CHEST].vel, 0.42);
-    for (const legIdx of [SEG.L_THIGH, SEG.R_THIGH, SEG.L_SHIN, SEG.R_SHIN, SEG.L_FOOT, SEG.R_FOOT]) {
-      ctx.bodies[legIdx].vel.set(
+    for (let i = 0; i < IMPULSE_LEG_SEGS.length; i++) {
+      ctx.bodies[IMPULSE_LEG_SEGS[i]].vel.set(
         baseVx * 1.18 + dx * 1.15,
         Math.min(0.45, baseVy * 0.40 + 0.35),
         baseVz * 1.18 + dz * 1.15
@@ -484,28 +516,22 @@ export function applyLimpEntryImpulses(
     const tanSpd = Math.hypot(baseVx - (baseVx * dx + baseVz * dz) * dx, baseVz - (baseVx * dx + baseVz * dz) * dz);
     const twistSign = tanSpd > 0.6 ? tanSign : asymSign;
     const upperVert = baseVy > 0.25 ? Math.min(0.25, baseVy * 0.22) : -0.28;
-    const clampWallH = (vx: number, vz: number, keep: number, addX: number, addZ: number) => {
-      const rx = vx * keep + addX;
-      const rz = vz * keep + addZ;
-      const h = Math.hypot(rx, rz);
-      const maxH = Math.max(tanSpd * 0.72 + 0.35, 0.65);
-      return h > maxH && h > 1e-5 ? [rx * (maxH / h), rz * (maxH / h)] : [rx, rz];
-    };
-
-    const [pelVx, pelVz] = clampWallH(baseVx, baseVz, 0.32, 0, 0);
+    const [pelVx, pelVz] = clampWallH(baseVx, baseVz, 0.32, 0, 0, tanSpd);
     const [chVx, chVz] = clampWallH(
       baseVx,
       baseVz,
       0.42,
       dx * 0.03 + sideX * twistSign * 0.18,
-      dz * 0.03 + sideZ * twistSign * 0.18
+      dz * 0.03 + sideZ * twistSign * 0.18,
+      tanSpd
     );
     const [hdVx, hdVz] = clampWallH(
       baseVx,
       baseVz,
       0.45,
       dx * 0.04 + sideX * twistSign * 0.22,
-      dz * 0.04 + sideZ * twistSign * 0.22
+      dz * 0.04 + sideZ * twistSign * 0.22,
+      tanSpd
     );
 
     ctx.bodies[SEG.PELVIS].vel.set(pelVx, Math.min(-0.45, baseVy * 0.30 - 0.45), pelVz);
@@ -513,10 +539,11 @@ export function applyLimpEntryImpulses(
     ctx.bodies[SEG.SPINE].vel.lerpVectors(ctx.bodies[SEG.PELVIS].vel, ctx.bodies[SEG.CHEST].vel, 0.5);
     ctx.bodies[SEG.HEAD].vel.set(hdVx, upperVert + 0.04, hdVz);
     ctx.bodies[SEG.NECK].vel.lerpVectors(ctx.bodies[SEG.CHEST].vel, ctx.bodies[SEG.HEAD].vel, 0.55);
-    for (const legIdx of [SEG.L_THIGH, SEG.R_THIGH, SEG.L_SHIN, SEG.R_SHIN, SEG.L_FOOT, SEG.R_FOOT]) {
-      ctx.bodies[legIdx].vel.x = pelVx * 0.5;
-      ctx.bodies[legIdx].vel.z = pelVz * 0.5;
-      ctx.bodies[legIdx].vel.y = Math.min(-0.55, baseVy * 0.30 - 0.55);
+    for (let i = 0; i < IMPULSE_LEG_SEGS.length; i++) {
+      const legBody = ctx.bodies[IMPULSE_LEG_SEGS[i]];
+      legBody.vel.x = pelVx * 0.5;
+      legBody.vel.z = pelVz * 0.5;
+      legBody.vel.y = Math.min(-0.55, baseVy * 0.30 - 0.55);
     }
 
     ctx.bodies[SEG.PELVIS].angVel.set(tipOppX * 0.75 * randPitchVar, twistSign * 0.95, tipOppZ * 0.75 * randPitchVar);

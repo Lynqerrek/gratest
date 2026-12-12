@@ -37,10 +37,26 @@ export function createSanAndreasWorld(
   const dummies: FightingDummy[] = [];
   const sweepers: WorldSweeper[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  const geometrySet = new Set<THREE.BufferGeometry>();
+  const sharedGeos = new Map<string, THREE.BufferGeometry>();
   const materials: THREE.Material[] = [];
   const extraTextures: THREE.Texture[] = [];
 
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => (geometries.push(g), g);
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    if (!geometrySet.has(g)) {
+      geometrySet.add(g);
+      geometries.push(g);
+    }
+    return g;
+  };
+  const sharedGeo = <T extends THREE.BufferGeometry>(key: string, create: () => T): T => {
+    let g = sharedGeos.get(key) as T | undefined;
+    if (!g) {
+      g = trackGeo(create());
+      sharedGeos.set(key, g);
+    }
+    return g;
+  };
   const trackMat = <T extends THREE.Material>(m: T): T => (materials.push(m), m);
   const trackTex = <T extends THREE.Texture>(t: T): T => (extraTextures.push(t), t);
   const mat = (opts: THREE.MeshStandardMaterialParameters) => trackMat(new THREE.MeshStandardMaterial(opts));
@@ -136,11 +152,13 @@ export function createSanAndreasWorld(
   // 2. Ganton Cul-de-Sac Asphalt Road + 50m Sprint Straightaway
   addMesh(new THREE.PlaneGeometry(66, 11), asphaltMat, group, -19, 0.02, 0, false, true, -Math.PI / 2);
   addMesh(new THREE.CircleGeometry(14.5, 28), culDeSacMat, group, 22, 0.022, 0, false, true, -Math.PI / 2);
+  const yellowStripeGeo = new THREE.PlaneGeometry(2.4, 0.22);
   for (let x = -46; x <= 12; x += 5) {
-    addMesh(new THREE.PlaneGeometry(2.4, 0.22), paintYellowMat, group, x, 0.044, 0, false, false, -Math.PI / 2);
+    addMesh(yellowStripeGeo, paintYellowMat, group, x, 0.044, 0, false, false, -Math.PI / 2);
   }
+  const whiteMarkerGeo = new THREE.PlaneGeometry(0.28, 3.2);
   for (let i = 0; i <= 4; i++) {
-    addMesh(new THREE.PlaneGeometry(0.28, 3.2), paintWhiteMat, group, -40 + i * 10, 0.046, -3.2, false, false, -Math.PI / 2);
+    addMesh(whiteMarkerGeo, paintWhiteMat, group, -40 + i * 10, 0.046, -3.2, false, false, -Math.PI / 2);
   }
 
   // 3-6. Sidewalks, Backyard Fences & Low Brick Walls, and Stepped Parkour Crates
@@ -278,17 +296,20 @@ export function createSanAndreasWorld(
     }
 
     const span = deckBaseY - towerPadY;
+    const braceGeo = sharedGeo('wt_brace', () => new THREE.BoxGeometry(5.15, 0.11, 0.11));
+    const tieZGeo = sharedGeo('wt_tie_z', () => new THREE.BoxGeometry(0.14, 0.16, 3.36));
+    const tieXGeo = sharedGeo('wt_tie_x', () => new THREE.BoxGeometry(3.36, 0.16, 0.14));
     for (let t = 0; t < 3; t++) {
       const cy = towerPadY + span * ((t * 2 + 1) / 6);
       const flip = t % 2 === 0 ? 1 : -1;
-      addMesh(new THREE.BoxGeometry(5.15, 0.11, 0.11), steelMat, group, towerX + 1.68, cy, towerZ, true, false, 0, Math.PI / 2, 0.84 * flip);
-      addMesh(new THREE.BoxGeometry(5.15, 0.11, 0.11), steelMat, group, towerX, cy, towerZ - 1.68, true, false, 0, 0, 0.84 * flip);
-      addMesh(new THREE.BoxGeometry(5.15, 0.11, 0.11), steelMat, group, towerX, cy, towerZ + 1.68, true, false, 0, 0, -0.84 * flip);
+      addMesh(braceGeo, steelMat, group, towerX + 1.68, cy, towerZ, true, false, 0, Math.PI / 2, 0.84 * flip);
+      addMesh(braceGeo, steelMat, group, towerX, cy, towerZ - 1.68, true, false, 0, 0, 0.84 * flip);
+      addMesh(braceGeo, steelMat, group, towerX, cy, towerZ + 1.68, true, false, 0, 0, -0.84 * flip);
       if (t < 2) {
         const tieY = towerPadY + span * ((t + 1) / 3);
-        addMesh(new THREE.BoxGeometry(0.14, 0.16, 3.36), steelMat, group, towerX + 1.68, tieY, towerZ);
-        addMesh(new THREE.BoxGeometry(3.36, 0.16, 0.14), steelMat, group, towerX, tieY, towerZ - 1.68);
-        addMesh(new THREE.BoxGeometry(3.36, 0.16, 0.14), steelMat, group, towerX, tieY, towerZ + 1.68);
+        addMesh(tieZGeo, steelMat, group, towerX + 1.68, tieY, towerZ);
+        addMesh(tieXGeo, steelMat, group, towerX, tieY, towerZ - 1.68);
+        addMesh(tieXGeo, steelMat, group, towerX, tieY, towerZ + 1.68);
       }
     }
 
@@ -310,17 +331,20 @@ export function createSanAndreasWorld(
     const rungYs: number[] = [];
     for (let ry = 0.34; ry <= deckTopY + 0.04; ry += 0.34) rungYs.push(Number(ry.toFixed(3)));
 
+    const railGeo = sharedGeo('wt_rail', () => new THREE.CylinderGeometry(0.028, 0.028, railHeight, 8));
+    const bracketGeo = sharedGeo('wt_bracket', () => new THREE.BoxGeometry(0.18, 0.06, 0.06));
+    const rungGeo = sharedGeo('wt_rung', () => new THREE.CylinderGeometry(0.019, 0.019, railHalfWidth * 2, 8));
     for (const side of [-1, 1]) {
       const rz = rungZ + side * railHalfWidth;
-      addMesh(new THREE.CylinderGeometry(0.028, 0.028, railHeight, 8), steelMat, group, rungX, towerPadY + railHeight / 2, rz, true, false);
+      addMesh(railGeo, steelMat, group, rungX, towerPadY + railHeight / 2, rz, true, false);
       for (let by = 2.4; by <= deckTopY - 0.1; by += 2.35) {
-        addMesh(new THREE.BoxGeometry(0.18, 0.06, 0.06), steelMat, group, rungX + 0.08, by, rz, false, false);
+        addMesh(bracketGeo, steelMat, group, rungX + 0.08, by, rz, false, false);
       }
-      addMesh(new THREE.BoxGeometry(0.18, 0.06, 0.06), steelMat, group, rungX + 0.08, deckTopY - 0.12, rz, false, false);
+      addMesh(bracketGeo, steelMat, group, rungX + 0.08, deckTopY - 0.12, rz, false, false);
       addCol(rungX - 0.032, rungX + 0.032, deckTopY, towerPadY + railHeight, rz - 0.032, rz + 0.032);
     }
     for (const ry of rungYs) {
-      addMesh(new THREE.CylinderGeometry(0.019, 0.019, railHalfWidth * 2, 8), ladderRungMat, group, rungX, ry, rungZ, true, false, Math.PI / 2);
+      addMesh(rungGeo, ladderRungMat, group, rungX, ry, rungZ, true, false, Math.PI / 2);
     }
     addCol(rungX - 0.042, rungX + 0.042, towerPadY, deckTopY, rungZ - railHalfWidth - 0.032, rungZ + railHalfWidth + 0.032);
 
@@ -358,31 +382,33 @@ export function createSanAndreasWorld(
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.colorSpace = THREE.SRGBColorSpace;
       const signMat = mat({ map: tex, roughness: 0.6, metalness: 0.05 });
-      addMesh(new THREE.BoxGeometry(0.12, 1.15, 0.12), steelMat, group, x, y + 0.575, z);
-      addMesh(new THREE.BoxGeometry(1.5, 0.56, 0.06), signMat, group, x, y + 1.38, z);
+      addMesh(sharedGeo('marker_post', () => new THREE.BoxGeometry(0.12, 1.15, 0.12)), steelMat, group, x, y + 0.575, z);
+      addMesh(sharedGeo('marker_board', () => new THREE.BoxGeometry(1.5, 0.56, 0.06)), signMat, group, x, y + 1.38, z);
     };
+
+    const courseStripeGeo = new THREE.PlaneGeometry(0.24, deckW - 0.2);
 
     // Entry step-up + Approach Runway (x: -26.0 .. -20.0)
     addBoxCollider(-26.9, 0, cz, 1.8, 0.30, 2.6, woodMat, true, 'wood');
     addBoxCollider(-23.0, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -20.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintWhiteMat, group, -20.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
 
     // Gap 1: 2.00m Walk Jump (-20.0 .. -18.0) -> Platform 2 (-18.0 .. -13.0)
     addBoxCollider(-15.5, 0, cz, 5.0, deckH, deckW, concreteMat, true, 'concrete');
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, -17.85, deckH + 0.008, cz, false, false, -Math.PI / 2);
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -13.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintYellowMat, group, -17.85, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintWhiteMat, group, -13.15, deckH + 0.008, cz, false, false, -Math.PI / 2);
     addDistanceMarker(-19.0, 0, cz - 2.9, '2.0m GAP', 'WALK JUMP');
 
     // Gap 2: 3.50m Run Jump (-13.0 .. -9.5) -> Platform 3 (-9.5 .. -3.5)
     addBoxCollider(-6.5, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, -9.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, -3.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintYellowMat, group, -9.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintWhiteMat, group, -3.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
     addDistanceMarker(-11.25, 0, cz - 2.9, '3.5m GAP', 'RUN JUMP');
 
     // Gap 3: 5.00m Sprint Jump (-3.5 .. +1.5) -> Platform 4 (+1.5 .. +8.5)
     addBoxCollider(5.0, 0, cz, 7.0, deckH, deckW, concreteMat, true, 'concrete');
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, 1.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintWhiteMat, group, 8.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintYellowMat, group, 1.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintWhiteMat, group, 8.35, deckH + 0.008, cz, false, false, -Math.PI / 2);
     addDistanceMarker(-1.0, 0, cz - 2.9, '5.0m GAP', 'SPRINT JUMP');
 
     // 1.15m Roll-Under Gate mounted on Platform 4 (x = 5.0)
@@ -395,7 +421,7 @@ export function createSanAndreasWorld(
 
     // Gap 4: 6.00m Hyper Tap-Sprint / Dive-Roll (+8.5 .. +14.5) -> Platform 5 (+14.5 .. +20.5)
     addBoxCollider(17.5, 0, cz, 6.0, deckH, deckW, concreteMat, true, 'concrete');
-    addMesh(new THREE.PlaneGeometry(0.24, deckW - 0.2), paintYellowMat, group, 14.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
+    addMesh(courseStripeGeo, paintYellowMat, group, 14.65, deckH + 0.008, cz, false, false, -Math.PI / 2);
     addDistanceMarker(11.5, 0, cz - 2.9, '6.0m GAP', 'TAP-SPRINT / DIVE');
 
     // Tiered Roll-Drop Ledges east of Platform 5 (1.6m / 2.6m / 3.6m)
@@ -442,11 +468,12 @@ export function createSanAndreasWorld(
     const crown = new THREE.Group();
     crown.position.set(0, curY, curZ);
     palm.add(crown);
+    const frondGeo = sharedGeo('palm_frond', () => new THREE.ConeGeometry(0.55, 3.2, 4));
     for (let f = 0; f < 7; f++) {
       const frondPivot = new THREE.Group();
       frondPivot.rotation.y = (f / 7) * Math.PI * 2;
       frondPivot.rotation.x = 0.42 + (f % 2) * 0.18;
-      addMesh(new THREE.ConeGeometry(0.55, 3.2, 4), palmFrondMat, frondPivot, 0, 0, 1.65, true, false, Math.PI / 2).scale.set(0.9, 1, 0.16);
+      addMesh(frondGeo, palmFrondMat, frondPivot, 0, 0, 1.65, true, false, Math.PI / 2).scale.set(0.9, 1, 0.16);
       crown.add(frondPivot);
     }
 
@@ -560,14 +587,16 @@ export function createSanAndreasWorld(
     bodyPivot.add(visualBody);
 
     addMesh(new THREE.CylinderGeometry(0.058, 0.068, 0.56, 10), steelMat, visualBody, 0, 0.28, 0, true, false);
+    const collarGeo = new THREE.TorusGeometry(0.078, 0.017, 8, 16);
     for (const cy of [0.12, 0.18]) {
-      addMesh(new THREE.TorusGeometry(0.078, 0.017, 8, 16), steelMat, visualBody, 0, cy, 0, true, false, Math.PI / 2);
+      addMesh(collarGeo, steelMat, visualBody, 0, cy, 0, true, false, Math.PI / 2);
     }
     addMesh(new THREE.CylinderGeometry(0.19, 0.16, 0.34, 14), dummyWrapMat, visualBody, 0, 0.69, 0);
     addMesh(new THREE.CylinderGeometry(0.24, 0.2, 0.46, 14), dummyPadRedMat, visualBody, 0, 1.07, 0);
     addMesh(new THREE.CylinderGeometry(0.246, 0.232, 0.12, 14), dummyBandMat, visualBody, 0, 1.09, 0, true, false);
+    const armPadGeo = new THREE.CapsuleGeometry(0.075, 0.15, 5, 10);
     for (const side of [-1, 1]) {
-      addMesh(new THREE.CapsuleGeometry(0.075, 0.15, 5, 10), dummyWrapMat, visualBody, side * 0.255, 1.13, 0.02, true, true, 0.14, 0, side * 0.26);
+      addMesh(armPadGeo, dummyWrapMat, visualBody, side * 0.255, 1.13, 0.02, true, true, 0.14, 0, side * 0.26);
     }
     addMesh(new THREE.CylinderGeometry(0.072, 0.085, 0.12, 10), rubberMat, visualBody, 0, 1.35, 0, true, false);
     addMesh(new THREE.CapsuleGeometry(0.118, 0.12, 6, 12), dummyPadRedMat, visualBody, 0, 1.54, 0);

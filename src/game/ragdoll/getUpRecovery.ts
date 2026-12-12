@@ -153,275 +153,316 @@ export function getGetUpVulnerability(ctx: RagdollInternalContext): number {
   return Math.pow(1 - p, 1.35);
 }
 
+function fillGetUpKeyPose(
+  poseSet: 0 | 1 | 2 | 3, // 0=supine, 1=prone, 2=supineLow, 3=proneLow
+  idx: number,
+  s: 1 | -1,
+  latFlare: number,
+  out: Float64Array
+): void {
+  // Base poses (supine & prone share frame 0 with their low-roof variants)
+  if (idx === 0) {
+    if (poseSet === 0 || poseSet === 2) {
+      out[0] = -1.42; out[1] = s * 0.10; out[2] = 0;
+      out[3] = 0.14; out[4] = -s * 0.06; out[5] = 0;
+      out[6] = 0.22; out[7] = 0;
+      out[8] = -0.24; out[9] = latFlare + 0.12; out[10] = -0.45;
+      out[11] = -0.24; out[12] = -(latFlare + 0.12); out[13] = -0.45;
+      out[14] = -0.18; out[15] = 0.08; out[16] = 0.34;
+      out[17] = -0.16; out[18] = -0.08; out[19] = 0.30;
+      out[20] = 0.0;
+    } else {
+      out[0] = 1.42; out[1] = s * 0.10; out[2] = 0;
+      out[3] = -0.14; out[4] = 0; out[5] = 0;
+      out[6] = -0.34; out[7] = -s * 0.12;
+      out[8] = -1.08; out[9] = latFlare + 0.24; out[10] = -1.52;
+      out[11] = -1.08; out[12] = -(latFlare + 0.24); out[13] = -1.52;
+      out[14] = 0.06; out[15] = 0.06; out[16] = 0.22;
+      out[17] = 0.08; out[18] = -0.06; out[19] = 0.26;
+      out[20] = 0.0;
+    }
+    return;
+  }
+
+  if (poseSet === 0) {
+    if (idx === 1) {
+      out[0] = -0.78; out[1] = s * 0.24; out[2] = -s * 0.18;
+      out[3] = 0.48; out[4] = -s * 0.12; out[5] = 0;
+      out[6] = 0.24; out[7] = s * 0.10;
+      out[8] = s > 0 ? -0.92 : -0.18; out[9] = s > 0 ? latFlare + 0.06 : latFlare + 0.22; out[10] = s > 0 ? -0.95 : -0.82;
+      out[11] = s > 0 ? -0.18 : -0.92; out[12] = s > 0 ? -(latFlare + 0.22) : -(latFlare + 0.06); out[13] = s > 0 ? -0.82 : -0.95;
+      out[14] = s > 0 ? -1.42 : -0.86; out[15] = 0.10; out[16] = s > 0 ? 1.98 : 1.72;
+      out[17] = s > 0 ? -0.86 : -1.42; out[18] = -0.10; out[19] = s > 0 ? 1.72 : 1.98;
+      out[20] = 0.05;
+    } else if (idx === 2) {
+      out[0] = 0.24; out[1] = s * 0.08; out[2] = -s * 0.12;
+      out[3] = 0.48; out[4] = s * 0.08; out[5] = 0;
+      out[6] = -0.34; out[7] = 0;
+      out[8] = s > 0 ? -0.78 : -0.34; out[9] = s > 0 ? latFlare + 0.08 : latFlare + 0.18; out[10] = s > 0 ? -0.46 : -0.92;
+      out[11] = s > 0 ? -0.34 : -0.78; out[12] = s > 0 ? -(latFlare + 0.18) : -(latFlare + 0.08); out[13] = s > 0 ? -0.92 : -0.46;
+      out[14] = s > 0 ? -1.34 : -0.54; out[15] = 0.08; out[16] = s > 0 ? 1.88 : 1.56;
+      out[17] = s > 0 ? -0.54 : -1.34; out[18] = -0.08; out[19] = s > 0 ? 1.56 : 1.88;
+      out[20] = 0.18;
+    } else if (idx === 3) {
+      out[0] = 0.16; out[1] = 0; out[2] = -0.08;
+      out[3] = 0.30; out[4] = 0.08; out[5] = 0;
+      out[6] = -0.20; out[7] = 0;
+      out[8] = -0.26; out[9] = latFlare + 0.04; out[10] = -0.60;
+      out[11] = -0.22; out[12] = -(latFlare + 0.04); out[13] = -0.56;
+      out[14] = s > 0 ? -0.70 : -0.40; out[15] = 0.04; out[16] = s > 0 ? 1.08 : 0.76;
+      out[17] = s > 0 ? -0.40 : -0.70; out[18] = -0.04; out[19] = s > 0 ? 0.76 : 1.08;
+      out[20] = 0.26;
+    } else {
+      out[0] = 0; out[1] = -0.014; out[2] = -0.11;
+      out[3] = 0.034; out[4] = 0.11; out[5] = 0.01;
+      out[6] = 0; out[7] = 0.03;
+      out[8] = 0.025; out[9] = latFlare; out[10] = -0.26;
+      out[11] = -0.035; out[12] = -latFlare; out[13] = -0.22;
+      out[14] = -0.055; out[15] = 0.024; out[16] = 0.10;
+      out[17] = 0.055; out[18] = -0.024; out[19] = 0.07;
+      out[20] = 0.28;
+    }
+  } else if (poseSet === 1) {
+    if (idx === 1) {
+      out[0] = 0.96; out[1] = s * 0.08; out[2] = s * 0.06;
+      out[3] = -0.20; out[4] = -s * 0.08; out[5] = 0;
+      out[6] = -0.38; out[7] = 0;
+      out[8] = -1.02; out[9] = latFlare + 0.14; out[10] = -1.16;
+      out[11] = -1.02; out[12] = -(latFlare + 0.14); out[13] = -1.16;
+      out[14] = s > 0 ? -0.88 : -0.18; out[15] = 0.10; out[16] = s > 0 ? 1.56 : 0.88;
+      out[17] = s > 0 ? -0.18 : -0.88; out[18] = -0.10; out[19] = s > 0 ? 0.88 : 1.56;
+      out[20] = 0.04;
+    } else if (idx === 2) {
+      out[0] = 0.42; out[1] = 0; out[2] = -s * 0.08;
+      out[3] = 0.38; out[4] = s * 0.08; out[5] = 0;
+      out[6] = -0.36; out[7] = 0;
+      out[8] = -0.74; out[9] = latFlare + 0.10; out[10] = -0.44;
+      out[11] = -0.70; out[12] = -(latFlare + 0.10); out[13] = -0.44;
+      out[14] = s > 0 ? -1.32 : -0.22; out[15] = 0.08; out[16] = s > 0 ? 1.84 : 0.86;
+      out[17] = s > 0 ? -0.22 : -1.32; out[18] = -0.08; out[19] = s > 0 ? 0.86 : 1.84;
+      out[20] = 0.14;
+    } else if (idx === 3) {
+      out[0] = 0.16; out[1] = 0; out[2] = -0.08;
+      out[3] = 0.30; out[4] = 0.08; out[5] = 0;
+      out[6] = -0.20; out[7] = 0;
+      out[8] = -0.24; out[9] = latFlare + 0.04; out[10] = -0.58;
+      out[11] = -0.20; out[12] = -(latFlare + 0.04); out[13] = -0.54;
+      out[14] = s > 0 ? -0.68 : -0.38; out[15] = 0.04; out[16] = s > 0 ? 1.04 : 0.72;
+      out[17] = s > 0 ? -0.38 : -0.68; out[18] = -0.04; out[19] = s > 0 ? 0.72 : 1.04;
+      out[20] = 0.20;
+    } else {
+      out[0] = 0; out[1] = -0.014; out[2] = -0.11;
+      out[3] = 0.034; out[4] = 0.11; out[5] = 0.01;
+      out[6] = 0; out[7] = 0.03;
+      out[8] = 0.025; out[9] = latFlare; out[10] = -0.26;
+      out[11] = -0.035; out[12] = -latFlare; out[13] = -0.22;
+      out[14] = -0.055; out[15] = 0.024; out[16] = 0.10;
+      out[17] = 0.055; out[18] = -0.024; out[19] = 0.07;
+      out[20] = 0.22;
+    }
+  } else if (poseSet === 2) {
+    if (idx === 1) {
+      out[0] = -0.76; out[1] = s * 0.28; out[2] = -s * 0.20;
+      out[3] = 0.62; out[4] = -s * 0.10; out[5] = 0;
+      out[6] = -0.18; out[7] = s * 0.10;
+      out[8] = s > 0 ? -0.96 : -0.22; out[9] = s > 0 ? latFlare + 0.04 : latFlare + 0.20; out[10] = -0.88;
+      out[11] = s > 0 ? -0.22 : -0.96; out[12] = s > 0 ? -(latFlare + 0.20) : -(latFlare + 0.04); out[13] = -0.88;
+      out[14] = s > 0 ? -1.46 : -1.22; out[15] = 0.12; out[16] = 2.08;
+      out[17] = s > 0 ? -1.22 : -1.46; out[18] = -0.12; out[19] = 2.12;
+      out[20] = 0.04;
+    } else if (idx === 2) {
+      out[0] = 0.16; out[1] = s * 0.06; out[2] = -s * 0.16;
+      out[3] = 0.82; out[4] = s * 0.12; out[5] = 0;
+      out[6] = -0.52; out[7] = 0;
+      out[8] = -0.66; out[9] = latFlare + 0.06; out[10] = -0.82;
+      out[11] = -0.60; out[12] = -(latFlare + 0.06); out[13] = -0.82;
+      out[14] = -1.36; out[15] = 0.11; out[16] = 2.22;
+      out[17] = -1.20; out[18] = -0.11; out[19] = 2.12;
+      out[20] = 0.10;
+    } else if (idx === 3) {
+      out[0] = 0.04; out[1] = 0; out[2] = -0.22;
+      out[3] = 0.80; out[4] = 0.20; out[5] = 0;
+      out[6] = -0.58; out[7] = -0.05;
+      out[8] = -0.34; out[9] = latFlare + 0.02; out[10] = -0.90;
+      out[11] = -0.32; out[12] = -(latFlare + 0.02); out[13] = -0.90;
+      out[14] = -1.28; out[15] = 0.10; out[16] = 2.20;
+      out[17] = -1.10; out[18] = -0.10; out[19] = 2.04;
+      out[20] = 0.13;
+    } else {
+      out[0] = 0; out[1] = 0; out[2] = -0.24;
+      out[3] = 0.80; out[4] = 0.24; out[5] = 0;
+      out[6] = -0.62; out[7] = -0.08;
+      out[8] = -0.28; out[9] = latFlare; out[10] = -0.92;
+      out[11] = -0.28; out[12] = -latFlare; out[13] = -0.92;
+      out[14] = -1.26; out[15] = 0.10; out[16] = 2.18;
+      out[17] = -1.08; out[18] = -0.10; out[19] = 2.02;
+      out[20] = 0.14;
+    }
+  } else {
+    if (idx === 1) {
+      out[0] = 0.84; out[1] = s * 0.08; out[2] = s * 0.06;
+      out[3] = 0.18; out[4] = -s * 0.06; out[5] = 0;
+      out[6] = -0.36; out[7] = 0;
+      out[8] = -0.96; out[9] = latFlare + 0.08; out[10] = -1.04;
+      out[11] = -0.96; out[12] = -(latFlare + 0.08); out[13] = -1.04;
+      out[14] = s > 0 ? -1.24 : -0.86; out[15] = 0.12; out[16] = 1.98;
+      out[17] = s > 0 ? -0.86 : -1.24; out[18] = -0.12; out[19] = 1.92;
+      out[20] = 0.04;
+    } else if (idx === 2) {
+      out[0] = 0.20; out[1] = 0; out[2] = -s * 0.12;
+      out[3] = 0.82; out[4] = s * 0.12; out[5] = 0;
+      out[6] = -0.50; out[7] = 0;
+      out[8] = -0.64; out[9] = latFlare + 0.06; out[10] = -0.84;
+      out[11] = -0.60; out[12] = -(latFlare + 0.06); out[13] = -0.84;
+      out[14] = -1.36; out[15] = 0.11; out[16] = 2.22;
+      out[17] = -1.18; out[18] = -0.11; out[19] = 2.08;
+      out[20] = 0.09;
+    } else if (idx === 3) {
+      out[0] = 0.04; out[1] = 0; out[2] = -0.22;
+      out[3] = 0.80; out[4] = 0.20; out[5] = 0;
+      out[6] = -0.58; out[7] = -0.05;
+      out[8] = -0.34; out[9] = latFlare + 0.02; out[10] = -0.90;
+      out[11] = -0.32; out[12] = -(latFlare + 0.02); out[13] = -0.90;
+      out[14] = -1.28; out[15] = 0.10; out[16] = 2.20;
+      out[17] = -1.10; out[18] = -0.10; out[19] = 2.04;
+      out[20] = 0.12;
+    } else {
+      out[0] = 0; out[1] = 0; out[2] = -0.24;
+      out[3] = 0.80; out[4] = 0.24; out[5] = 0;
+      out[6] = -0.62; out[7] = -0.08;
+      out[8] = -0.28; out[9] = latFlare; out[10] = -0.92;
+      out[11] = -0.28; out[12] = -latFlare; out[13] = -0.92;
+      out[14] = -1.26; out[15] = 0.10; out[16] = 2.18;
+      out[17] = -1.08; out[18] = -0.10; out[19] = 2.02;
+      out[20] = 0.13;
+    }
+  }
+}
+
+const STANDARD_KEY_TIMES = [0.0, 0.22, 0.48, 0.74, 1.0] as const;
+const LOW_ROOF_KEY_TIMES = [0.0, 0.24, 0.52, 0.78, 1.0] as const;
+const _kf0 = new Float64Array(21);
+const _kf1 = new Float64Array(21);
+
+function placeGetUpChild(
+  ctx: RagdollInternalContext,
+  parentIdx: number,
+  childIdx: number,
+  localPivotParent: THREE.Vector3,
+  localPivotChild: THREE.Vector3,
+  rx: number,
+  ry: number,
+  rz: number,
+  order: THREE.EulerOrder = 'XYZ'
+): void {
+  ctx._euler.set(rx, ry, rz, order);
+  ctx._qWorkB.setFromEuler(ctx._euler);
+  ctx.getUpTargetQuat[childIdx].multiplyQuaternions(ctx.getUpTargetQuat[parentIdx], ctx._qWorkB);
+  ctx._vWorkA.copy(localPivotParent).applyQuaternion(ctx.getUpTargetQuat[parentIdx]);
+  ctx._vWorkB.copy(localPivotChild).applyQuaternion(ctx.getUpTargetQuat[childIdx]);
+  ctx.getUpTargetPos[childIdx]
+    .copy(ctx.getUpTargetPos[parentIdx])
+    .add(ctx._vWorkA)
+    .sub(ctx._vWorkB);
+}
+
+function probeGetUpMinContact(
+  ctx: RagdollInternalContext,
+  idx: number,
+  localPt: THREE.Vector3,
+  radius: number,
+  curMin: number
+): number {
+  ctx._vWorkA.copy(localPt).applyQuaternion(ctx.getUpTargetQuat[idx]).add(ctx.getUpTargetPos[idx]);
+  const y = ctx._vWorkA.y - radius;
+  return y < curMin ? y : curMin;
+}
+
+function applyGetUpLegIK(
+  ctx: RagdollInternalContext,
+  pelTargetPos: THREE.Vector3,
+  pelTargetQuat: THREE.Quaternion,
+  poleOutward: number,
+  thighIdx: number,
+  shinIdx: number,
+  footIdx: number,
+  hipLocalPos: THREE.Vector3,
+  fkKneeX: number,
+  targetAnkleWorld: THREE.Vector3,
+  sideSign: 1 | -1,
+  ikWeight: number,
+  footLevelWeight: number,
+  footYaw: number
+): void {
+  if (ikWeight <= 0.002 && footLevelWeight <= 0.002) return;
+  const kneeFlex = computeTwoBoneLegLocalIK(
+    pelTargetPos,
+    pelTargetQuat,
+    hipLocalPos,
+    targetAnkleWorld,
+    sideSign,
+    true,
+    poleOutward,
+    ctx._ikHipLocalQ,
+    BONE_DIM.THIGH,
+    BONE_DIM.SHIN
+  );
+  if (kneeFlex === null) return;
+
+  const fkThighQ = ctx.getUpTargetQuat[thighIdx];
+  const fkShinQ = ctx.getUpTargetQuat[shinIdx];
+  const fkFootQ = ctx.getUpTargetQuat[footIdx];
+
+  ctx._ikFkAnkleLocalQ.copy(fkShinQ).invert().multiply(fkFootQ);
+
+  ctx._ikFkHipLocalQ.copy(ctx._ikPelInvQ).multiply(fkThighQ);
+  ctx._ikFkHipLocalQ.slerp(ctx._ikHipLocalQ, ikWeight);
+  ctx.getUpTargetQuat[thighIdx].multiplyQuaternions(pelTargetQuat, ctx._ikFkHipLocalQ);
+
+  const solvedKneeX = THREE.MathUtils.lerp(fkKneeX, kneeFlex, ikWeight);
+  ctx._euler.set(solvedKneeX, 0, 0, 'XYZ');
+  ctx._ikShinLocalQ.setFromEuler(ctx._euler);
+  ctx.getUpTargetQuat[shinIdx].multiplyQuaternions(
+    ctx.getUpTargetQuat[thighIdx],
+    ctx._ikShinLocalQ
+  );
+
+  ctx.getUpTargetQuat[footIdx].multiplyQuaternions(
+    ctx.getUpTargetQuat[shinIdx],
+    ctx._ikFkAnkleLocalQ
+  );
+  if (footLevelWeight > 0.002) {
+    ctx._ikFootEuler.set(0, footYaw, 0, 'YXZ');
+    ctx._ikFootDesiredQ.setFromEuler(ctx._ikFootEuler).premultiply(ctx._ikRootYawQ);
+    ctx.getUpTargetQuat[footIdx].slerp(ctx._ikFootDesiredQ, footLevelWeight);
+  }
+
+  ctx._vWorkA.copy(hipLocalPos).applyQuaternion(pelTargetQuat);
+  ctx._vWorkB.copy(ctx._vecThighTop).applyQuaternion(ctx.getUpTargetQuat[thighIdx]);
+  ctx.getUpTargetPos[thighIdx].copy(pelTargetPos).add(ctx._vWorkA).sub(ctx._vWorkB);
+
+  ctx._vWorkA.copy(ctx._vecThighBot).applyQuaternion(ctx.getUpTargetQuat[thighIdx]);
+  ctx._vWorkB.copy(ctx._vecShinTop).applyQuaternion(ctx.getUpTargetQuat[shinIdx]);
+  ctx.getUpTargetPos[shinIdx]
+    .copy(ctx.getUpTargetPos[thighIdx])
+    .add(ctx._vWorkA)
+    .sub(ctx._vWorkB);
+
+  ctx._vWorkA.copy(ctx._vecShinBot).applyQuaternion(ctx.getUpTargetQuat[shinIdx]);
+  ctx._vWorkB.copy(ctx._vecFootTop).applyQuaternion(ctx.getUpTargetQuat[footIdx]);
+  ctx.getUpTargetPos[footIdx]
+    .copy(ctx.getUpTargetPos[shinIdx])
+    .add(ctx._vWorkA)
+    .sub(ctx._vWorkB);
+}
+
 export function evaluateGetUpTargetPose(
   ctx: RagdollInternalContext,
   p: number,
   dt = 1 / 60
 ): void {
   const s = ctx.getUpRollSide;
-  type KeyPose = [
-    number, number, number,
-    number, number, number,
-    number, number,
-    number, number, number,
-    number, number, number,
-    number, number, number,
-    number, number, number,
-    number
-  ];
-
   const latFlare = THREE.MathUtils.clamp(0.048 + (ctx.lShOffX - 0.184) * 4.3, 0.05, 0.41);
-
-  // Clean premade Supine Get-Up (roll onto hip & support arm -> plant lead foot -> rise cleanly into IDLE)
-  const supineFrames: Array<{ t: number; v: KeyPose }> = [
-    {
-      t: 0.0,
-      v: [
-        -1.42, s * 0.10, 0,
-        0.14, -s * 0.06, 0,
-        0.22, 0,
-        -0.24, latFlare + 0.12, -0.45,
-        -0.24, -(latFlare + 0.12), -0.45,
-        -0.18, 0.08, 0.34,
-        -0.16, -0.08, 0.30,
-        0.0,
-      ],
-    },
-    {
-      t: 0.22,
-      v: [
-        -0.78, s * 0.24, -s * 0.18,
-        0.48, -s * 0.12, 0,
-        0.24, s * 0.10,
-        s > 0 ? -0.92 : -0.18, s > 0 ? latFlare + 0.06 : latFlare + 0.22, s > 0 ? -0.95 : -0.82,
-        s > 0 ? -0.18 : -0.92, s > 0 ? -(latFlare + 0.22) : -(latFlare + 0.06), s > 0 ? -0.82 : -0.95,
-        s > 0 ? -1.42 : -0.86, 0.10, s > 0 ? 1.98 : 1.72,
-        s > 0 ? -0.86 : -1.42, -0.10, s > 0 ? 1.72 : 1.98,
-        0.05,
-      ],
-    },
-    {
-      t: 0.48,
-      v: [
-        0.24, s * 0.08, -s * 0.12,
-        0.48, s * 0.08, 0,
-        -0.34, 0,
-        s > 0 ? -0.78 : -0.34, s > 0 ? latFlare + 0.08 : latFlare + 0.18, s > 0 ? -0.46 : -0.92,
-        s > 0 ? -0.34 : -0.78, s > 0 ? -(latFlare + 0.18) : -(latFlare + 0.08), s > 0 ? -0.92 : -0.46,
-        s > 0 ? -1.34 : -0.54, 0.08, s > 0 ? 1.88 : 1.56,
-        s > 0 ? -0.54 : -1.34, -0.08, s > 0 ? 1.56 : 1.88,
-        0.18,
-      ],
-    },
-    {
-      t: 0.74,
-      v: [
-        0.16, 0, -0.08,
-        0.30, 0.08, 0,
-        -0.20, 0,
-        -0.26, latFlare + 0.04, -0.60,
-        -0.22, -(latFlare + 0.04), -0.56,
-        s > 0 ? -0.70 : -0.40, 0.04, s > 0 ? 1.08 : 0.76,
-        s > 0 ? -0.40 : -0.70, -0.04, s > 0 ? 0.76 : 1.08,
-        0.26,
-      ],
-    },
-    {
-      t: 1.0,
-      v: [
-        0, -0.014, -0.11,
-        0.034, 0.11, 0.01,
-        0, 0.03,
-        0.025, latFlare, -0.26,
-        -0.035, -latFlare, -0.22,
-        -0.055, 0.024, 0.10,
-        0.055, -0.024, 0.07,
-        0.28,
-      ],
-    },
-  ];
-
-  // Clean premade Prone Get-Up (tuck hands under chest -> push up & step lead foot -> rise cleanly into IDLE)
-  const proneFrames: Array<{ t: number; v: KeyPose }> = [
-    {
-      t: 0.0,
-      v: [
-        1.42, s * 0.10, 0,
-        -0.14, 0, 0,
-        -0.34, -s * 0.12,
-        -1.08, latFlare + 0.24, -1.52,
-        -1.08, -(latFlare + 0.24), -1.52,
-        0.06, 0.06, 0.22,
-        0.08, -0.06, 0.26,
-        0.0,
-      ],
-    },
-    {
-      t: 0.22,
-      v: [
-        0.96, s * 0.08, s * 0.06,
-        -0.20, -s * 0.08, 0,
-        -0.38, 0,
-        -1.02, latFlare + 0.14, -1.16,
-        -1.02, -(latFlare + 0.14), -1.16,
-        s > 0 ? -0.88 : -0.18, 0.10, s > 0 ? 1.56 : 0.88,
-        s > 0 ? -0.18 : -0.88, -0.10, s > 0 ? 0.88 : 1.56,
-        0.04,
-      ],
-    },
-    {
-      t: 0.48,
-      v: [
-        0.42, 0, -s * 0.08,
-        0.38, s * 0.08, 0,
-        -0.36, 0,
-        -0.74, latFlare + 0.10, -0.44,
-        -0.70, -(latFlare + 0.10), -0.44,
-        s > 0 ? -1.32 : -0.22, 0.08, s > 0 ? 1.84 : 0.86,
-        s > 0 ? -0.22 : -1.32, -0.08, s > 0 ? 0.86 : 1.84,
-        0.14,
-      ],
-    },
-    {
-      t: 0.74,
-      v: [
-        0.16, 0, -0.08,
-        0.30, 0.08, 0,
-        -0.20, 0,
-        -0.24, latFlare + 0.04, -0.58,
-        -0.20, -(latFlare + 0.04), -0.54,
-        s > 0 ? -0.68 : -0.38, 0.04, s > 0 ? 1.04 : 0.72,
-        s > 0 ? -0.38 : -0.68, -0.04, s > 0 ? 0.72 : 1.04,
-        0.20,
-      ],
-    },
-    {
-      t: 1.0,
-      v: [
-        0, -0.014, -0.11,
-        0.034, 0.11, 0.01,
-        0, 0.03,
-        0.025, latFlare, -0.26,
-        -0.035, -latFlare, -0.22,
-        -0.055, 0.024, 0.10,
-        0.055, -0.024, 0.07,
-        0.22,
-      ],
-    },
-  ];
-
-  // Clean premade Low-Roof Crouch Get-Up (stays low under tunnels/beams and phases straight into CROUCH_IDLE)
-  const supineLowFrames: Array<{ t: number; v: KeyPose }> = [
-    supineFrames[0],
-    {
-      t: 0.24,
-      v: [
-        -0.76, s * 0.28, -s * 0.20,
-        0.62, -s * 0.10, 0,
-        -0.18, s * 0.10,
-        s > 0 ? -0.96 : -0.22, s > 0 ? latFlare + 0.04 : latFlare + 0.20, -0.88,
-        s > 0 ? -0.22 : -0.96, s > 0 ? -(latFlare + 0.20) : -(latFlare + 0.04), -0.88,
-        s > 0 ? -1.46 : -1.22, 0.12, 2.08,
-        s > 0 ? -1.22 : -1.46, -0.12, 2.12,
-        0.04,
-      ],
-    },
-    {
-      t: 0.52,
-      v: [
-        0.16, s * 0.06, -s * 0.16,
-        0.82, s * 0.12, 0,
-        -0.52, 0,
-        -0.66, latFlare + 0.06, -0.82,
-        -0.60, -(latFlare + 0.06), -0.82,
-        -1.36, 0.11, 2.22,
-        -1.20, -0.11, 2.12,
-        0.10,
-      ],
-    },
-    {
-      t: 0.78,
-      v: [
-        0.04, 0, -0.22,
-        0.80, 0.20, 0,
-        -0.58, -0.05,
-        -0.34, latFlare + 0.02, -0.90,
-        -0.32, -(latFlare + 0.02), -0.90,
-        -1.28, 0.10, 2.20,
-        -1.10, -0.10, 2.04,
-        0.13,
-      ],
-    },
-    {
-      t: 1.0,
-      v: [
-        0, 0, -0.24,
-        0.80, 0.24, 0,
-        -0.62, -0.08,
-        -0.28, latFlare, -0.92,
-        -0.28, -latFlare, -0.92,
-        -1.26, 0.10, 2.18,
-        -1.08, -0.10, 2.02,
-        0.14,
-      ],
-    },
-  ];
-
-  const proneLowFrames: Array<{ t: number; v: KeyPose }> = [
-    proneFrames[0],
-    {
-      t: 0.24,
-      v: [
-        0.84, s * 0.08, s * 0.06,
-        0.18, -s * 0.06, 0,
-        -0.36, 0,
-        -0.96, latFlare + 0.08, -1.04,
-        -0.96, -(latFlare + 0.08), -1.04,
-        s > 0 ? -1.24 : -0.86, 0.12, 1.98,
-        s > 0 ? -0.86 : -1.24, -0.12, 1.92,
-        0.04,
-      ],
-    },
-    {
-      t: 0.52,
-      v: [
-        0.20, 0, -s * 0.12,
-        0.82, s * 0.12, 0,
-        -0.50, 0,
-        -0.64, latFlare + 0.06, -0.84,
-        -0.60, -(latFlare + 0.06), -0.84,
-        -1.36, 0.11, 2.22,
-        -1.18, -0.11, 2.08,
-        0.09,
-      ],
-    },
-    {
-      t: 0.78,
-      v: [
-        0.04, 0, -0.22,
-        0.80, 0.20, 0,
-        -0.58, -0.05,
-        -0.34, latFlare + 0.02, -0.90,
-        -0.32, -(latFlare + 0.02), -0.90,
-        -1.28, 0.10, 2.20,
-        -1.10, -0.10, 2.04,
-        0.12,
-      ],
-    },
-    {
-      t: 1.0,
-      v: [
-        0, 0, -0.24,
-        0.80, 0.24, 0,
-        -0.62, -0.08,
-        -0.28, latFlare, -0.92,
-        -0.28, -latFlare, -0.92,
-        -1.26, 0.10, 2.18,
-        -1.08, -0.10, 2.02,
-        0.13,
-      ],
-    },
-  ];
 
   const clampedP = THREE.MathUtils.clamp(p, 0, 1);
   const prePelX = THREE.MathUtils.clamp(ctx.getUpAnchorX, -44, 44);
@@ -438,50 +479,48 @@ export function evaluateGetUpTargetPose(
 
   const lowRoof = !ctx.returnToActiveStand && ctx.getUpLowRoof;
   const headroom = ctx.getUpHeadroom;
-  const frames = lowRoof
-    ? ctx.getUpSupine
-      ? supineLowFrames
-      : proneLowFrames
-    : ctx.getUpSupine
-    ? supineFrames
-    : proneFrames;
+  const poseSet: 0 | 1 | 2 | 3 = lowRoof
+    ? (ctx.getUpSupine ? 2 : 3)
+    : (ctx.getUpSupine ? 0 : 1);
+  const times = lowRoof ? LOW_ROOF_KEY_TIMES : STANDARD_KEY_TIMES;
 
-  let f0 = frames[0];
-  let f1 = frames[frames.length - 1];
+  let i0 = 0;
+  let i1 = times.length - 1;
   let localU = 1;
-  for (let i = 0; i < frames.length - 1; i++) {
-    if (clampedP >= frames[i].t && clampedP <= frames[i + 1].t) {
-      f0 = frames[i];
-      f1 = frames[i + 1];
-      const span = Math.max(1e-4, f1.t - f0.t);
-      const rawU = (clampedP - f0.t) / span;
+  for (let i = 0; i < times.length - 1; i++) {
+    if (clampedP >= times[i] && clampedP <= times[i + 1]) {
+      i0 = i;
+      i1 = i + 1;
+      const span = Math.max(1e-4, times[i1] - times[i0]);
+      const rawU = (clampedP - times[i0]) / span;
       localU = rawU * rawU * (3 - 2 * rawU);
       break;
     }
   }
+  fillGetUpKeyPose(poseSet, i0, s, latFlare, _kf0);
+  fillGetUpKeyPose(poseSet, i1, s, latFlare, _kf1);
 
-  const lerpK = (idx: number) => THREE.MathUtils.lerp(f0.v[idx], f1.v[idx], localU);
-  const pelPitch = lerpK(0);
-  const pelRoll = lerpK(1);
-  const pelYaw = lerpK(2);
-  const torsoPitch = lerpK(3);
-  const torsoYaw = lerpK(4);
-  const torsoRoll = lerpK(5);
-  let headPitch = lerpK(6);
-  const headYaw = lerpK(7);
-  const lShX = lerpK(8);
-  const lShZ = lerpK(9);
-  const lElbX = lerpK(10);
-  const rShX = lerpK(11);
-  const rShZ = lerpK(12);
-  const rElbX = lerpK(13);
-  let lHipX = lerpK(14);
-  const lHipZ = lerpK(15);
-  let lKneeX = lerpK(16);
-  let rHipX = lerpK(17);
-  const rHipZ = lerpK(18);
-  let rKneeX = lerpK(19);
-  const stepFwd = lerpK(20);
+  const pelPitch = _kf0[0] + (_kf1[0] - _kf0[0]) * localU;
+  const pelRoll = _kf0[1] + (_kf1[1] - _kf0[1]) * localU;
+  const pelYaw = _kf0[2] + (_kf1[2] - _kf0[2]) * localU;
+  const torsoPitch = _kf0[3] + (_kf1[3] - _kf0[3]) * localU;
+  const torsoYaw = _kf0[4] + (_kf1[4] - _kf0[4]) * localU;
+  const torsoRoll = _kf0[5] + (_kf1[5] - _kf0[5]) * localU;
+  let headPitch = _kf0[6] + (_kf1[6] - _kf0[6]) * localU;
+  const headYaw = _kf0[7] + (_kf1[7] - _kf0[7]) * localU;
+  const lShX = _kf0[8] + (_kf1[8] - _kf0[8]) * localU;
+  const lShZ = _kf0[9] + (_kf1[9] - _kf0[9]) * localU;
+  const lElbX = _kf0[10] + (_kf1[10] - _kf0[10]) * localU;
+  const rShX = _kf0[11] + (_kf1[11] - _kf0[11]) * localU;
+  const rShZ = _kf0[12] + (_kf1[12] - _kf0[12]) * localU;
+  const rElbX = _kf0[13] + (_kf1[13] - _kf0[13]) * localU;
+  let lHipX = _kf0[14] + (_kf1[14] - _kf0[14]) * localU;
+  const lHipZ = _kf0[15] + (_kf1[15] - _kf0[15]) * localU;
+  let lKneeX = _kf0[16] + (_kf1[16] - _kf0[16]) * localU;
+  let rHipX = _kf0[17] + (_kf1[17] - _kf0[17]) * localU;
+  const rHipZ = _kf0[18] + (_kf1[18] - _kf0[18]) * localU;
+  let rKneeX = _kf0[19] + (_kf1[19] - _kf0[19]) * localU;
+  const stepFwd = _kf0[20] + (_kf1[20] - _kf0[20]) * localU;
 
   const extraDuck = lowRoof ? THREE.MathUtils.clamp((1.24 - headroom) / 0.28, 0, 1) : 0;
   const duckBlend = lowRoof ? THREE.MathUtils.smoothstep(clampedP, 0.25, 0.85) : 0;
@@ -527,27 +566,6 @@ export function evaluateGetUpTargetPose(
     standCheckH
   );
 
-  const placeChild = (
-    parentIdx: number,
-    childIdx: number,
-    localPivotParent: THREE.Vector3,
-    localPivotChild: THREE.Vector3,
-    rx: number,
-    ry: number,
-    rz: number,
-    order: THREE.EulerOrder = 'XYZ'
-  ) => {
-    ctx._euler.set(rx, ry, rz, order);
-    ctx._qWorkB.setFromEuler(ctx._euler);
-    ctx.getUpTargetQuat[childIdx].multiplyQuaternions(ctx.getUpTargetQuat[parentIdx], ctx._qWorkB);
-    ctx._vWorkA.copy(localPivotParent).applyQuaternion(ctx.getUpTargetQuat[parentIdx]);
-    ctx._vWorkB.copy(localPivotChild).applyQuaternion(ctx.getUpTargetQuat[childIdx]);
-    ctx.getUpTargetPos[childIdx]
-      .copy(ctx.getUpTargetPos[parentIdx])
-      .add(ctx._vWorkA)
-      .sub(ctx._vWorkB);
-  };
-
   // 1. Pelvis world transform (origin Y=0 before floor-grounding shift, matching procedural XYZ Euler order)
   ctx._qWorkA.setFromAxisAngle(ctx._axisUp, ctx.currentYaw);
   ctx._euler.set(pelPitch, pelYaw, pelRoll, 'XYZ');
@@ -556,69 +574,21 @@ export function evaluateGetUpTargetPose(
   ctx.getUpTargetQuat[SEG.PELVIS].multiplyQuaternions(ctx._qWorkA, ctx._qWorkB);
 
   // 2. Spine -> Chest -> Neck -> Head (zero spine roll so torso stays straight; neck folds cleanly to 0)
-  placeChild(
-    SEG.PELVIS,
-    SEG.SPINE,
-    ctx._vecPelvisToLumbar,
-    ctx._vecSpineToLumbar,
-    spinePitch,
-    spineYaw,
-    0
-  );
-  placeChild(
-    SEG.SPINE,
-    SEG.CHEST,
-    ctx._vecSpineToThorax,
-    ctx._vecChestToThorax,
-    chestPitch,
-    chestYaw,
-    chestRoll
-  );
+  placeGetUpChild(ctx, SEG.PELVIS, SEG.SPINE, ctx._vecPelvisToLumbar, ctx._vecSpineToLumbar, spinePitch, spineYaw, 0);
+  placeGetUpChild(ctx, SEG.SPINE, SEG.CHEST, ctx._vecSpineToThorax, ctx._vecChestToThorax, chestPitch, chestYaw, chestRoll);
   const neckShare = 0.35 * (1 - THREE.MathUtils.smoothstep(clampedP, 0.36, 0.78));
-  placeChild(
-    SEG.CHEST,
-    SEG.NECK,
-    ctx._vecChestToLowerNeck,
-    ctx._vecNeckToLowerNeck,
-    headPitch * neckShare,
-    headYaw * neckShare,
-    0
-  );
-  placeChild(
-    SEG.NECK,
-    SEG.HEAD,
-    ctx._vecNeckToUpperNeck,
-    ctx._vecHeadToUpperNeck,
-    headPitch * (1 - neckShare),
-    headYaw * (1 - neckShare),
-    0
-  );
+  placeGetUpChild(ctx, SEG.CHEST, SEG.NECK, ctx._vecChestToLowerNeck, ctx._vecNeckToLowerNeck, headPitch * neckShare, headYaw * neckShare, 0);
+  placeGetUpChild(ctx, SEG.NECK, SEG.HEAD, ctx._vecNeckToUpperNeck, ctx._vecHeadToUpperNeck, headPitch * (1 - neckShare), headYaw * (1 - neckShare), 0);
 
   // 3. Arms & Hands
   const wristAngle = clampedP < 0.62 ? -0.22 : 0;
-  placeChild(SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, lShX, 0, lShZ);
-  placeChild(SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, lElbX, 0, 0);
-  placeChild(
-    SEG.L_FORE_ARM,
-    SEG.L_HAND,
-    ctx._vecForeArmBot,
-    ctx._vecHandTop,
-    THREE.MathUtils.lerp(wristAngle, lHandX, endMatch),
-    0,
-    0
-  );
+  placeGetUpChild(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, lShX, 0, lShZ);
+  placeGetUpChild(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, lElbX, 0, 0);
+  placeGetUpChild(ctx, SEG.L_FORE_ARM, SEG.L_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, lHandX, endMatch), 0, 0);
 
-  placeChild(SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, rShX, 0, rShZ);
-  placeChild(SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, rElbX, 0, 0);
-  placeChild(
-    SEG.R_FORE_ARM,
-    SEG.R_HAND,
-    ctx._vecForeArmBot,
-    ctx._vecHandTop,
-    THREE.MathUtils.lerp(wristAngle, rHandX, endMatch),
-    0,
-    0
-  );
+  placeGetUpChild(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, rShX, 0, rShZ);
+  placeGetUpChild(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, rElbX, 0, 0);
+  placeGetUpChild(ctx, SEG.R_FORE_ARM, SEG.R_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, rHandX, endMatch), 0, 0);
 
   // 4. Legs & Feet
   const midLAnkle = THREE.MathUtils.clamp(-(pelPitch * 0.35 + lHipX * 0.4 + lKneeX * 0.5), -0.96, 0.35);
@@ -627,39 +597,33 @@ export function evaluateGetUpTargetPose(
   const lAnkleX = THREE.MathUtils.lerp(midLAnkle, lowRoof ? -0.92 : -0.04, ankleBlend);
   const rAnkleX = THREE.MathUtils.lerp(midRAnkle, lowRoof ? -0.94 : -0.045, ankleBlend);
 
-  placeChild(SEG.PELVIS, SEG.L_THIGH, ctx._vecPelvisToLHip, ctx._vecThighTop, lHipX, lHipY, lHipZ);
-  placeChild(SEG.L_THIGH, SEG.L_SHIN, ctx._vecThighBot, ctx._vecShinTop, lKneeX, 0, 0);
-  placeChild(SEG.L_SHIN, SEG.L_FOOT, ctx._vecShinBot, ctx._vecFootTop, lAnkleX, 0, 0);
+  placeGetUpChild(ctx, SEG.PELVIS, SEG.L_THIGH, ctx._vecPelvisToLHip, ctx._vecThighTop, lHipX, lHipY, lHipZ);
+  placeGetUpChild(ctx, SEG.L_THIGH, SEG.L_SHIN, ctx._vecThighBot, ctx._vecShinTop, lKneeX, 0, 0);
+  placeGetUpChild(ctx, SEG.L_SHIN, SEG.L_FOOT, ctx._vecShinBot, ctx._vecFootTop, lAnkleX, 0, 0);
 
-  placeChild(SEG.PELVIS, SEG.R_THIGH, ctx._vecPelvisToRHip, ctx._vecThighTop, rHipX, rHipY, rHipZ);
-  placeChild(SEG.R_THIGH, SEG.R_SHIN, ctx._vecThighBot, ctx._vecShinTop, rKneeX, 0, 0);
-  placeChild(SEG.R_SHIN, SEG.R_FOOT, ctx._vecShinBot, ctx._vecFootTop, rAnkleX, 0, 0);
+  placeGetUpChild(ctx, SEG.PELVIS, SEG.R_THIGH, ctx._vecPelvisToRHip, ctx._vecThighTop, rHipX, rHipY, rHipZ);
+  placeGetUpChild(ctx, SEG.R_THIGH, SEG.R_SHIN, ctx._vecThighBot, ctx._vecShinTop, rKneeX, 0, 0);
+  placeGetUpChild(ctx, SEG.R_SHIN, SEG.R_FOOT, ctx._vecShinBot, ctx._vecFootTop, rAnkleX, 0, 0);
 
   // 5. Ground-anchor vertically onto floorY and smoothly blend into IK-aware procedural pelvis height
   let minContactY = Infinity;
-  const probeMin = (idx: number, localPt: THREE.Vector3, radius: number) => {
-    ctx._vWorkA.copy(localPt).applyQuaternion(ctx.getUpTargetQuat[idx]).add(ctx.getUpTargetPos[idx]);
-    const y = ctx._vWorkA.y - radius;
-    if (y < minContactY) minContactY = y;
-  };
-
-  probeMin(SEG.L_FOOT, ctx._ptFootHeel, 0.038);
-  probeMin(SEG.L_FOOT, ctx._ptFootToe, 0.038);
-  probeMin(SEG.R_FOOT, ctx._ptFootHeel, 0.038);
-  probeMin(SEG.R_FOOT, ctx._ptFootToe, 0.038);
-  probeMin(SEG.L_THIGH, ctx._vecThighBot, 0.064);
-  probeMin(SEG.R_THIGH, ctx._vecThighBot, 0.064);
+  minContactY = probeGetUpMinContact(ctx, SEG.L_FOOT, ctx._ptFootHeel, 0.038, minContactY);
+  minContactY = probeGetUpMinContact(ctx, SEG.L_FOOT, ctx._ptFootToe, 0.038, minContactY);
+  minContactY = probeGetUpMinContact(ctx, SEG.R_FOOT, ctx._ptFootHeel, 0.038, minContactY);
+  minContactY = probeGetUpMinContact(ctx, SEG.R_FOOT, ctx._ptFootToe, 0.038, minContactY);
+  minContactY = probeGetUpMinContact(ctx, SEG.L_THIGH, ctx._vecThighBot, 0.064, minContactY);
+  minContactY = probeGetUpMinContact(ctx, SEG.R_THIGH, ctx._vecThighBot, 0.064, minContactY);
   if (clampedP < 0.62) {
-    probeMin(SEG.L_HAND, ctx._ptHandTip, 0.034);
-    probeMin(SEG.R_HAND, ctx._ptHandTip, 0.034);
-    probeMin(SEG.L_UPPER_ARM, ctx._vecUpperArmBot, 0.048);
-    probeMin(SEG.R_UPPER_ARM, ctx._vecUpperArmBot, 0.048);
+    minContactY = probeGetUpMinContact(ctx, SEG.L_HAND, ctx._ptHandTip, 0.034, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.R_HAND, ctx._ptHandTip, 0.034, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.L_UPPER_ARM, ctx._vecUpperArmBot, 0.048, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.R_UPPER_ARM, ctx._vecUpperArmBot, 0.048, minContactY);
   }
   if (clampedP < 0.45) {
-    probeMin(SEG.PELVIS, ctx._ptZero, 0.115);
-    probeMin(SEG.SPINE, ctx._ptZero, 0.122);
-    probeMin(SEG.CHEST, ctx._ptChestBot, 0.130);
-    probeMin(SEG.CHEST, ctx._ptChestTop, 0.138);
+    minContactY = probeGetUpMinContact(ctx, SEG.PELVIS, ctx._ptZero, 0.115, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.SPINE, ctx._ptZero, 0.122, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.CHEST, ctx._ptChestBot, 0.130, minContactY);
+    minContactY = probeGetUpMinContact(ctx, SEG.CHEST, ctx._ptChestTop, 0.138, minContactY);
   }
 
   const rawPelFloorY = sampleLocalGround(ctx, pelX, pelZ, ctx.getUpFloorY + 0.45, 0.35);
@@ -722,7 +686,7 @@ export function evaluateGetUpTargetPose(
   const sampleRefY = Math.max(pelFloorY, ctx.getUpFloorY);
   const lowBoundY = Math.min(pelFloorY, ctx.getUpFloorY) - 0.62;
   const highBoundY = sampleRefY + 0.44;
-  const heightSampler = (x: number, z: number, ry: number) => ctx.sampleGround(x, z, ry);
+  const heightSampler = ctx.sampleGround;
 
   ctx._ikLFootTarget.copy(ctx._ikLAnkleWorld);
   sampleStairAwareFootprint(
@@ -866,103 +830,15 @@ export function evaluateGetUpTargetPose(
   ctx._ikRootYawQ.setFromAxisAngle(ctx._axisUp, ctx.currentYaw);
   ctx._ikPelInvQ.copy(pelTargetQuat).invert();
 
-  const applyGetUpLegIK = (
-    thighIdx: number,
-    shinIdx: number,
-    footIdx: number,
-    hipLocalPos: THREE.Vector3,
-    fkKneeX: number,
-    targetAnkleWorld: THREE.Vector3,
-    sideSign: 1 | -1,
-    ikWeight: number,
-    footLevelWeight: number,
-    footYaw: number
-  ) => {
-    if (ikWeight <= 0.002 && footLevelWeight <= 0.002) return;
-    const kneeFlex = computeTwoBoneLegLocalIK(
-      pelTargetPos,
-      pelTargetQuat,
-      hipLocalPos,
-      targetAnkleWorld,
-      sideSign,
-      true,
-      poleOutward,
-      ctx._ikHipLocalQ,
-      BONE_DIM.THIGH,
-      BONE_DIM.SHIN
-    );
-    if (kneeFlex === null) return;
-
-    const fkThighQ = ctx.getUpTargetQuat[thighIdx];
-    const fkShinQ = ctx.getUpTargetQuat[shinIdx];
-    const fkFootQ = ctx.getUpTargetQuat[footIdx];
-
-    ctx._ikFkAnkleLocalQ.copy(fkShinQ).invert().multiply(fkFootQ);
-
-    ctx._ikFkHipLocalQ.copy(ctx._ikPelInvQ).multiply(fkThighQ);
-    ctx._ikFkHipLocalQ.slerp(ctx._ikHipLocalQ, ikWeight);
-    ctx.getUpTargetQuat[thighIdx].multiplyQuaternions(pelTargetQuat, ctx._ikFkHipLocalQ);
-
-    const solvedKneeX = THREE.MathUtils.lerp(fkKneeX, kneeFlex, ikWeight);
-    ctx._euler.set(solvedKneeX, 0, 0, 'XYZ');
-    ctx._ikShinLocalQ.setFromEuler(ctx._euler);
-    ctx.getUpTargetQuat[shinIdx].multiplyQuaternions(
-      ctx.getUpTargetQuat[thighIdx],
-      ctx._ikShinLocalQ
-    );
-
-    ctx.getUpTargetQuat[footIdx].multiplyQuaternions(
-      ctx.getUpTargetQuat[shinIdx],
-      ctx._ikFkAnkleLocalQ
-    );
-    if (footLevelWeight > 0.002) {
-      ctx._ikFootEuler.set(0, footYaw, 0, 'YXZ');
-      ctx._ikFootDesiredQ.setFromEuler(ctx._ikFootEuler).premultiply(ctx._ikRootYawQ);
-      ctx.getUpTargetQuat[footIdx].slerp(ctx._ikFootDesiredQ, footLevelWeight);
-    }
-
-    ctx._vWorkA.copy(hipLocalPos).applyQuaternion(pelTargetQuat);
-    ctx._vWorkB.copy(ctx._vecThighTop).applyQuaternion(ctx.getUpTargetQuat[thighIdx]);
-    ctx.getUpTargetPos[thighIdx].copy(pelTargetPos).add(ctx._vWorkA).sub(ctx._vWorkB);
-
-    ctx._vWorkA.copy(ctx._vecThighBot).applyQuaternion(ctx.getUpTargetQuat[thighIdx]);
-    ctx._vWorkB.copy(ctx._vecShinTop).applyQuaternion(ctx.getUpTargetQuat[shinIdx]);
-    ctx.getUpTargetPos[shinIdx]
-      .copy(ctx.getUpTargetPos[thighIdx])
-      .add(ctx._vWorkA)
-      .sub(ctx._vWorkB);
-
-    ctx._vWorkA.copy(ctx._vecShinBot).applyQuaternion(ctx.getUpTargetQuat[shinIdx]);
-    ctx._vWorkB.copy(ctx._vecFootTop).applyQuaternion(ctx.getUpTargetQuat[footIdx]);
-    ctx.getUpTargetPos[footIdx]
-      .copy(ctx.getUpTargetPos[shinIdx])
-      .add(ctx._vWorkA)
-      .sub(ctx._vWorkB);
-  };
-
   applyGetUpLegIK(
-    SEG.L_THIGH,
-    SEG.L_SHIN,
-    SEG.L_FOOT,
-    ctx._vecPelvisToLHip,
-    lKneeX,
-    ctx._ikLFootTarget,
-    1,
-    lIkW,
-    Math.min(1, lLevelRaw * lIkW),
-    0.07
+    ctx, pelTargetPos, pelTargetQuat, poleOutward,
+    SEG.L_THIGH, SEG.L_SHIN, SEG.L_FOOT, ctx._vecPelvisToLHip,
+    lKneeX, ctx._ikLFootTarget, 1, lIkW, Math.min(1, lLevelRaw * lIkW), 0.07
   );
   applyGetUpLegIK(
-    SEG.R_THIGH,
-    SEG.R_SHIN,
-    SEG.R_FOOT,
-    ctx._vecPelvisToRHip,
-    rKneeX,
-    ctx._ikRFootTarget,
-    -1,
-    rIkW,
-    Math.min(1, rLevelRaw * rIkW),
-    -0.07
+    ctx, pelTargetPos, pelTargetQuat, poleOutward,
+    SEG.R_THIGH, SEG.R_SHIN, SEG.R_FOOT, ctx._vecPelvisToRHip,
+    rKneeX, ctx._ikRFootTarget, -1, rIkW, Math.min(1, rLevelRaw * rIkW), -0.07
   );
 
   ctx.getUpLFootIkBlend = lIkW;

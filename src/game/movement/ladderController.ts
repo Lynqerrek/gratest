@@ -36,6 +36,31 @@ const _ragProbesTmp: THREE.Vector3[] = [
 export class LadderController {
   private readonly staminaSprint: StaminaSprintController;
 
+  private readonly ladderPoseTmp: LadderPoseInfo = {
+    rungX: 0,
+    rungZ: 0,
+    outX: 0,
+    outZ: 0,
+    railHalfWidth: 0,
+    baseY: 0,
+    topY: 0,
+    rungYs: [],
+    exitProgress: 0,
+    mountBlend: 1,
+    isTopMount: undefined,
+    airCatchProgress: undefined,
+    airCatchSide: undefined,
+    airCatchSeverity: undefined,
+    airCatchEndY: undefined,
+    sliding: false,
+  };
+  private readonly ladderStaminaParamsTmp = {
+    climbDir: 0,
+    staminaDrainMult: 1,
+    infiniteStamina: false,
+    dt: 0,
+  };
+
   constructor(staminaSprint: StaminaSprintController) {
     this.staminaSprint = staminaSprint;
   }
@@ -46,36 +71,38 @@ export class LadderController {
       state.ladderMountTimer > 0
         ? THREE.MathUtils.clamp(1 - state.ladderMountTimer / state.ladderMountDuration, 0, 1)
         : 1;
-    return {
-      rungX: state.activeLadder.rungX,
-      rungZ: state.activeLadder.rungZ,
-      outX: state.activeLadder.outX,
-      outZ: state.activeLadder.outZ,
-      railHalfWidth: state.activeLadder.railHalfWidth,
-      baseY: state.activeLadder.baseY,
-      topY: state.activeLadder.topY,
-      rungYs: state.activeLadder.rungYs,
-      exitProgress:
-        state.ladderExitTimer > 0
-          ? THREE.MathUtils.clamp(1 - state.ladderExitTimer / state.ladderExitDuration, 0, 1)
-          : 0,
-      mountBlend: state.ladderMountTimer > 0 ? THREE.MathUtils.clamp(mountProg, 0, 1) : 1,
-      isTopMount: state.ladderMountTimer > 0 && state.ladderTopMount ? true : undefined,
-      airCatchProgress:
-        state.ladderAirCatch && state.ladderMountTimer > 0 ? mountProg : undefined,
-      airCatchSide: state.ladderAirCatch ? state.ladderAirCatchSide : undefined,
-      airCatchSeverity: state.ladderAirCatch
-        ? THREE.MathUtils.clamp(0.42 + Math.max(0, -state.ladderAirCatchEntryVelY) * 0.06, 0.42, 1)
-        : undefined,
-      airCatchEndY: state.ladderAirCatch ? state.ladderMountEndPos.y : undefined,
-      sliding: state.ladderSliding,
-    };
+    const out = this.ladderPoseTmp;
+    out.rungX = state.activeLadder.rungX;
+    out.rungZ = state.activeLadder.rungZ;
+    out.outX = state.activeLadder.outX;
+    out.outZ = state.activeLadder.outZ;
+    out.railHalfWidth = state.activeLadder.railHalfWidth;
+    out.baseY = state.activeLadder.baseY;
+    out.topY = state.activeLadder.topY;
+    out.rungYs = state.activeLadder.rungYs;
+    out.exitProgress =
+      state.ladderExitTimer > 0
+        ? THREE.MathUtils.clamp(1 - state.ladderExitTimer / state.ladderExitDuration, 0, 1)
+        : 0;
+    out.mountBlend = state.ladderMountTimer > 0 ? THREE.MathUtils.clamp(mountProg, 0, 1) : 1;
+    out.isTopMount = state.ladderMountTimer > 0 && state.ladderTopMount ? true : undefined;
+    out.airCatchProgress =
+      state.ladderAirCatch && state.ladderMountTimer > 0 ? mountProg : undefined;
+    out.airCatchSide = state.ladderAirCatch ? state.ladderAirCatchSide : undefined;
+    out.airCatchSeverity = state.ladderAirCatch
+      ? THREE.MathUtils.clamp(0.42 + Math.max(0, -state.ladderAirCatchEntryVelY) * 0.06, 0.42, 1)
+      : undefined;
+    out.airCatchEndY = state.ladderAirCatch ? state.ladderMountEndPos.y : undefined;
+    out.sliding = state.ladderSliding;
+    return out;
   }
 
   public isNearAnyLadder(state: MovementRuntimeState, physics: PhysicsEngine): boolean {
+    const ladders = physics.world.ladders;
+    if (!ladders || ladders.length === 0) return false;
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
-    for (const ladder of physics.world.ladders ?? []) {
+    for (const ladder of ladders) {
       if (state.pos.y < ladder.baseY + 0.3 || state.pos.y > ladder.topY + 0.15) continue;
       const dx = state.pos.x - ladder.rungX;
       const dz = state.pos.z - ladder.rungZ;
@@ -176,13 +203,16 @@ export class LadderController {
       return null;
     }
 
+    const ladders = physics.world.ladders;
+    if (!ladders || ladders.length === 0) return null;
+
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
     const curFloorY =
       floorY ??
       physics.getFloorHeightUnder(state.pos.x, state.pos.z, state.pos.y, STEP_UP_MAX_AIR).y;
 
-    for (const ladder of physics.world.ladders ?? []) {
+    for (const ladder of ladders) {
       const meaningfullyAirborne =
         state.jumpedIntoAir || state.airborneTime > 0.14 || state.pos.y - curFloorY >= 0.24;
       if (!meaningfullyAirborne) continue;
@@ -345,10 +375,13 @@ export class LadderController {
   ): LadderVolume | null {
     if (state.ladderCooldownTimer > 0 || state.crouching) return null;
 
+    const ladders = physics.world.ladders;
+    if (!ladders || ladders.length === 0) return null;
+
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
 
-    for (const ladder of physics.world.ladders ?? []) {
+    for (const ladder of ladders) {
       const dx = state.pos.x - ladder.rungX;
       const dz = state.pos.z - ladder.rungZ;
       const outDist = dx * ladder.outX + dz * ladder.outZ;
@@ -643,12 +676,12 @@ export class LadderController {
     state.pos.x = THREE.MathUtils.damp(state.pos.x, targetX, 16, dt);
     state.pos.z = THREE.MathUtils.damp(state.pos.z, targetZ, 16, dt);
 
-    this.staminaSprint.stepLadderStamina(state, {
-      climbDir,
-      staminaDrainMult: phys.staminaDrainMult,
-      infiniteStamina: ctx.settings.infiniteStamina,
-      dt,
-    });
+    const staminaParams = this.ladderStaminaParamsTmp;
+    staminaParams.climbDir = climbDir;
+    staminaParams.staminaDrainMult = phys.staminaDrainMult;
+    staminaParams.infiniteStamina = ctx.settings.infiniteStamina;
+    staminaParams.dt = dt;
+    this.staminaSprint.stepLadderStamina(state, staminaParams);
     const sprintHoldT = THREE.MathUtils.clamp(
       state.sprintMeter / PLAYER_SPRINT_THRESHOLD,
       0,

@@ -13,6 +13,15 @@ export type { DoorReachFrameContext };
 const _bagGravLocal = new THREE.Vector3();
 const _bagVelLocal = new THREE.Vector3();
 const _bagAccLocal = new THREE.Vector3();
+const _doorReachCtx: DoorReachFrameContext = { canReachDoor: false, doorReachActive: false };
+const _bagSpringOut = { val: 0, vel: 0 };
+
+function stepBagSpring(val: number, vel: number, tgt: number, k: number, c: number, dt: number): void {
+  const acc = k * (tgt - val) - c * vel;
+  const nVel = vel + acc * dt;
+  _bagSpringOut.val = val + nVel * dt;
+  _bagSpringOut.vel = nVel;
+}
 
 export function applyDoorReachPoseOverlay(
   anim: AnimRuntimeState,
@@ -55,7 +64,9 @@ export function applyDoorReachPoseOverlay(
     if (anim.doorReachWeight < 0.004) anim.doorReachWeight = 0;
   }
 
-  return { canReachDoor, doorReachActive };
+  _doorReachCtx.canReachDoor = canReachDoor;
+  _doorReachCtx.doorReachActive = doorReachActive;
+  return _doorReachCtx;
 }
 
 export function cleanupDoorReachState(
@@ -195,18 +206,24 @@ export function updateDuffelBagSpringPhysics(
     const kPos = 48;
     const cPos = 5.6;
 
-    const stepSpring = (val: number, vel: number, tgt: number, k: number, c: number): [number, number] => {
-      const acc = k * (tgt - val) - c * vel;
-      const nVel = vel + acc * dt;
-      return [val + nVel * dt, nVel];
-    };
-
-    [anim.bagPitch, anim.bagPitchVel] = stepSpring(anim.bagPitch, anim.bagPitchVel, tgtPitch, kPitch, cPitch);
-    [anim.bagRoll, anim.bagRollVel] = stepSpring(anim.bagRoll, anim.bagRollVel, tgtRoll, kTilt, cTilt);
-    [anim.bagYaw, anim.bagYawVel] = stepSpring(anim.bagYaw, anim.bagYawVel, tgtYaw, kTilt, cTilt);
-    [anim.bagY, anim.bagYVel] = stepSpring(anim.bagY, anim.bagYVel, tgtY, kPos, cPos);
-    [anim.bagX, anim.bagXVel] = stepSpring(anim.bagX, anim.bagXVel, tgtX, kPos, cPos);
-    [anim.bagZ, anim.bagZVel] = stepSpring(anim.bagZ, anim.bagZVel, tgtZ, kPos, cPos);
+    stepBagSpring(anim.bagPitch, anim.bagPitchVel, tgtPitch, kPitch, cPitch, dt);
+    anim.bagPitch = _bagSpringOut.val;
+    anim.bagPitchVel = _bagSpringOut.vel;
+    stepBagSpring(anim.bagRoll, anim.bagRollVel, tgtRoll, kTilt, cTilt, dt);
+    anim.bagRoll = _bagSpringOut.val;
+    anim.bagRollVel = _bagSpringOut.vel;
+    stepBagSpring(anim.bagYaw, anim.bagYawVel, tgtYaw, kTilt, cTilt, dt);
+    anim.bagYaw = _bagSpringOut.val;
+    anim.bagYawVel = _bagSpringOut.vel;
+    stepBagSpring(anim.bagY, anim.bagYVel, tgtY, kPos, cPos, dt);
+    anim.bagY = _bagSpringOut.val;
+    anim.bagYVel = _bagSpringOut.vel;
+    stepBagSpring(anim.bagX, anim.bagXVel, tgtX, kPos, cPos, dt);
+    anim.bagX = _bagSpringOut.val;
+    anim.bagXVel = _bagSpringOut.vel;
+    stepBagSpring(anim.bagZ, anim.bagZVel, tgtZ, kPos, cPos, dt);
+    anim.bagZ = _bagSpringOut.val;
+    anim.bagZVel = _bagSpringOut.vel;
 
     updateDuffelPhysics(
       anim.bagPitch,

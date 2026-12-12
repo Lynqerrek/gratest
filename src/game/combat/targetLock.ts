@@ -21,6 +21,7 @@ const { PLAYER_RADIUS } = PHYSICS_CONSTANTS;
  */
 export class TargetLockController {
   private readonly combatPartsTmp: HitBodyPartPoints = createHitBodyPartPoints();
+  private readonly bestPartsTmp: HitBodyPartPoints = createHitBodyPartPoints();
   private readonly combatHeadTmp = new THREE.Vector3();
   private readonly combatChestTmp = new THREE.Vector3();
   private readonly combatCamFwdTmp = new THREE.Vector3();
@@ -80,6 +81,8 @@ export class TargetLockController {
 
     const fwdX = Math.sin(ctx.currentRotation);
     const fwdZ = Math.cos(ctx.currentRotation);
+    const camHorizX = Math.sin(ctx.camYaw);
+    const camHorizZ = Math.cos(ctx.camYaw);
 
     let bestDummy: FightingDummy | null = null;
     let bestPart: HitBodyPart = 'HEAD';
@@ -87,7 +90,7 @@ export class TargetLockController {
     let bestX = 0;
     let bestY = 0;
     let bestZ = 0;
-    const bestParts = createHitBodyPartPoints();
+    const bestParts = this.bestPartsTmp;
 
     for (const dummy of dummies) {
       const dummyRag = dummy.getActiveRagdoll?.();
@@ -109,15 +112,14 @@ export class TargetLockController {
 
       this.sampleDummyBodyParts(dummy, this.combatPartsTmp);
 
-      const camHorizX = Math.sin(ctx.camYaw);
-      const camHorizZ = Math.cos(ctx.camYaw);
       const playerDot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
       const playerCamDot = dist > 1e-4 ? (dx * camHorizX + dz * camHorizZ) / dist : 1;
       const stickyDummyBonus =
         dummy === state.lockedTargetDummy ? (state.punchTimer > 0 ? 0.14 : 0.04) : 0;
 
       // Evaluate all 7 body parts: require looking directly along aim ray OR being very near in front
-      for (const part of HIT_BODY_PARTS) {
+      for (let i = 0; i < HIT_BODY_PARTS.length; i++) {
+        const part = HIT_BODY_PARTS[i];
         const pt = this.combatPartsTmp[part];
         this.combatCandDirTmp.subVectors(pt, ctx.camCurrentPos).normalize();
         const camDot = this.combatCandDirTmp.dot(this.combatCamFwdTmp);
@@ -182,7 +184,8 @@ export class TargetLockController {
           bestX = pt.x;
           bestY = pt.y;
           bestZ = pt.z;
-          for (const copyPart of HIT_BODY_PARTS) {
+          for (let j = 0; j < HIT_BODY_PARTS.length; j++) {
+            const copyPart = HIT_BODY_PARTS[j];
             bestParts[copyPart].copy(this.combatPartsTmp[copyPart]);
           }
         }
@@ -192,7 +195,8 @@ export class TargetLockController {
     if (bestDummy) {
       state.lockedTargetDummy = bestDummy;
       state.lockedTargetPart = bestPart;
-      for (const part of HIT_BODY_PARTS) {
+      for (let i = 0; i < HIT_BODY_PARTS.length; i++) {
+        const part = HIT_BODY_PARTS[i];
         state.lockedTargetParts[part].copy(bestParts[part]);
       }
       state.lockedTargetHeadWorld.copy(bestParts.HEAD);

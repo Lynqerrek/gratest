@@ -36,6 +36,8 @@ function getCachedSweepFn(physics: PhysicsEngine) {
   return fn;
 }
 
+let _cameraInput: RockstarCameraInput | null = null;
+
 /**
  * Thin game-specific adapter that feeds San Andreas movement, combat, ragdoll,
  * and physics queries into the standalone RockstarCameraRig.
@@ -82,38 +84,79 @@ export function buildSanAndreasCameraInput(
         : 0
       : 0;
 
-  return {
-    dt,
-    nowSec,
-    targetPos: movement.pos,
-    targetVel: movement.vel,
-    targetYaw: movement.currentRotation,
-    targetYawRate: movement.lastYawRate,
-    visualStepOffsetY: movement.visualStepOffsetY,
-    cameraDistance: settings.cameraDistance,
-    autoCenterCamera: settings.autoCenterCamera,
-    lookBehind,
-    hasActiveMoveInput: movement.hasActiveMoveInput,
-    grounded: movement.grounded,
-    crouching: movement.crouching,
-    gaitPhase: animRuntime.gaitPhase,
-    sprintMeter: movement.sprintMeter,
-    climbKind,
-    climbProgress: animRuntime.climbProgress,
-    ladderActive: Boolean(movement.activeLadder),
-    ladderSliding: movement.ladderSliding,
-    rollProgress,
-    rollBankSign,
-    ragdollActive: ragActive,
-    ragdollOnGround: ragdollEngine.playerState.onGround,
-    ragdollGetUpProgress:
-      ragActive && playerRagdoll.mode === 'GET_UP' ? playerRagdoll.getGetUpProgress() : null,
-    ragdollRecoveryCrouched: ragActive ? playerRagdoll.isGetUpLowRoof() : false,
-    combatGuardActive: combat.attackModeActive,
-    combatAttackActive: combat.punchTimer > 0,
-    combatFovKick: combat.camFovKick,
-    combatRollRecoil: combat.camPunchRoll,
-    lockedTargetWorld: combat.getCombatTargetWorld(),
-    sweepObstacle: getCachedSweepFn(physics),
-  };
+  const ragGetUpProgress =
+    ragActive && playerRagdoll.mode === 'GET_UP' ? playerRagdoll.getGetUpProgress() : null;
+  const ragRecCrouched = ragActive ? playerRagdoll.isGetUpLowRoof() : false;
+  const lockedTargetWorld = combat.getCombatTargetWorld();
+  const sweepFn = getCachedSweepFn(physics);
+
+  if (!_cameraInput) {
+    _cameraInput = {
+      dt,
+      nowSec,
+      targetPos: movement.pos,
+      targetVel: movement.vel,
+      targetYaw: movement.currentRotation,
+      targetYawRate: movement.lastYawRate,
+      visualStepOffsetY: movement.visualStepOffsetY,
+      cameraDistance: settings.cameraDistance,
+      autoCenterCamera: settings.autoCenterCamera,
+      lookBehind,
+      hasActiveMoveInput: movement.hasActiveMoveInput,
+      grounded: movement.grounded,
+      crouching: movement.crouching,
+      gaitPhase: animRuntime.gaitPhase,
+      sprintMeter: movement.sprintMeter,
+      climbKind,
+      climbProgress: animRuntime.climbProgress,
+      ladderActive: Boolean(movement.activeLadder),
+      ladderSliding: movement.ladderSliding,
+      rollProgress,
+      rollBankSign,
+      ragdollActive: ragActive,
+      ragdollOnGround: ragdollEngine.playerState.onGround,
+      ragdollGetUpProgress: ragGetUpProgress,
+      ragdollRecoveryCrouched: ragRecCrouched,
+      combatGuardActive: combat.attackModeActive,
+      combatAttackActive: combat.punchTimer > 0,
+      combatFovKick: combat.camFovKick,
+      combatRollRecoil: combat.camPunchRoll,
+      lockedTargetWorld,
+      sweepObstacle: sweepFn,
+    };
+    return _cameraInput;
+  }
+
+  _cameraInput.dt = dt;
+  _cameraInput.nowSec = nowSec;
+  _cameraInput.targetPos = movement.pos;
+  _cameraInput.targetVel = movement.vel;
+  _cameraInput.targetYaw = movement.currentRotation;
+  _cameraInput.targetYawRate = movement.lastYawRate;
+  _cameraInput.visualStepOffsetY = movement.visualStepOffsetY;
+  _cameraInput.cameraDistance = settings.cameraDistance;
+  _cameraInput.autoCenterCamera = settings.autoCenterCamera;
+  _cameraInput.lookBehind = lookBehind;
+  _cameraInput.hasActiveMoveInput = movement.hasActiveMoveInput;
+  _cameraInput.grounded = movement.grounded;
+  _cameraInput.crouching = movement.crouching;
+  _cameraInput.gaitPhase = animRuntime.gaitPhase;
+  _cameraInput.sprintMeter = movement.sprintMeter;
+  _cameraInput.climbKind = climbKind;
+  _cameraInput.climbProgress = animRuntime.climbProgress;
+  _cameraInput.ladderActive = Boolean(movement.activeLadder);
+  _cameraInput.ladderSliding = movement.ladderSliding;
+  _cameraInput.rollProgress = rollProgress;
+  _cameraInput.rollBankSign = rollBankSign;
+  _cameraInput.ragdollActive = ragActive;
+  _cameraInput.ragdollOnGround = ragdollEngine.playerState.onGround;
+  _cameraInput.ragdollGetUpProgress = ragGetUpProgress;
+  _cameraInput.ragdollRecoveryCrouched = ragRecCrouched;
+  _cameraInput.combatGuardActive = combat.attackModeActive;
+  _cameraInput.combatAttackActive = combat.punchTimer > 0;
+  _cameraInput.combatFovKick = combat.camFovKick;
+  _cameraInput.combatRollRecoil = combat.camPunchRoll;
+  _cameraInput.lockedTargetWorld = lockedTargetWorld;
+  _cameraInput.sweepObstacle = sweepFn;
+  return _cameraInput;
 }
