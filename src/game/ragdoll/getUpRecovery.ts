@@ -884,49 +884,47 @@ export function stepGetUpMode(
   const p = THREE.MathUtils.clamp(ctx.getUpTimer / Math.max(0.05, ctx.getUpDuration), 0, 1);
   evaluateGetUpTargetPose(ctx, p, safeDt);
 
-  const isPerturbed = ctx.standStaggerTimer > 0 || ctx.pinnedByPlayerTimer > 0;
-  if (isPerturbed) {
-    // When actively bumped/pinned, let XPBD physics respond naturally before guiding back to the premade animation
-    const subSteps = 2;
-    const subDt = safeDt / subSteps;
-    for (let s = 0; s < subSteps; s++) {
-      applyForcesAndDamping(ctx, subDt);
-      integratePredict(ctx, subDt);
-      solveXPBDConstraints(ctx, solveAllWorldContacts);
-      commitVelocities(ctx, subDt);
-    }
+  // Physically drive the get-up every frame through XPBD substeps so hands/knees push off real geometry
+  // and limbs naturally deflect around swinging doors, walls, and stairs instead of teleporting through them.
+  const subSteps = 3;
+  const subDt = safeDt / subSteps;
+  for (let s = 0; s < subSteps; s++) {
+    applyForcesAndDamping(ctx, subDt);
+    integratePredict(ctx, subDt);
+    solveXPBDConstraints(ctx, solveAllWorldContacts);
+    commitVelocities(ctx, subDt);
   }
 
-  // Smoothly blend out of fallen ragdoll start pose -> clean premade get-up anim (never deforms spine/limbs)
-  const startFade = 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.30);
-  const animGuide = THREE.MathUtils.smoothstep(p, 0.03, 0.36);
-  const baseFollowRate = THREE.MathUtils.lerp(0.18, 1.0, animGuide);
+  // Progressive alignment assist ramps smoothly during late stand-up so recovery converges cleanly on stance
   const staggerCap =
     ctx.standStaggerTimer > 0
-      ? THREE.MathUtils.lerp(0.32, 0.78, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))
+      ? THREE.MathUtils.lerp(0.18, 0.72, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))
       : 1.0;
-  const pinCap = ctx.pinnedByPlayerTimer > 0 ? 0.42 : 1.0;
-  const followRate = Math.min(baseFollowRate, staggerCap, pinCap);
+  const pinCap = ctx.pinnedByPlayerTimer > 0 ? 0.25 : 1.0;
+  const assistScale = Math.min(staggerCap, pinCap);
+  const posAssist =
+    THREE.MathUtils.smoothstep(p, 0.34, 0.96) * 0.42 * assistScale +
+    THREE.MathUtils.smoothstep(p, 0.88, 1.0) * 0.54 * assistScale;
+  const quatAssist =
+    (0.06 + THREE.MathUtils.smoothstep(p, 0.24, 0.94) * 0.46) * assistScale +
+    THREE.MathUtils.smoothstep(p, 0.88, 1.0) * 0.45 * assistScale;
 
-  for (let i = 0; i < SEG_COUNT; i++) {
-    const b = ctx.bodies[i];
-    ctx._vWorkA.copy(b.pos);
-
-    if (startFade > 0.001) {
-      ctx._vWorkB.lerpVectors(ctx.getUpTargetPos[i], ctx.getUpStartPos[i], startFade);
-      ctx._qWorkC.slerpQuaternions(ctx.getUpTargetQuat[i], ctx.getUpStartQuat[i], startFade);
-    } else {
-      ctx._vWorkB.copy(ctx.getUpTargetPos[i]);
-      ctx._qWorkC.copy(ctx.getUpTargetQuat[i]);
+  if (posAssist > 0.001 || quatAssist > 0.001) {
+    for (let i = 0; i < SEG_COUNT; i++) {
+      const b = ctx.bodies[i];
+      if (posAssist > 0.001) {
+        ctx._vWorkA.copy(b.pos);
+        b.pos.lerp(ctx.getUpTargetPos[i], Math.min(1, posAssist));
+        b.prevPos.copy(b.pos);
+        ctx._vWorkB.subVectors(b.pos, ctx._vWorkA).multiplyScalar(0.35 / safeDt);
+        b.vel.lerp(ctx._vWorkB, Math.min(1, posAssist * 0.65));
+      }
+      if (quatAssist > 0.001) {
+        b.quat.slerp(ctx.getUpTargetQuat[i], Math.min(1, quatAssist)).normalize();
+        b.prevQuat.copy(b.quat);
+        b.angVel.multiplyScalar(1 - Math.min(0.85, quatAssist * 0.72));
+      }
     }
-
-    b.pos.lerp(ctx._vWorkB, followRate);
-    b.quat.slerp(ctx._qWorkC, followRate).normalize();
-    b.prevPos.copy(b.pos);
-    b.prevQuat.copy(b.quat);
-    b.vel.subVectors(b.pos, ctx._vWorkA).divideScalar(safeDt);
-    b.angVel.multiplyScalar(1 - animGuide * (ctx.standStaggerTimer > 0 ? 0.45 : 0.85));
-    b.touchedGround = true;
   }
 
   // Always resolve contacts against floors, walls, doors, low ceilings, & sweepers
@@ -960,6 +958,7 @@ export function stepGetUpMode(
   for (let i = 0; i < SEG_COUNT; i++) {
     if (ctx.bodies[i].touchedGround) anyTouchedNow = true;
   }
+  ctx.anyGroundTouched = anyTouchedNow || pelClearance < 0.78;
 
   // Drop back to LIMP if rolled off a tall ledge during early get-up
   if (!anyTouchedNow && pelClearance > 1.32 && p < 0.72) {

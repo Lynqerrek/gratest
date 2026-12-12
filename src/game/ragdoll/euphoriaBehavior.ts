@@ -6,8 +6,10 @@ import {
   SEG_COUNT,
 } from './types';
 import {
+  PredictiveObstacleHit,
   resolveHorizontalStandClearance,
   sampleLocalGround,
+  samplePredictiveObstacleImpact,
 } from './worldContacts';
 import {
   applyJointTorqueToward,
@@ -40,6 +42,15 @@ const JOINT_DAMPING_TABLE: ReadonlyArray<
 
 const FOOT_SEGS = [SEG.L_FOOT, SEG.R_FOOT] as const;
 const HAND_SEGS = [SEG.L_HAND, SEG.R_HAND] as const;
+const _obsHit: PredictiveObstacleHit = {
+  hit: false,
+  dist: 0,
+  timeToImpact: 0,
+  nx: 0,
+  ny: 0,
+  nz: 0,
+  isDoor: false,
+};
 
 export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): void {
   const linAirDrag = Math.exp(-0.14 * dt);
@@ -77,6 +88,15 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
 
   if (ctx.mode === 'LIMP') {
     if (!ctx.allowAutoGetUp) {
+      // Brief dying-weight collapse tone on KO/wasted before releasing into pure heavy dead weight
+      if (ctx.limpTimer < 0.42 && !ctx.anyGroundTouched) {
+        const koFade = 1 - ctx.limpTimer / 0.42;
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, 0.38, 0, 0, 1.3 * koFade, 0.35, dt, 2.2);
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, -0.45, 0, 0.10, 1.5 * koFade, 0.4, dt, 2.8);
+        applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.95, 0, 0, 1.6 * koFade, 0.4, dt, 3.0);
+        applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, -0.35, 0, -0.10, 1.5 * koFade, 0.4, dt, 2.8);
+        applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.85, 0, 0, 1.6 * koFade, 0.4, dt, 3.0);
+      }
       return;
     }
 
@@ -195,20 +215,39 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     }
 
     if (!ctx.anyGroundTouched && clearance > 0.35) {
-      // GTA 5 Euphoria: orientation- & velocity-aware mid-air flailing -> directional CatchFall / BraceForImpact
+      // GTA 5 Euphoria: orientation-, floor-, & obstacle-aware CatchFall / BraceForImpact
       const fallSpd = -ctx._comVel.y;
-      const isFallingDown = fallSpd > 1.75;
-      const braceBlend = isFallingDown
-        ? THREE.MathUtils.smoothstep(clearance, 2.75, 0.64)
+      const isFallingDown = fallSpd > 1.65;
+      const groundBrace = isFallingDown
+        ? THREE.MathUtils.smoothstep(clearance, 2.75, 0.62)
         : 0;
+      const obsHitFound = samplePredictiveObstacleImpact(
+        ctx,
+        chest.pos.x,
+        chest.pos.y,
+        chest.pos.z,
+        ctx._comVel.x,
+        ctx._comVel.y,
+        ctx._comVel.z,
+        0.38,
+        _obsHit
+      );
+      const obsBrace = obsHitFound
+        ? THREE.MathUtils.smoothstep(_obsHit.timeToImpact, 0.38, 0.08)
+        : 0;
+      const braceBlend = Math.max(groundBrace, obsBrace);
+      const braceForWall = obsBrace > groundBrace + 0.08;
       const flailBlend = 1 - braceBlend;
       const headLow = ctx.bodies[SEG.HEAD].pos.y < pel.pos.y - 0.06 ? 1 : 0;
 
-      // Classify chest facing relative to world vertical: < -0.22 = facing floor (prone), > 0.22 = facing sky (supine)
+      // Classify chest facing relative to world vertical & predicted obstacle normal
       ctx._v1.set(0, 0, 1).applyQuaternion(chest.quat);
       const chestFwdY = ctx._v1.y;
       const facingDown = THREE.MathUtils.clamp((-chestFwdY - 0.12) / 0.65, 0, 1);
       const facingUp = THREE.MathUtils.clamp((chestFwdY - 0.12) / 0.65, 0, 1);
+      const facingWallFront = braceForWall
+        ? -(ctx._v1.x * _obsHit.nx + ctx._v1.z * _obsHit.nz)
+        : 0;
 
       const spinBoost = THREE.MathUtils.clamp(chest.angVel.length() * 0.08, 0, 0.45);
       const t = ctx.limpAirTime * ctx.flailFreq * (1 + spinBoost) + ctx.flailSeed;
@@ -216,8 +255,10 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       const waveR = Math.sin(t + Math.PI * (0.68 + ctx.writhePose * 0.44));
       const legWave = Math.sin(t * 0.88 + 0.52 + ctx.writhePose * 0.4);
 
-      // Spine & Neck: protect skull on back-first/inverted falls; spot landing when diving face-first high up
-      const spineBracePitch = headLow
+      // Spine & Neck: shield skull & tuck chin toward chest against back/wall/head-first impacts
+      const spineBracePitch = braceForWall
+        ? (facingWallFront < -0.15 ? 0.38 : 0.24)
+        : headLow
         ? 0.55
         : facingDown > 0.45
         ? -0.14
@@ -225,35 +266,45 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       const spinePitch = (spineBracePitch * braceBlend - 0.14 * flailBlend) * 0.5;
       const spineYaw = 0.22 * waveL * flailBlend * 0.5;
       const spineRoll = 0.14 * asym * flailBlend * 0.5;
-      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spinePitch, spineYaw, spineRoll, 2.5 + 2.7 * braceBlend, 0.55, dt, 6.6);
-      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spinePitch, spineYaw, spineRoll, 2.5 + 2.7 * braceBlend, 0.55, dt, 6.6);
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, spinePitch, spineYaw, spineRoll, 2.5 + 2.8 * braceBlend, 0.55, dt, 6.6);
+      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, spinePitch, spineYaw, spineRoll, 2.5 + 2.8 * braceBlend, 0.55, dt, 6.6);
 
-      const neckBracePitch = headLow
-        ? 0.82
+      const neckBracePitch = braceForWall
+        ? (facingWallFront < -0.15 ? 0.84 : 0.66)
+        : headLow
+        ? 0.84
         : facingUp > 0.35
-        ? 0.72
+        ? 0.74
         : facingDown > 0.45
         ? -0.22
         : 0.48;
       const neckPitch = (neckBracePitch * braceBlend - 0.12 * flailBlend) * 0.48;
       const neckYaw = (0.30 * waveL * flailBlend + 0.22 * asym * facingDown * braceBlend) * 0.45;
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, neckPitch, neckYaw, 0, 2.2 + 2.9 * braceBlend, 0.48, dt, 5.6);
-      applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, neckPitch, neckYaw, 0, 2.2 + 2.9 * braceBlend, 0.48, dt, 5.6);
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.NECK, neckPitch, neckYaw, 0, 2.2 + 3.0 * braceBlend, 0.48, dt, 5.8);
+      applyJointTorqueToward(ctx, SEG.NECK, SEG.HEAD, neckPitch, neckYaw, 0, 2.2 + 3.0 * braceBlend, 0.48, dt, 5.8);
 
-      // Arms: dynamic windmilling -> ground-aware CatchFall (reach forward prone, splay supine, shield head inverted)
-      const armBraceX = headLow
-        ? -1.58
+      // Arms: dynamic windmilling -> ground/wall CatchFall (reach toward wall/door/floor, shield head inverted)
+      const armBraceX = braceForWall
+        ? (facingWallFront < -0.15 ? -0.76 : -1.26)
+        : headLow
+        ? -1.52
         : facingDown > 0.4
         ? -1.36
         : facingUp > 0.4
         ? -0.82
         : -1.14;
-      const elbBraceX = headLow
-        ? -1.84
+      const elbBraceX = braceForWall
+        ? (facingWallFront < -0.15 ? -1.36 : -1.16)
+        : headLow
+        ? -1.78
         : facingDown > 0.4
-        ? -0.78
+        ? -0.80
         : -1.05;
-      const armSpreadOut = facingUp > 0.4 ? 0.74 : 0.42 + ctx.writhePose * 0.16;
+      const armSpreadOut = braceForWall
+        ? (facingWallFront < -0.15 ? 0.64 : 0.44)
+        : facingUp > 0.4
+        ? 0.74
+        : 0.42 + ctx.writhePose * 0.16;
 
       applyJointTorqueToward(
         ctx,
@@ -262,7 +313,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         (-0.58 + waveL * 0.92) * flailBlend + armBraceX * braceBlend,
         0,
         (0.92 + waveL * 0.44) * flailBlend + armSpreadOut * braceBlend,
-        2.6 + 2.8 * braceBlend,
+        2.6 + 2.9 * braceBlend,
         0.50,
         dt,
         7.2
@@ -274,7 +325,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         (-0.68 - Math.max(0, waveL) * 0.56) * flailBlend + elbBraceX * braceBlend,
         0,
         0,
-        2.3 + 2.5 * braceBlend,
+        2.3 + 2.6 * braceBlend,
         0.44,
         dt,
         6.0
@@ -364,8 +415,9 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     } else if (ctx.anyGroundTouched && ctx.postStunTimer > 0 && ctx.postStunTimer < 1.05) {
       // Post-impact GTA 5 Euphoria Writhe: 3 organic shock/guard poses that smoothly release into zero-jitter rest
       const settleDamp = THREE.MathUtils.clamp((Math.sqrt(ctx.lastMaxSpdSq) - 0.14) / 0.26, 0, 1);
+      const restMute = 1 - THREE.MathUtils.smoothstep(ctx.limpSettleTimer, 0.18, 0.42);
       const env = Math.sin(THREE.MathUtils.clamp(ctx.postStunTimer / 1.05, 0, 1) * Math.PI);
-      const fade = env * (0.28 + 0.72 * settleDamp);
+      const fade = env * (0.28 + 0.72 * settleDamp) * restMute;
       if (fade > 0.04) {
         const writheOsc = Math.sin(ctx.postStunTimer * 3.6 + ctx.flailSeed);
         const poseStyle = ctx.writhePose < 0.34 ? 0 : ctx.writhePose < 0.68 ? 1 : 2;

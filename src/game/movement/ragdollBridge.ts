@@ -493,8 +493,9 @@ export class RagdollBridgeController {
 
       isWallSlamPose = true;
       limpStyle = 'WALL_SLAM';
-      state.pos.x += nx * 0.02;
-      state.pos.z += nz * 0.02;
+      const nudgeDist = hit.kind === 'door' ? 0.07 : 0.02;
+      state.pos.x += nx * nudgeDist;
+      state.pos.z += nz * nudgeDist;
     }
 
     this.startFallRagdoll(

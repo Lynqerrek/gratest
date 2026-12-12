@@ -9,7 +9,7 @@ import {
   SEG,
   SEG_COUNT,
 } from './types';
-import { applyBodyDeltaQuat } from './xpbdSolver';
+import { applyBodyDeltaQuat, closestPointsSegmentSegment } from './xpbdSolver';
 
 export function cacheNearbyColliders(ctx: RagdollInternalContext): void {
   const pel = ctx.bodies[SEG.PELVIS].pos;
@@ -71,8 +71,26 @@ export function sampleLocalGround(
 }
 
 const _doorProbe = { rProj: 0, dist: 0, nx: 0, nz: 0, normX: 0, normZ: 0 };
+const _segAxis = new THREE.Vector3();
+const _segP0 = new THREE.Vector3();
+const _segP1 = new THREE.Vector3();
+const _segW0 = new THREE.Vector3();
+const _segW1 = new THREE.Vector3();
+const _doorP0 = new THREE.Vector3();
+const _doorP1 = new THREE.Vector3();
+const _cSeg = new THREE.Vector3();
+const _cDoor = new THREE.Vector3();
+const _doorRefPos = new THREE.Vector3();
 
-function evalDoorProbe(door: SwingingDoor, px: number, pz: number, minDist: number): boolean {
+function evalDoorProbeWithRef(
+  door: SwingingDoor,
+  px: number,
+  pz: number,
+  minDist: number,
+  refX: number,
+  refZ: number,
+  hasRef: boolean
+): boolean {
   const c = Math.cos(door.angle);
   const s = Math.sin(door.angle);
   const leafX = door.closedDirX * c + door.closedDirZ * s;
@@ -81,12 +99,40 @@ function evalDoorProbe(door: SwingingDoor, px: number, pz: number, minDist: numb
   const normZ = -leafX;
   const relX = px - door.hingeX;
   const relZ = pz - door.hingeZ;
-  const rProj = THREE.MathUtils.clamp(relX * leafX + relZ * leafZ, 0, door.width);
+  const alongLeaf = relX * leafX + relZ * leafZ;
+  const rProj = THREE.MathUtils.clamp(alongLeaf, 0, door.width);
   const dx = px - (door.hingeX + leafX * rProj);
   const dz = pz - (door.hingeZ + leafZ * rProj);
   const dist = Math.hypot(dx, dz);
+  const signedDist = relX * normX + relZ * normZ;
+
+  if (hasRef && rProj > 0.025 && rProj < door.width - 0.025) {
+    const refSigned = (refX - door.hingeX) * normX + (refZ - door.hingeZ) * normZ;
+    if (Math.abs(refSigned) > 0.015) {
+      const refSign = refSigned >= 0 ? 1 : -1;
+      const crossed = signedDist * refSign < 0 && Math.abs(signedDist) < minDist + 0.16;
+      if (crossed) {
+        _doorProbe.rProj = rProj;
+        _doorProbe.dist = signedDist * refSign; // negative so minDist - dist pushes back past centerline
+        _doorProbe.nx = normX * refSign;
+        _doorProbe.nz = normZ * refSign;
+        _doorProbe.normX = normX;
+        _doorProbe.normZ = normZ;
+        return true;
+      }
+      if (dist >= minDist) return false;
+      _doorProbe.rProj = rProj;
+      _doorProbe.dist = dist;
+      _doorProbe.nx = dist > 1e-5 ? dx / dist : normX * refSign;
+      _doorProbe.nz = dist > 1e-5 ? dz / dist : normZ * refSign;
+      _doorProbe.normX = normX;
+      _doorProbe.normZ = normZ;
+      return true;
+    }
+  }
+
   if (dist >= minDist) return false;
-  const sideSign = relX * normX + relZ * normZ >= 0 ? 1 : -1;
+  const sideSign = signedDist >= 0 ? 1 : -1;
   _doorProbe.rProj = rProj;
   _doorProbe.dist = dist;
   _doorProbe.nx = dist > 1e-5 ? dx / dist : normX * sideSign;
@@ -94,6 +140,75 @@ function evalDoorProbe(door: SwingingDoor, px: number, pz: number, minDist: numb
   _doorProbe.normX = normX;
   _doorProbe.normZ = normZ;
   return true;
+}
+
+function evalDoorProbe(door: SwingingDoor, px: number, pz: number, minDist: number): boolean {
+  return evalDoorProbeWithRef(door, px, pz, minDist, px, pz, false);
+}
+
+function getDoorSideReference(
+  ctx: RagdollInternalContext,
+  segIdx: number,
+  b: RigidSegment,
+  door: SwingingDoor,
+  localPt: THREE.Vector3 | null,
+  outRef: THREE.Vector3
+): boolean {
+  const c = Math.cos(door.angle);
+  const s = Math.sin(door.angle);
+  const leafX = door.closedDirX * c + door.closedDirZ * s;
+  const leafZ = -door.closedDirX * s + door.closedDirZ * c;
+  const normX = leafZ;
+  const normZ = -leafX;
+  const minClear = door.thickness * 0.5 + 0.015;
+
+  if (localPt) {
+    ctx._vWorkB.copy(localPt).applyQuaternion(b.prevQuat).add(b.prevPos);
+  } else {
+    ctx._vWorkB.copy(b.prevPos);
+  }
+  const prevRelX = ctx._vWorkB.x - door.hingeX;
+  const prevRelZ = ctx._vWorkB.z - door.hingeZ;
+  const prevAlong = prevRelX * leafX + prevRelZ * leafZ;
+  const prevSigned = prevRelX * normX + prevRelZ * normZ;
+  if (
+    prevAlong >= -0.30 &&
+    prevAlong <= door.width + 0.30 &&
+    Math.abs(prevSigned) > minClear
+  ) {
+    outRef.copy(ctx._vWorkB);
+    return true;
+  }
+
+  const isLeg =
+    segIdx === SEG.L_THIGH ||
+    segIdx === SEG.L_SHIN ||
+    segIdx === SEG.L_FOOT ||
+    segIdx === SEG.R_THIGH ||
+    segIdx === SEG.R_SHIN ||
+    segIdx === SEG.R_FOOT;
+  const coreA = ctx.bodies[isLeg ? SEG.PELVIS : SEG.CHEST].pos;
+  const coreB = ctx.bodies[isLeg ? SEG.CHEST : SEG.PELVIS].pos;
+
+  const aRelX = coreA.x - door.hingeX;
+  const aRelZ = coreA.z - door.hingeZ;
+  const aAlong = aRelX * leafX + aRelZ * leafZ;
+  const aSigned = aRelX * normX + aRelZ * normZ;
+  if (aAlong >= -0.45 && aAlong <= door.width + 0.45 && Math.abs(aSigned) > 0.02) {
+    outRef.copy(coreA);
+    return true;
+  }
+
+  const bRelX = coreB.x - door.hingeX;
+  const bRelZ = coreB.z - door.hingeZ;
+  const bAlong = bRelX * leafX + bRelZ * leafZ;
+  const bSigned = bRelX * normX + bRelZ * normZ;
+  if (bAlong >= -0.45 && bAlong <= door.width + 0.45 && Math.abs(bSigned) > 0.02) {
+    outRef.copy(coreB);
+    return true;
+  }
+
+  return false;
 }
 
 const _standClearanceOut: [number, number] = [0, 0];
@@ -555,6 +670,7 @@ function applyWorldPushToPoint(
 
 function solveProbeWorldContact(
   ctx: RagdollInternalContext,
+  segIdx: number,
   b: RigidSegment,
   localPt: THREE.Vector3,
   rad: number,
@@ -571,16 +687,16 @@ function solveProbeWorldContact(
   const curBottomY = wy - rad;
   const isStandFoot =
     ctx.mode === 'ACTIVE_STAND' &&
-    (b === ctx.bodies[SEG.L_SHIN] ||
-      b === ctx.bodies[SEG.R_SHIN] ||
-      b === ctx.bodies[SEG.L_FOOT] ||
-      b === ctx.bodies[SEG.R_FOOT]);
+    (segIdx === SEG.L_SHIN ||
+      segIdx === SEG.R_SHIN ||
+      segIdx === SEG.L_FOOT ||
+      segIdx === SEG.R_FOOT);
   const isGetUpIkFoot =
     ctx.mode === 'GET_UP' &&
     ctx.standStaggerTimer <= 0 &&
     ctx.pinnedByPlayerTimer <= 0 &&
     ctx.getUpTimer >= ctx.getUpDuration * 0.24 &&
-    (b === ctx.bodies[SEG.L_FOOT] || b === ctx.bodies[SEG.R_FOOT]);
+    (segIdx === SEG.L_FOOT || segIdx === SEG.R_FOOT);
   const floorY = sampleLocalGround(
     ctx,
     wx,
@@ -604,6 +720,8 @@ function solveProbeWorldContact(
   }
 
   // 2. Full 3D AABB contacts against walls, crates, overhead beams, hurdles, & stair risers (zero edge blindspots)
+  const prevWx = b.prevPos.x + ctx._rA.x;
+  const prevWz = b.prevPos.z + ctx._rA.z;
   for (let i = 0; i < ctx.nearbyColliders.length; i++) {
     const box = ctx.nearbyColliders[i];
     if (wy + rad <= box.minY || wy - rad >= box.maxY) continue;
@@ -646,13 +764,43 @@ function solveProbeWorldContact(
         pen = rad + m;
       }
 
-      if (ny > 0.18 && curBottomY < box.maxY - 0.04) {
+      if (box.isStairStep && curBottomY >= box.maxY - 0.055 && ny > 0.12) {
+        nx = 0;
+        ny = 1;
+        nz = 0;
+        pen = Math.max(0.001, box.maxY + rad - wy);
+      } else if (ny > 0.18 && curBottomY < box.maxY - 0.04) {
         const hL = Math.hypot(nx, nz);
         if (hL > (box.isStairStep ? 1e-4 : 0.22)) {
           // Keep side wall/box/stair-riser contacts horizontal & non-launching while never clipping into obstacles
           ny = 0;
           nx /= hL;
           nz /= hL;
+        }
+      }
+
+      // Thin-wall side consistency: prevent fast limbs from popping to the back side of thin walls/fences
+      if (!box.isStairStep && Math.abs(ny) < 0.30) {
+        const sizeX = box.maxX - box.minX;
+        const sizeZ = box.maxZ - box.minZ;
+        if (sizeX <= 0.42 && prevWz >= box.minZ - 0.08 && prevWz <= box.maxZ + 0.08) {
+          const midX = 0.5 * (box.minX + box.maxX);
+          const prevSide = prevWx - midX;
+          if (Math.abs(prevSide) > sizeX * 0.5 && (wx - midX) * prevSide < 0) {
+            nx = prevSide >= 0 ? 1 : -1;
+            ny = 0;
+            nz = 0;
+            pen = rad + (nx > 0 ? Math.max(0, box.maxX - wx) : Math.max(0, wx - box.minX));
+          }
+        } else if (sizeZ <= 0.42 && prevWx >= box.minX - 0.08 && prevWx <= box.maxX + 0.08) {
+          const midZ = 0.5 * (box.minZ + box.maxZ);
+          const prevSide = prevWz - midZ;
+          if (Math.abs(prevSide) > sizeZ * 0.5 && (wz - midZ) * prevSide < 0) {
+            nx = 0;
+            ny = 0;
+            nz = prevSide >= 0 ? 1 : -1;
+            pen = rad + (nz > 0 ? Math.max(0, box.maxZ - wz) : Math.max(0, wz - box.minZ));
+          }
         }
       }
 
@@ -666,12 +814,13 @@ function solveProbeWorldContact(
     }
   }
 
-  // 2b. Swinging door contacts (ragdolls & active standing ragdolls push & collide with doors)
+  // 2b. Swinging door contacts (side-consistent so fast limbs never tunnel to the far side)
   for (let i = 0; i < ctx.doors.length; i++) {
     const door = ctx.doors[i];
     if (wy + rad <= door.baseY || wy - rad >= door.baseY + door.height) continue;
     const minDist = rad + door.thickness * 0.5;
-    if (!evalDoorProbe(door, wx, wz, minDist)) continue;
+    const hasRef = getDoorSideReference(ctx, segIdx, b, door, localPt, _doorRefPos);
+    if (!evalDoorProbeWithRef(door, wx, wz, minDist, _doorRefPos.x, _doorRefPos.z, hasRef)) continue;
 
     b.touchedCollider = true;
     const { rProj, dist, nx, nz, normX, normZ } = _doorProbe;
@@ -716,7 +865,7 @@ function solveProbeWorldContact(
       }
     }
 
-    if (evalDoorProbe(door, wx, wz, minDist)) {
+    if (evalDoorProbeWithRef(door, wx, wz, minDist, _doorRefPos.x, _doorRefPos.z, hasRef)) {
       const remPen = minDist - _doorProbe.dist;
       applyWorldPushToPoint(ctx, b, ctx._rA, _doorProbe.nx, 0, _doorProbe.nz, swung ? remPen * 0.85 : remPen);
     }
@@ -925,6 +1074,274 @@ const LEG_PROBE_CHAINS = [
   [SEG.R_THIGH, SEG.R_SHIN, SEG.R_FOOT],
 ] as const;
 
+const DOOR_CAPSULE_SEGS: ReadonlyArray<readonly [number, number, number]> = [
+  [SEG.SPINE, 0.10, 0.122],
+  [SEG.CHEST, 0.13, 0.136],
+  [SEG.L_UPPER_ARM, 0.13, 0.052],
+  [SEG.L_FORE_ARM, 0.125, 0.045],
+  [SEG.L_HAND, 0.055, 0.039],
+  [SEG.R_UPPER_ARM, 0.13, 0.052],
+  [SEG.R_FORE_ARM, 0.125, 0.045],
+  [SEG.R_HAND, 0.055, 0.039],
+  [SEG.L_THIGH, 0.19, 0.072],
+  [SEG.L_SHIN, 0.185, 0.058],
+  [SEG.R_THIGH, 0.19, 0.072],
+  [SEG.R_SHIN, 0.185, 0.058],
+];
+
+function solveSegmentDoorContacts(
+  ctx: RagdollInternalContext,
+  recordImpact: boolean,
+  allowDynamic: boolean
+): void {
+  if (ctx.doors.length === 0) return;
+
+  for (let dIdx = 0; dIdx < ctx.doors.length; dIdx++) {
+    const door = ctx.doors[dIdx];
+    const c = Math.cos(door.angle);
+    const s = Math.sin(door.angle);
+    const leafX = door.closedDirX * c + door.closedDirZ * s;
+    const leafZ = -door.closedDirX * s + door.closedDirZ * c;
+    const normX = leafZ;
+    const normZ = -leafX;
+    const midDoorX = door.hingeX + leafX * door.width * 0.5;
+    const midDoorZ = door.hingeZ + leafZ * door.width * 0.5;
+    const halfThick = door.thickness * 0.5;
+    const broadRad = door.width * 0.5 + halfThick + 0.55;
+    const broadRadSq = broadRad * broadRad;
+
+    _doorP0.set(door.hingeX, 0, door.hingeZ);
+    _doorP1.set(door.hingeX + leafX * door.width, 0, door.hingeZ + leafZ * door.width);
+
+    for (let k = 0; k < DOOR_CAPSULE_SEGS.length; k++) {
+      const [segIdx, span, rad] = DOOR_CAPSULE_SEGS[k];
+      const b = ctx.bodies[segIdx];
+      if (b.pos.y + span + rad <= door.baseY || b.pos.y - span - rad >= door.baseY + door.height) {
+        continue;
+      }
+      const bdx = b.pos.x - midDoorX;
+      const bdz = b.pos.z - midDoorZ;
+      if (bdx * bdx + bdz * bdz > broadRadSq) continue;
+
+      _segAxis.set(0, 1, 0).applyQuaternion(b.quat);
+      _segW0.copy(b.pos).addScaledVector(_segAxis, -span);
+      _segW1.copy(b.pos).addScaledVector(_segAxis, span);
+      if (
+        Math.max(_segW0.y, _segW1.y) + rad <= door.baseY ||
+        Math.min(_segW0.y, _segW1.y) - rad >= door.baseY + door.height
+      ) {
+        continue;
+      }
+
+      _segP0.set(_segW0.x, 0, _segW0.z);
+      _segP1.set(_segW1.x, 0, _segW1.z);
+      closestPointsSegmentSegment(_segP0, _segP1, _doorP0, _doorP1, _cSeg, _cDoor);
+
+      const segDx = _segP1.x - _segP0.x;
+      const segDz = _segP1.z - _segP0.z;
+      const segLenSq = segDx * segDx + segDz * segDz;
+      const sFrac =
+        segLenSq > 1e-6
+          ? THREE.MathUtils.clamp(
+              ((_cSeg.x - _segP0.x) * segDx + (_cSeg.z - _segP0.z) * segDz) / segLenSq,
+              0,
+              1
+            )
+          : 0.5;
+      const cY = _segW0.y + (_segW1.y - _segW0.y) * sFrac;
+      if (cY + rad <= door.baseY || cY - rad >= door.baseY + door.height) continue;
+
+      const rProj = THREE.MathUtils.clamp(
+        (_cDoor.x - door.hingeX) * leafX + (_cDoor.z - door.hingeZ) * leafZ,
+        0,
+        door.width
+      );
+      const dx = _cSeg.x - _cDoor.x;
+      const dz = _cSeg.z - _cDoor.z;
+      const dist = Math.hypot(dx, dz);
+      const minDist = rad + halfThick;
+
+      const signedSeg = (_cSeg.x - door.hingeX) * normX + (_cSeg.z - door.hingeZ) * normZ;
+      const hasRef = getDoorSideReference(ctx, segIdx, b, door, null, _doorRefPos);
+      let nx = 0;
+      let nz = 0;
+      let pen = 0;
+
+      if (hasRef && rProj > 0.025 && rProj < door.width - 0.025) {
+        const refSigned =
+          (_doorRefPos.x - door.hingeX) * normX + (_doorRefPos.z - door.hingeZ) * normZ;
+        if (Math.abs(refSigned) > 0.015) {
+          const refSign = refSigned >= 0 ? 1 : -1;
+          const crossed = signedSeg * refSign < 0 && Math.abs(signedSeg) < minDist + 0.16;
+          if (crossed) {
+            nx = normX * refSign;
+            nz = normZ * refSign;
+            pen = minDist - signedSeg * refSign;
+          } else if (dist < minDist) {
+            nx = dist > 1e-5 ? dx / dist : normX * refSign;
+            nz = dist > 1e-5 ? dz / dist : normZ * refSign;
+            pen = minDist - dist;
+          } else {
+            continue;
+          }
+        } else if (dist < minDist) {
+          const sideSign = signedSeg >= 0 ? 1 : -1;
+          nx = dist > 1e-5 ? dx / dist : normX * sideSign;
+          nz = dist > 1e-5 ? dz / dist : normZ * sideSign;
+          pen = minDist - dist;
+        } else {
+          continue;
+        }
+      } else {
+        if (dist >= minDist) continue;
+        const sideSign = signedSeg >= 0 ? 1 : -1;
+        nx = dist > 1e-5 ? dx / dist : normX * sideSign;
+        nz = dist > 1e-5 ? dz / dist : normZ * sideSign;
+        pen = minDist - dist;
+      }
+
+      b.touchedCollider = true;
+      ctx._rA.set(_cSeg.x - b.pos.x, cY - b.pos.y, _cSeg.z - b.pos.z);
+
+      const pushAlongNorm = -(nx * normX + nz * normZ);
+      const leverage = Math.max(0.28, rProj);
+      const doorVelIntoBody = door.angularVel * rProj * (nx * normX + nz * normZ);
+
+      if (recordImpact && ctx.mode === 'LIMP') {
+        recordRagdollImpact(
+          ctx,
+          b,
+          -(b.preVel.x * nx + b.preVel.z * nz) + Math.max(0, doorVelIntoBody),
+          nx,
+          0,
+          nz
+        );
+      }
+
+      let swung = false;
+      if (allowDynamic && rProj > 0.12 && Math.abs(pushAlongNorm) > 0.2) {
+        const prevAngle = door.angle;
+        const massFactor = THREE.MathUtils.clamp(0.065 / Math.max(0.02, b.invMass), 0.18, 1.0);
+        const swingStep = (pushAlongNorm * pen * 0.72 * massFactor) / leverage;
+        door.angle = THREE.MathUtils.clamp(prevAngle + swingStep, door.minAngle, door.maxAngle);
+        door.pivot.rotation.y = door.angle;
+        swung = Math.abs(door.angle - prevAngle) > 1e-5;
+
+        const inwardSpeed = -(b.preVel.x * nx + b.preVel.z * nz);
+        if (inwardSpeed > 0.1) {
+          const targetAngVel = (pushAlongNorm * inwardSpeed * 0.95 * massFactor) / leverage;
+          door.angularVel =
+            pushAlongNorm > 0
+              ? Math.max(door.angularVel, targetAngVel)
+              : Math.min(door.angularVel, targetAngVel);
+        }
+      }
+
+      if (allowDynamic && doorVelIntoBody > 1.8) {
+        b.vel.x += nx * doorVelIntoBody * 0.55;
+        b.vel.z += nz * doorVelIntoBody * 0.55;
+        if (ctx.mode === 'GET_UP' && doorVelIntoBody > 2.4 && ctx.getUpBumpCooldown <= 0) {
+          ctx.getUpBumpCooldown = 0.25;
+          tryInterruptGetUp(
+            ctx,
+            nx * doorVelIntoBody * 1.4,
+            0.2,
+            nz * doorVelIntoBody * 1.4,
+            doorVelIntoBody * 1.1
+          );
+        }
+      }
+
+      const appliedPen = swung ? pen * 0.72 : pen;
+      applyWorldPushToPoint(ctx, b, ctx._rA, nx, 0, nz, appliedPen);
+    }
+  }
+}
+
+export interface PredictiveObstacleHit {
+  hit: boolean;
+  dist: number;
+  timeToImpact: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  isDoor: boolean;
+}
+
+export function samplePredictiveObstacleImpact(
+  ctx: RagdollInternalContext,
+  px: number,
+  py: number,
+  pz: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  horizonSec: number,
+  out: PredictiveObstacleHit
+): boolean {
+  out.hit = false;
+  const spd = Math.hypot(vx, vz);
+  if (spd < 1.15) return false;
+
+  const rx = vx / spd;
+  const rz = vz / spd;
+  const maxD = Math.min(2.2, spd * horizonSec);
+  const probeRad = 0.24;
+
+  for (let step = 1; step <= 4; step++) {
+    const frac = step * 0.25;
+    const dist = maxD * frac;
+    const sx = px + rx * dist;
+    const sy = py + vy * (dist / spd);
+    const sz = pz + rz * dist;
+
+    for (let i = 0; i < ctx.doors.length; i++) {
+      const door = ctx.doors[i];
+      if (sy + 0.26 <= door.baseY || sy - 0.16 >= door.baseY + door.height) continue;
+      const minD = probeRad + door.thickness * 0.5;
+      if (evalDoorProbeWithRef(door, sx, sz, minD, px, pz, true)) {
+        out.hit = true;
+        out.dist = dist;
+        out.timeToImpact = dist / spd;
+        out.nx = _doorProbe.nx;
+        out.ny = 0;
+        out.nz = _doorProbe.nz;
+        out.isDoor = true;
+        return true;
+      }
+    }
+
+    for (let i = 0; i < ctx.nearbyColliders.length; i++) {
+      const box = ctx.nearbyColliders[i];
+      if (box.isStairStep) continue;
+      if (sy + 0.26 <= box.minY || sy - 0.16 >= box.maxY) continue;
+      const cx = THREE.MathUtils.clamp(sx, box.minX, box.maxX);
+      const cz = THREE.MathUtils.clamp(sz, box.minZ, box.maxZ);
+      const dx = sx - cx;
+      const dz = sz - cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < probeRad * probeRad) {
+        out.hit = true;
+        out.dist = dist;
+        out.timeToImpact = dist / spd;
+        if (dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          out.nx = dx / d;
+          out.nz = dz / d;
+        } else {
+          out.nx = -rx;
+          out.nz = -rz;
+        }
+        out.ny = 0;
+        out.isDoor = false;
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export function solveAllProbeContacts(
   ctx: RagdollInternalContext,
   recordImpact: boolean,
@@ -932,57 +1349,59 @@ export function solveAllProbeContacts(
 ): void {
   const bodies = ctx.bodies;
 
-  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptZero, 0.118, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptPelvisFront, 0.088, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._ptPelvisBack, 0.088, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._vecPelvisToLHip, 0.092, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.PELVIS], ctx._vecPelvisToRHip, 0.092, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.PELVIS, bodies[SEG.PELVIS], ctx._ptZero, 0.118, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.PELVIS, bodies[SEG.PELVIS], ctx._ptPelvisFront, 0.088, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.PELVIS, bodies[SEG.PELVIS], ctx._ptPelvisBack, 0.088, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.PELVIS, bodies[SEG.PELVIS], ctx._vecPelvisToLHip, 0.092, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.PELVIS, bodies[SEG.PELVIS], ctx._vecPelvisToRHip, 0.092, recordImpact, allowDynamic);
 
-  solveProbeWorldContact(ctx, bodies[SEG.SPINE], ctx._ptZero, 0.125, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.SPINE], ctx._ptSpineTop, 0.125, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.SPINE, bodies[SEG.SPINE], ctx._ptZero, 0.125, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.SPINE, bodies[SEG.SPINE], ctx._ptSpineTop, 0.125, recordImpact, allowDynamic);
 
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptZero, 0.138, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestBot, 0.132, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestTop, 0.140, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestLeft, 0.095, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._ptChestRight, 0.095, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._vecChestToLSh, 0.084, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.CHEST], ctx._vecChestToRSh, 0.084, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._ptZero, 0.138, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._ptChestBot, 0.132, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._ptChestTop, 0.140, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._ptChestLeft, 0.095, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._ptChestRight, 0.095, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._vecChestToLSh, 0.084, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.CHEST, bodies[SEG.CHEST], ctx._vecChestToRSh, 0.084, recordImpact, allowDynamic);
 
-  solveProbeWorldContact(ctx, bodies[SEG.NECK], ctx._ptZero, 0.060, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.NECK, bodies[SEG.NECK], ctx._ptZero, 0.060, recordImpact, allowDynamic);
 
-  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptZero, 0.118, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptHeadCrown, 0.100, recordImpact, allowDynamic);
-  solveProbeWorldContact(ctx, bodies[SEG.HEAD], ctx._ptHeadChin, 0.084, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.HEAD, bodies[SEG.HEAD], ctx._ptZero, 0.118, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.HEAD, bodies[SEG.HEAD], ctx._ptHeadCrown, 0.100, recordImpact, allowDynamic);
+  solveProbeWorldContact(ctx, SEG.HEAD, bodies[SEG.HEAD], ctx._ptHeadChin, 0.084, recordImpact, allowDynamic);
 
   for (let i = 0; i < ARM_PROBE_CHAINS.length; i++) {
     const chain = ARM_PROBE_CHAINS[i];
     const ua = bodies[chain[0]];
     const fa = bodies[chain[1]];
     const hd = bodies[chain[2]];
-    solveProbeWorldContact(ctx, ua, ctx._ptZero, 0.056, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, ua, ctx._ptUpperArmMid, 0.052, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, ua, ctx._vecUpperArmBot, 0.052, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, fa, ctx._ptZero, 0.048, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, fa, ctx._ptForeArmMid, 0.046, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, fa, ctx._vecForeArmBot, 0.044, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, hd, ctx._ptZero, 0.042, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, hd, ctx._ptHandTip, 0.038, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], ua, ctx._ptZero, 0.056, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], ua, ctx._ptUpperArmMid, 0.052, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], ua, ctx._vecUpperArmBot, 0.052, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], fa, ctx._ptZero, 0.048, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], fa, ctx._ptForeArmMid, 0.046, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], fa, ctx._vecForeArmBot, 0.044, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[2], hd, ctx._ptZero, 0.042, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[2], hd, ctx._ptHandTip, 0.038, recordImpact, allowDynamic);
   }
   for (let i = 0; i < LEG_PROBE_CHAINS.length; i++) {
     const chain = LEG_PROBE_CHAINS[i];
     const th = bodies[chain[0]];
     const sh = bodies[chain[1]];
     const ft = bodies[chain[2]];
-    solveProbeWorldContact(ctx, th, ctx._ptZero, 0.076, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, th, ctx._ptThighMid, 0.072, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, th, ctx._vecThighBot, 0.068, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, sh, ctx._ptZero, 0.062, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, sh, ctx._ptShinMid, 0.058, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, sh, ctx._vecShinBot, 0.056, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, ft, ctx._ptFootHeel, 0.042, recordImpact, allowDynamic);
-    solveProbeWorldContact(ctx, ft, ctx._ptFootToe, 0.042, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], th, ctx._ptZero, 0.076, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], th, ctx._ptThighMid, 0.072, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[0], th, ctx._vecThighBot, 0.068, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], sh, ctx._ptZero, 0.062, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], sh, ctx._ptShinMid, 0.058, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[1], sh, ctx._vecShinBot, 0.056, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[2], ft, ctx._ptFootHeel, 0.042, recordImpact, allowDynamic);
+    solveProbeWorldContact(ctx, chain[2], ft, ctx._ptFootToe, 0.042, recordImpact, allowDynamic);
   }
+
+  solveSegmentDoorContacts(ctx, recordImpact, allowDynamic);
 }
 
 export function solveStaticSnapshotContacts(ctx: RagdollInternalContext): void {

@@ -181,6 +181,43 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
           }
         }
       }
+      if (s < 5) {
+        for (let d = 0; d < ctx.doors.length; d++) {
+          const door = ctx.doors[d];
+          if (seg.pos.y + rad <= door.baseY || seg.pos.y - rad >= door.baseY + door.height) continue;
+          const c = Math.cos(door.angle);
+          const sAng = Math.sin(door.angle);
+          const leafX = door.closedDirX * c + door.closedDirZ * sAng;
+          const leafZ = -door.closedDirX * sAng + door.closedDirZ * c;
+          const normX = leafZ;
+          const normZ = -leafX;
+          const relX = seg.pos.x - door.hingeX;
+          const relZ = seg.pos.z - door.hingeZ;
+          const along = relX * leafX + relZ * leafZ;
+          if (along < -0.15 || along > door.width + 0.15) continue;
+          const rProj = THREE.MathUtils.clamp(along, 0, door.width);
+          const dx = seg.pos.x - (door.hingeX + leafX * rProj);
+          const dz = seg.pos.z - (door.hingeZ + leafZ * rProj);
+          const dist = Math.hypot(dx, dz);
+          const minD = rad + door.thickness * 0.5;
+          const pelPos = ctx.bodies[SEG.PELVIS].pos;
+          const pelSigned = (pelPos.x - door.hingeX) * normX + (pelPos.z - door.hingeZ) * normZ;
+          const segSigned = relX * normX + relZ * normZ;
+          const sideSign = Math.abs(pelSigned) > 0.02 ? (pelSigned >= 0 ? 1 : -1) : (segSigned >= 0 ? 1 : -1);
+          const inLeafSpan = rProj > 0.025 && rProj < door.width - 0.025;
+          const crossed = inLeafSpan && segSigned * sideSign < 0 && Math.abs(segSigned) < minD + 0.16;
+          if (dist < minD || crossed) {
+            const nx = !inLeafSpan && dist > 1e-5 ? dx / dist : normX * sideSign;
+            const nz = !inLeafSpan && dist > 1e-5 ? dz / dist : normZ * sideSign;
+            const pen = inLeafSpan ? minD - segSigned * sideSign : minD - dist;
+            if (pen > bestPen) {
+              bestPen = pen;
+              pushX = nx * (pen + 0.008);
+              pushZ = nz * (pen + 0.008);
+            }
+          }
+        }
+      }
     }
     if (bestPen <= 0.002) break;
     for (let i = 0; i < ctx.bodies.length; i++) {
@@ -190,7 +227,45 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
     }
   }
 
-  for (let pass = 0; pass < 3; pass++) {
+  // Clamp any outstretched arms/hands/head/legs that reached across a door leaf back onto the torso side
+  if (ctx.doors.length > 0) {
+    const chestPos = ctx.bodies[SEG.CHEST].pos;
+    const pelPos = ctx.bodies[SEG.PELVIS].pos;
+    for (let d = 0; d < ctx.doors.length; d++) {
+      const door = ctx.doors[d];
+      const c = Math.cos(door.angle);
+      const s = Math.sin(door.angle);
+      const leafX = door.closedDirX * c + door.closedDirZ * s;
+      const leafZ = -door.closedDirX * s + door.closedDirZ * c;
+      const normX = leafZ;
+      const normZ = -leafX;
+      const halfThick = door.thickness * 0.5;
+      const chestSigned = (chestPos.x - door.hingeX) * normX + (chestPos.z - door.hingeZ) * normZ;
+      const pelSigned = (pelPos.x - door.hingeX) * normX + (pelPos.z - door.hingeZ) * normZ;
+      const torsoSigned = Math.abs(chestSigned) >= Math.abs(pelSigned) ? chestSigned : pelSigned;
+      if (Math.abs(torsoSigned) <= halfThick + 0.015) continue;
+      const sideSign = torsoSigned >= 0 ? 1 : -1;
+
+      for (let i = 0; i < ctx.bodies.length; i++) {
+        const b = ctx.bodies[i];
+        if (b.pos.y + b.radius <= door.baseY - 0.1 || b.pos.y - b.radius >= door.baseY + door.height + 0.1) continue;
+        const relX = b.pos.x - door.hingeX;
+        const relZ = b.pos.z - door.hingeZ;
+        const along = relX * leafX + relZ * leafZ;
+        if (along < -0.15 || along > door.width + 0.15) continue;
+        const signed = relX * normX + relZ * normZ;
+        const reqClear = b.radius + halfThick + 0.015;
+        if (signed * sideSign < reqClear) {
+          const shift = reqClear - signed * sideSign;
+          b.pos.x += normX * sideSign * shift;
+          b.pos.z += normZ * sideSign * shift;
+          b.prevPos.copy(b.pos);
+        }
+      }
+    }
+  }
+
+  for (let pass = 0; pass < 4; pass++) {
     solveStaticSnapshotContacts(ctx);
     solveAllBallJoints(ctx);
   }

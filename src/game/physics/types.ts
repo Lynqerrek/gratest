@@ -139,6 +139,7 @@ export interface DoorCollisionOptions {
   doorBargeCooldown: number;
   sprintMeter: number;
   airBangEligible?: boolean;
+  rollJumpActive?: boolean;
 }
 
 export interface DoorBargeEvent {
@@ -168,6 +169,7 @@ export interface CharacterSweepParams {
   wasGrounded: boolean;
   crouching: boolean;
   rollActive?: boolean;
+  rollJumpActive?: boolean;
   jumpLaunchPending: boolean;
   currentRotation: number;
   activeLadder: boolean;

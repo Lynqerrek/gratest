@@ -286,6 +286,138 @@ export class DoorPhysicsSolver {
         }
       }
 
+      // 1b. Airborne dive outstretched-arm reach check so diving hands trigger door collision/swing before crossing the door leaf
+      if (
+        allowPush &&
+        opts.airBangEligible &&
+        opts.rollJumpActive &&
+        !opts.ragdollActive &&
+        !opts.activeLadder &&
+        !opts.climbActive &&
+        airBangOut &&
+        pos.y + 1.25 > door.baseY &&
+        pos.y + 0.25 < door.baseY + door.height
+      ) {
+        const torsoPerp = relX * normX + relZ * normZ;
+        const torsoSideSign = torsoPerp >= 0 ? 1 : -1;
+        const handMinDist = 0.21 + door.thickness * 0.5;
+        let diveHit = false;
+        let hitR = 0;
+        let hitNx = normX * torsoSideSign;
+        let hitNz = normZ * torsoSideSign;
+        let hitPen = 0;
+
+        for (let stepIdx = 0; stepIdx < 2; stepIdx++) {
+          const reachDist = stepIdx === 0 ? 0.30 : 0.54;
+          const px = pos.x + fwdX * reachDist;
+          const pz = pos.z + fwdZ * reachDist;
+          const pRelX = px - door.hingeX;
+          const pRelZ = pz - door.hingeZ;
+          const pProj = pRelX * leafX + pRelZ * leafZ;
+          const pR = THREE.MathUtils.clamp(pProj, 0, door.width);
+          const cx = door.hingeX + leafX * pR;
+          const cz = door.hingeZ + leafZ * pR;
+          const dx = px - cx;
+          const dz = pz - cz;
+          const dist = Math.hypot(dx, dz);
+          const pPerp = pRelX * normX + pRelZ * normZ;
+          const crossedLeaf =
+            pProj > 0.02 &&
+            pProj < door.width - 0.02 &&
+            Math.abs(torsoPerp) > 0.04 &&
+            torsoPerp * pPerp <= 0;
+
+          if (dist < handMinDist || crossedLeaf) {
+            diveHit = true;
+            hitR = pR;
+            if (pProj > 0.02 && pProj < door.width - 0.02) {
+              hitNx = normX * torsoSideSign;
+              hitNz = normZ * torsoSideSign;
+              hitPen = crossedLeaf
+                ? handMinDist + Math.abs(pPerp)
+                : handMinDist - Math.abs(pPerp);
+            } else if (dist > 1e-5) {
+              hitNx = dx / dist;
+              hitNz = dz / dist;
+              hitPen = handMinDist - dist;
+            } else {
+              hitNx = normX * torsoSideSign;
+              hitNz = normZ * torsoSideSign;
+              hitPen = handMinDist;
+            }
+            break;
+          }
+        }
+
+        if (diveHit) {
+          const preVx = vel.x;
+          const preVy = vel.y;
+          const preVz = vel.z;
+          const preInward = -(preVx * hitNx + preVz * hitNz);
+          const faceDot = -(fwdX * hitNx + fwdZ * hitNz);
+          if (preInward >= 1.85 && faceDot > 0.20) {
+            const pushAlongNorm = -(hitNx * normX + hitNz * normZ);
+            const leverage = Math.max(0.28, hitR);
+            let doorSwung = false;
+            if (hitR > 0.12 && Math.abs(pushAlongNorm) > 0.2) {
+              const prevAngle = door.angle;
+              const swingStep = (pushAlongNorm * Math.min(hitPen, 0.24) * 1.15) / leverage;
+              const nextAngle = THREE.MathUtils.clamp(
+                prevAngle + swingStep,
+                door.minAngle,
+                door.maxAngle
+              );
+              doorSwung = Math.abs(nextAngle - prevAngle) > 1e-4;
+              door.angle = nextAngle;
+              door.pivot.rotation.y = door.angle;
+
+              const targetAngVel = (pushAlongNorm * Math.max(preInward * 1.38, 4.8)) / leverage;
+              if (pushAlongNorm > 0) {
+                door.angularVel = Math.max(door.angularVel, targetAngVel);
+              } else {
+                door.angularVel = Math.min(door.angularVel, targetAngVel);
+              }
+            }
+
+            const atStop =
+              pushAlongNorm > 0
+                ? door.angle >= door.maxAngle - 0.04
+                : door.angle <= door.minAngle + 0.04;
+            const doorBlocked = !doorSwung || hitR <= 0.20 || atStop;
+
+            // Keep outstretched hands/torso on the approach side if the door is blocked or near hinge
+            if (doorBlocked && hitPen > 0) {
+              const pushBack = Math.min(hitPen * 0.45, 0.16);
+              pos.x += hitNx * pushBack;
+              pos.z += hitNz * pushBack;
+            }
+
+            if (!airBangOut.hit || preInward > airBangOut.inwardSpeed) {
+              airBangOut.hit = true;
+              airBangOut.kind = 'door';
+              airBangOut.doorBlocked = doorBlocked;
+              airBangOut.obstacleRelTop = door.baseY + door.height - pos.y;
+              airBangOut.obstacleRelBot = door.baseY - pos.y;
+              airBangOut.nx = hitNx;
+              airBangOut.ny = 0;
+              airBangOut.nz = hitNz;
+              airBangOut.inwardSpeed = preInward;
+              airBangOut.preVx = preVx;
+              airBangOut.preVy = preVy;
+              airBangOut.preVz = preVz;
+              airBangOut.contactX = door.hingeX + leafX * hitR;
+              airBangOut.contactY = THREE.MathUtils.clamp(
+                pos.y + 0.88,
+                door.baseY + 0.1,
+                door.baseY + door.height - 0.1
+              );
+              airBangOut.contactZ = door.hingeZ + leafZ * hitR;
+            }
+            continue;
+          }
+        }
+      }
+
       // 2. Body capsule collision fallback (side/back bumps, ragdoll, or door at hinge stop)
       const minDist = PHYSICS_CONSTANTS.PLAYER_RADIUS + door.thickness * 0.5;
       const r = THREE.MathUtils.clamp(proj, 0, door.width);

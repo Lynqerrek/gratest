@@ -222,6 +222,63 @@ function applyAngularPairCorrection(
   applyBodyDeltaQuat(ctx, a, wx * fA, wy * fA, wz * fA);
 }
 
+export function closestPointsSegmentSegment(
+  p1: THREE.Vector3,
+  q1: THREE.Vector3,
+  p2: THREE.Vector3,
+  q2: THREE.Vector3,
+  c1: THREE.Vector3,
+  c2: THREE.Vector3
+): void {
+  const d1x = q1.x - p1.x;
+  const d1y = q1.y - p1.y;
+  const d1z = q1.z - p1.z;
+  const d2x = q2.x - p2.x;
+  const d2y = q2.y - p2.y;
+  const d2z = q2.z - p2.z;
+  const rx = p1.x - p2.x;
+  const ry = p1.y - p2.y;
+  const rz = p1.z - p2.z;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2x * d2x + d2y * d2y + d2z * d2z;
+  const f = d2x * rx + d2y * ry + d2z * rz;
+
+  let s = 0;
+  let t = 0;
+  if (a <= 1e-8 && e <= 1e-8) {
+    c1.copy(p1);
+    c2.copy(p2);
+    return;
+  }
+  if (a <= 1e-8) {
+    t = THREE.MathUtils.clamp(f / e, 0, 1);
+  } else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e <= 1e-8) {
+      s = THREE.MathUtils.clamp(-c / a, 0, 1);
+    } else {
+      const b = d1x * d2x + d1y * d2y + d1z * d2z;
+      const denom = a * e - b * b;
+      if (denom !== 0) {
+        s = THREE.MathUtils.clamp((b * f - c * e) / denom, 0, 1);
+      } else {
+        s = 0;
+      }
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = THREE.MathUtils.clamp(-c / a, 0, 1);
+      } else if (t > 1) {
+        t = 1;
+        s = THREE.MathUtils.clamp((b - c) / a, 0, 1);
+      }
+    }
+  }
+
+  c1.set(p1.x + d1x * s, p1.y + d1y * s, p1.z + d1z * s);
+  c2.set(p2.x + d2x * t, p2.y + d2y * t, p2.z + d2z * t);
+}
+
 export function solveHingeJoint(
   ctx: RagdollInternalContext,
   idxA: number,
@@ -236,7 +293,7 @@ export function solveHingeJoint(
   ctx._aX.copy(ctx._axisX).applyQuaternion(a.quat);
   ctx._bX.copy(ctx._axisX).applyQuaternion(b.quat);
   ctx._dTheta.crossVectors(ctx._bX, ctx._aX);
-  applyAngularPairCorrection(ctx, a, b, ctx._dTheta.x, ctx._dTheta.y, ctx._dTheta.z, 0.68);
+  applyAngularPairCorrection(ctx, a, b, ctx._dTheta.x, ctx._dTheta.y, ctx._dTheta.z, 0.72);
 
   // 2. Clamp 1-DOF flexion angle around hinge axis +X
   ctx._aX.copy(ctx._axisX).applyQuaternion(a.quat);
@@ -245,14 +302,20 @@ export function solveHingeJoint(
 
   // Project bDown perpendicular to aX
   ctx._bDown.addScaledVector(ctx._aX, -ctx._bDown.dot(ctx._aX));
-  if (ctx._bDown.lengthSq() < 1e-6) return;
+  if (ctx._bDown.lengthSq() < 1e-6) {
+    // Re-align hinge axes strongly if child segment got twisted nearly parallel to parent hinge axis
+    ctx._bX.copy(ctx._axisX).applyQuaternion(b.quat);
+    ctx._dTheta.crossVectors(ctx._bX, ctx._aX);
+    applyAngularPairCorrection(ctx, a, b, ctx._dTheta.x, ctx._dTheta.y, ctx._dTheta.z, 0.85);
+    return;
+  }
   ctx._bDown.normalize();
 
   ctx._v1.crossVectors(ctx._aDown, ctx._bDown);
   const phi = Math.atan2(ctx._v1.dot(ctx._aX), ctx._aDown.dot(ctx._bDown));
-  if (phi < minAngle - 0.015 || phi > maxAngle + 0.015) {
+  if (phi < minAngle - 0.012 || phi > maxAngle + 0.012) {
     const target = THREE.MathUtils.clamp(phi, minAngle, maxAngle);
-    const err = target - phi;
+    const err = THREE.MathUtils.clamp(target - phi, -0.55, 0.55);
     applyAngularPairCorrection(
       ctx,
       a,
@@ -260,7 +323,7 @@ export function solveHingeJoint(
       ctx._aX.x * err,
       ctx._aX.y * err,
       ctx._aX.z * err,
-      0.62
+      0.66
     );
   }
 }
@@ -350,66 +413,104 @@ export function solveConeTwistJoint(
 }
 
 export function solveSelfCollisions(ctx: RagdollInternalContext): void {
-  const pushApart = (
+  const pushCapsuleApart = (
     idxA: number,
-    locA: THREE.Vector3,
+    spanA: number,
+    radA: number,
     idxB: number,
-    locB: THREE.Vector3,
-    minDist: number
+    spanB: number,
+    radB: number,
+    relax = 0.42
   ) => {
     const a = ctx.bodies[idxA];
     const b = ctx.bodies[idxB];
-    ctx._rA.copy(locA).applyQuaternion(a.quat);
-    ctx._rB.copy(locB).applyQuaternion(b.quat);
-    ctx._pA.copy(a.pos).add(ctx._rA);
-    ctx._pB.copy(b.pos).add(ctx._rB);
+    const minDist = radA + radB;
+    const reach = spanA + spanB + minDist;
+    const dx = b.pos.x - a.pos.x;
+    const dy = b.pos.y - a.pos.y;
+    const dz = b.pos.z - a.pos.z;
+    if (dx * dx + dy * dy + dz * dz > reach * reach) return;
+
+    ctx._aX.copy(ctx._axisUp).applyQuaternion(a.quat);
+    ctx._bX.copy(ctx._axisUp).applyQuaternion(b.quat);
+    ctx._v1.copy(a.pos).addScaledVector(ctx._aX, -spanA);
+    ctx._v2.copy(a.pos).addScaledVector(ctx._aX, spanA);
+    ctx._v3.copy(b.pos).addScaledVector(ctx._bX, -spanB);
+    ctx._v4.copy(b.pos).addScaledVector(ctx._bX, spanB);
+
+    closestPointsSegmentSegment(ctx._v1, ctx._v2, ctx._v3, ctx._v4, ctx._pA, ctx._pB);
     ctx._dp.subVectors(ctx._pB, ctx._pA);
-    const d = ctx._dp.length();
-    if (d < minDist && d > 1e-5) {
-      const pen = minDist - d;
-      ctx._dp.divideScalar(d);
-      ctx._cA.crossVectors(ctx._rA, ctx._dp);
-      ctx._cB.crossVectors(ctx._rB, ctx._dp);
-      const wA = a.invMass + ctx._cA.lengthSq() * a.invInertia;
-      const wB = b.invMass + ctx._cB.lengthSq() * b.invInertia;
-      const corr = (pen * 0.36) / (wA + wB);
-      a.pos.addScaledVector(ctx._dp, -corr * a.invMass);
-      b.pos.addScaledVector(ctx._dp, corr * b.invMass);
-    }
+    const dSq = ctx._dp.lengthSq();
+    if (dSq >= minDist * minDist || dSq < 1e-10) return;
+
+    const d = Math.sqrt(dSq);
+    const pen = minDist - d;
+    ctx._dp.divideScalar(d);
+    ctx._rA.subVectors(ctx._pA, a.pos);
+    ctx._rB.subVectors(ctx._pB, b.pos);
+    ctx._cA.crossVectors(ctx._rA, ctx._dp);
+    ctx._cB.crossVectors(ctx._rB, ctx._dp);
+
+    const wA = a.invMass + ctx._cA.lengthSq() * a.invInertia * 0.45;
+    const wB = b.invMass + ctx._cB.lengthSq() * b.invInertia * 0.45;
+    const wSum = wA + wB;
+    if (wSum <= 1e-8) return;
+
+    const corr = (pen * relax) / wSum;
+    a.pos.addScaledVector(ctx._dp, -corr * a.invMass);
+    b.pos.addScaledVector(ctx._dp, corr * b.invMass);
+
+    const aI = -corr * a.invInertia * 0.18;
+    const bI = corr * b.invInertia * 0.18;
+    applyBodyDeltaQuat(ctx, a, ctx._cA.x * aI, ctx._cA.y * aI, ctx._cA.z * aI);
+    applyBodyDeltaQuat(ctx, b, ctx._cB.x * bI, ctx._cB.y * bI, ctx._cB.z * bI);
   };
 
-  pushApart(SEG.L_THIGH, ctx._ptZero, SEG.R_THIGH, ctx._ptZero, 0.145);
-  pushApart(SEG.L_SHIN, ctx._vecShinBot, SEG.R_SHIN, ctx._vecShinBot, 0.125);
-  pushApart(SEG.L_FOOT, ctx._ptZero, SEG.R_FOOT, ctx._ptZero, 0.12);
+  // Leg-to-leg capsule separation
+  pushCapsuleApart(SEG.L_THIGH, 0.16, 0.072, SEG.R_THIGH, 0.16, 0.072, 0.42);
+  pushCapsuleApart(SEG.L_SHIN, 0.16, 0.058, SEG.R_SHIN, 0.16, 0.058, 0.44);
+  pushCapsuleApart(SEG.L_THIGH, 0.15, 0.068, SEG.R_SHIN, 0.15, 0.054, 0.36);
+  pushCapsuleApart(SEG.R_THIGH, 0.15, 0.068, SEG.L_SHIN, 0.15, 0.054, 0.36);
 
-  // Keep forearms, hands, and shins from clipping through torso, skull, or each other
-  pushApart(SEG.HEAD, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.135);
-  pushApart(SEG.HEAD, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.135);
-  pushApart(SEG.HEAD, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.128);
-  pushApart(SEG.HEAD, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.128);
-  pushApart(SEG.L_FORE_ARM, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.095);
-  pushApart(SEG.L_HAND, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.085);
+  // Feet separation
+  pushCapsuleApart(SEG.L_FOOT, 0.04, 0.055, SEG.R_FOOT, 0.04, 0.055, 0.42);
 
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.155);
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.155);
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.16);
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.16);
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.L_SHIN, ctx._ptZero, 0.165);
-  pushApart(SEG.CHEST, ctx._ptZero, SEG.R_SHIN, ctx._ptZero, 0.165);
+  // Forearms & hands vs head, chest, spine, pelvis, thighs
+  pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.L_FORE_ARM, 0.10, 0.044, 0.44);
+  pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.R_FORE_ARM, 0.10, 0.044, 0.44);
+  pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.L_HAND, 0.035, 0.038, 0.44);
+  pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.R_HAND, 0.035, 0.038, 0.44);
 
-  pushApart(SEG.SPINE, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.155);
-  pushApart(SEG.SPINE, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.155);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.15);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.15);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_FORE_ARM, ctx._ptZero, 0.145);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_FORE_ARM, ctx._ptZero, 0.145);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.L_SHIN, ctx._ptZero, 0.145);
-  pushApart(SEG.PELVIS, ctx._ptZero, SEG.R_SHIN, ctx._ptZero, 0.145);
+  pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.046, SEG.R_FORE_ARM, 0.10, 0.046, 0.40);
+  pushCapsuleApart(SEG.L_HAND, 0.035, 0.040, SEG.R_HAND, 0.035, 0.040, 0.40);
+  pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.044, SEG.R_HAND, 0.035, 0.038, 0.38);
+  pushCapsuleApart(SEG.R_FORE_ARM, 0.10, 0.044, SEG.L_HAND, 0.035, 0.038, 0.38);
 
-  pushApart(SEG.L_THIGH, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.115);
-  pushApart(SEG.L_THIGH, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.115);
-  pushApart(SEG.R_THIGH, ctx._ptZero, SEG.L_HAND, ctx._ptZero, 0.115);
-  pushApart(SEG.R_THIGH, ctx._ptZero, SEG.R_HAND, ctx._ptZero, 0.115);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.L_HAND, 0.035, 0.040, 0.44);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.R_HAND, 0.035, 0.040, 0.44);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.L_FORE_ARM, 0.10, 0.044, 0.44);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.R_FORE_ARM, 0.10, 0.044, 0.44);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.L_SHIN, 0.15, 0.054, 0.42);
+  pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.R_SHIN, 0.15, 0.054, 0.42);
+
+  pushCapsuleApart(SEG.SPINE, 0.08, 0.116, SEG.L_FORE_ARM, 0.10, 0.044, 0.40);
+  pushCapsuleApart(SEG.SPINE, 0.08, 0.116, SEG.R_FORE_ARM, 0.10, 0.044, 0.40);
+  pushCapsuleApart(SEG.SPINE, 0.08, 0.116, SEG.L_HAND, 0.035, 0.038, 0.40);
+  pushCapsuleApart(SEG.SPINE, 0.08, 0.116, SEG.R_HAND, 0.035, 0.038, 0.40);
+
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.L_HAND, 0.035, 0.040, 0.42);
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.R_HAND, 0.035, 0.040, 0.42);
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.L_FORE_ARM, 0.10, 0.044, 0.42);
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.R_FORE_ARM, 0.10, 0.044, 0.42);
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.L_SHIN, 0.15, 0.052, 0.38);
+  pushCapsuleApart(SEG.PELVIS, 0.06, 0.114, SEG.R_SHIN, 0.15, 0.052, 0.38);
+
+  pushCapsuleApart(SEG.L_THIGH, 0.15, 0.070, SEG.L_HAND, 0.035, 0.038, 0.38);
+  pushCapsuleApart(SEG.L_THIGH, 0.15, 0.070, SEG.R_HAND, 0.035, 0.038, 0.38);
+  pushCapsuleApart(SEG.R_THIGH, 0.15, 0.070, SEG.L_HAND, 0.035, 0.038, 0.38);
+  pushCapsuleApart(SEG.R_THIGH, 0.15, 0.070, SEG.R_HAND, 0.035, 0.038, 0.38);
+  pushCapsuleApart(SEG.L_THIGH, 0.15, 0.070, SEG.L_FORE_ARM, 0.10, 0.042, 0.34);
+  pushCapsuleApart(SEG.R_THIGH, 0.15, 0.070, SEG.R_FORE_ARM, 0.10, 0.042, 0.34);
 }
 
 export function solveAllBallJoints(ctx: RagdollInternalContext): void {
@@ -439,7 +540,7 @@ export function solveXPBDConstraints(
   ctx: RagdollInternalContext,
   solveWorldContacts: (ctx: RagdollInternalContext) => void
 ): void {
-  const iterations = 8;
+  const iterations = 10;
   for (let it = 0; it < iterations; it++) {
     // 1. Exact ball-and-socket pivot constraints across all 16 joints
     solveAllBallJoints(ctx);
@@ -466,15 +567,20 @@ export function solveXPBDConstraints(
     solveHingeJoint(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.05, 2.42);
     solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
 
-    // 3. Minimal clean limb clearances
+    // 3. Capsule-vs-capsule limb clearances
     solveSelfCollisions(ctx);
 
     // 4. Rigid-body floor & obstacle contacts
     solveWorldContacts(ctx);
   }
 
-  // Final world-contact and joint reconciliation pass for crisp zero-clipping contact
+  // Final world-contact, joint-pivot, and hinge-limit reconciliation pass
   solveWorldContacts(ctx);
+  solveAllBallJoints(ctx);
+  solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
+  solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
+  solveHingeJoint(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.05, 2.42);
+  solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
   solveAllBallJoints(ctx);
   solveWorldContacts(ctx);
 }
@@ -550,6 +656,18 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
       const colDrag = Math.exp(-3.8 * dt);
       b.vel.x *= colDrag;
       b.vel.z *= colDrag;
+
+      // Prevent off-center wall/door/stair contacts from injecting wild angular spin spikes
+      const colAngDrag = Math.exp(-5.8 * dt);
+      b.angVel.multiplyScalar(colAngDrag);
+      const maxColAng =
+        ctx.mode === 'GET_UP'
+          ? 7.2
+          : Math.min(MAX_ANG_SPEED, Math.max(4.6, preSpd * 2.1 + 2.4));
+      const postColAng = b.angVel.length();
+      if (postColAng > maxColAng && postColAng > 1e-5) {
+        b.angVel.multiplyScalar(maxColAng / postColAng);
+      }
     }
 
     if (b.touchedGround) {
@@ -560,31 +678,31 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
           : ctx.mode === 'LIMP' && ctx.limpTimer < 0.06
           ? Math.max(b.preVel.y, 0.05)
           : ctx.mode === 'LIMP' && b.preVel.y < -6.5
-          ? Math.min(0.22, -b.preVel.y * 0.025)
-          : 0.015;
+          ? Math.min(0.20, -b.preVel.y * 0.022)
+          : 0.014;
       if (b.vel.y > maxBounce) {
         b.vel.y = maxBounce;
       }
       const hSpd = Math.hypot(b.vel.x, b.vel.z);
       const slideT = THREE.MathUtils.clamp((hSpd - 0.8) / 3.5, 0, 1);
-      const dragLin = Math.exp(-THREE.MathUtils.lerp(8.8, 3.4, slideT) * dt);
-      const dragAng = Math.exp(-THREE.MathUtils.lerp(9.6, 3.8, slideT) * dt);
+      const dragLin = Math.exp(-THREE.MathUtils.lerp(9.2, 3.5, slideT) * dt);
+      const dragAng = Math.exp(-THREE.MathUtils.lerp(10.2, 4.0, slideT) * dt);
       b.vel.x *= dragLin;
       b.vel.z *= dragLin;
       b.angVel.multiplyScalar(dragAng);
 
       // Sleep settle threshold eliminates micro-jitter on floor/stairs
-      if (b.vel.lengthSq() < 0.14 && b.angVel.lengthSq() < 0.70) {
-        const settleFactor = ctx.limpSettleTimer > 0.12 ? 0.36 : 0.48;
+      if (b.vel.lengthSq() < 0.16 && b.angVel.lengthSq() < 0.85) {
+        const settleFactor = ctx.limpSettleTimer > 0.12 ? 0.34 : 0.46;
         b.vel.multiplyScalar(settleFactor);
         b.angVel.multiplyScalar(settleFactor);
-        if (b.vel.lengthSq() < 0.004) b.vel.set(0, Math.min(0, b.vel.y), 0);
-        if (b.angVel.lengthSq() < 0.016) b.angVel.set(0, 0, 0);
+        if (b.vel.lengthSq() < 0.005) b.vel.set(0, Math.min(0, b.vel.y), 0);
+        if (b.angVel.lengthSq() < 0.020) b.angVel.set(0, 0, 0);
       }
     } else if (b.touchedCollider) {
-      if (b.vel.lengthSq() < 0.08 && b.angVel.lengthSq() < 0.5) {
-        b.vel.multiplyScalar(0.52);
-        b.angVel.multiplyScalar(0.52);
+      if (b.vel.lengthSq() < 0.10 && b.angVel.lengthSq() < 0.6) {
+        b.vel.multiplyScalar(0.48);
+        b.angVel.multiplyScalar(0.48);
       }
     } else if (ctx.mode !== 'ACTIVE_STAND') {
       // Prevent XPBD constraint pull from cascading upward or lateral launch when limbs touch walls/stairs/ground
@@ -604,6 +722,10 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
           const s = maxCoupledH / postH;
           b.vel.x *= s;
           b.vel.z *= s;
+        }
+        const coupledAng = b.angVel.length();
+        if (coupledAng > 10.5 && !b.touchedSweeper) {
+          b.angVel.multiplyScalar(10.5 / coupledAng);
         }
       }
     } else {

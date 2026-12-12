@@ -242,6 +242,7 @@ export class MovementEngine implements MovementRuntimeState {
     wasGrounded: true,
     crouching: false,
     rollActive: false,
+    rollJumpActive: false,
     jumpLaunchPending: false,
     currentRotation: 0,
     activeLadder: false,
@@ -1234,6 +1235,7 @@ export class MovementEngine implements MovementRuntimeState {
     cs.wasGrounded = wasGrounded;
     cs.crouching = this.crouching;
     cs.rollActive = rollActive;
+    cs.rollJumpActive = this.rollJumpQueued;
     cs.jumpLaunchPending = this.jumpLaunchPending;
     cs.currentRotation = this.currentRotation;
     cs.activeLadder = Boolean(this.activeLadder);

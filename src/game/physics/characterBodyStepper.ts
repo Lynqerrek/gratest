@@ -39,6 +39,7 @@ export class CharacterBodyStepper {
     doorBargeCooldown: 0,
     sprintMeter: 0,
     airBangEligible: false,
+    rollJumpActive: false,
   };
   private readonly wallSlamStateOut: { grounded: boolean; surface: SurfaceType } = {
     grounded: false,
@@ -207,6 +208,7 @@ export class CharacterBodyStepper {
       opts.doorBargeCooldown = 1;
       opts.sprintMeter = 0;
       opts.airBangEligible = false;
+      opts.rollJumpActive = false;
       this.doors.resolveDoorCollisions(world, pos, vel, currentRotation, activeHeight, opts);
       this.dummiesAndSweepers.resolveDummyCollisions(
         world,
@@ -360,6 +362,7 @@ export class CharacterBodyStepper {
       opts.doorBargeCooldown = localDoorCooldown;
       opts.sprintMeter = localSprintMeter;
       opts.airBangEligible = airBangEligible;
+      opts.rollJumpActive = Boolean(params.rollJumpActive);
       const barge = this.doors.resolveDoorCollisions(
         world,
         pos,

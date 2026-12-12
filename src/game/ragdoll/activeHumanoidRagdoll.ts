@@ -55,6 +55,7 @@ import {
 } from './worldContacts';
 import {
   applyBodyDeltaQuat,
+  closestPointsSegmentSegment,
   commitVelocities,
   computeCenterOfMass,
   integratePredict,
@@ -708,63 +709,6 @@ export class ActiveHumanoidRagdoll {
     }
   }
 
-  private static closestPointsSegmentSegment(
-    p1: THREE.Vector3,
-    q1: THREE.Vector3,
-    p2: THREE.Vector3,
-    q2: THREE.Vector3,
-    c1: THREE.Vector3,
-    c2: THREE.Vector3
-  ): void {
-    const d1x = q1.x - p1.x;
-    const d1y = q1.y - p1.y;
-    const d1z = q1.z - p1.z;
-    const d2x = q2.x - p2.x;
-    const d2y = q2.y - p2.y;
-    const d2z = q2.z - p2.z;
-    const rx = p1.x - p2.x;
-    const ry = p1.y - p2.y;
-    const rz = p1.z - p2.z;
-    const a = d1x * d1x + d1y * d1y + d1z * d1z;
-    const e = d2x * d2x + d2y * d2y + d2z * d2z;
-    const f = d2x * rx + d2y * ry + d2z * rz;
-
-    let s = 0;
-    let t = 0;
-    if (a <= 1e-8 && e <= 1e-8) {
-      c1.copy(p1);
-      c2.copy(p2);
-      return;
-    }
-    if (a <= 1e-8) {
-      t = THREE.MathUtils.clamp(f / e, 0, 1);
-    } else {
-      const c = d1x * rx + d1y * ry + d1z * rz;
-      if (e <= 1e-8) {
-        s = THREE.MathUtils.clamp(-c / a, 0, 1);
-      } else {
-        const b = d1x * d2x + d1y * d2y + d1z * d2z;
-        const denom = a * e - b * b;
-        if (denom !== 0) {
-          s = THREE.MathUtils.clamp((b * f - c * e) / denom, 0, 1);
-        } else {
-          s = 0;
-        }
-        t = (b * s + f) / e;
-        if (t < 0) {
-          t = 0;
-          s = THREE.MathUtils.clamp(-c / a, 0, 1);
-        } else if (t > 1) {
-          t = 1;
-          s = THREE.MathUtils.clamp((b - c) / a, 0, 1);
-        }
-      }
-    }
-
-    c1.set(p1.x + d1x * s, p1.y + d1y * s, p1.z + d1z * s);
-    c2.set(p2.x + d2x * t, p2.y + d2y * t, p2.z + d2z * t);
-  }
-
   public static resolvePairCollisions(
     a: ActiveHumanoidRagdoll,
     b: ActiveHumanoidRagdoll,
@@ -844,7 +788,7 @@ export class ActiveHumanoidRagdoll {
           const bdz = segB.pos.z - segA.pos.z;
           if (bdx * bdx + bdy * bdy + bdz * bdz > reachSum * reachSum) continue;
 
-          ActiveHumanoidRagdoll.closestPointsSegmentSegment(
+          closestPointsSegmentSegment(
             pA0[i],
             pA1[i],
             pB0[j],
